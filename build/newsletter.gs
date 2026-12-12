@@ -1,6 +1,6 @@
 // APWA Northern Nevada Branch: monthly newsletter, built as a Gmail draft to the whole listserv.
 //
-// Install (once): open the APWA Members Google Sheet > Extensions > Apps Script, add a file named newsletter.gs,
+// Install (once): open the APWA Members Google Sheet > Extensions > Apps Script (the "Newsletter" project), add a file named newsletter.gs,
 // paste this file, save, and reload the Sheet. An "APWA Newsletter" menu appears. Then Services (+) > Gmail API > Add:
 // needed for lists over 50 (Apps Script's own limit per message), and adds this account's Gmail signature.
 //

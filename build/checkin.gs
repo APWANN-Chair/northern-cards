@@ -5,7 +5,7 @@
 // Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
 // Only requests that prove they know the board passphrase are accepted, except the listserv sign-up
 // (join page on the cards site), which anyone can use and which always confirms by email first.
-// In Apps Script this lives in the APWA project at script.google.com, in the file named Code.gs.
+// In Apps Script this lives in the "APWA Check-In" project at script.google.com (My Projects), in the file named Code.gs.
 // After pasting a newer copy of this file: Deploy > Manage deployments > pencil > Version: New version > Deploy.
 // That keeps the same web app address, so checkin_url in officers.yml does not change.
 

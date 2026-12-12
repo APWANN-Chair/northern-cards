@@ -1,7 +1,7 @@
 // APWA Northern Branch - PDH certificates of attendance, for people checked in on this Sheet.
 //
-// Install (once): open the chapter's check-in Google Sheet > Extensions > Apps Script. That is the Sheet's own
-// project; this file must go there, NOT in the standalone APWA project at script.google.com (which holds
+// Install (once): this goes in the "PDH Certificate" project at script.google.com (My Projects), which is attached to the
+// Luncheon Registration Sheet (Extensions > Apps Script opens the same project). NOT in the standalone "APWA Check-In" project (which holds
 // checkin.gs): only a script attached to the Sheet can add a menu. Replace Code.gs with this whole file, save,
 // then reload the Sheet. An "APWA PDH" menu appears.
 // First use: APWA PDH > Set up certificates (Google asks once for access to Drive, Docs and Gmail drafts).
@@ -607,7 +607,7 @@ function spThankDrafts() {
   let sh;
   try { sh = SpreadsheetApp.openById(CERT_SPONSORS_SHEET_ID).getSheetByName('Sponsors'); }
   catch (e) { ui.alert('Sponsor thank-yous', 'Cannot open the Sponsors List Sheet (' + (e && e.message || e) + '). Check that this Google account can edit it.', ui.ButtonSet.OK); return; }
-  if (!sh) { ui.alert('Sponsor thank-yous', 'The Sponsors List Sheet has no Sponsors tab yet. Run setup in the APWA project to add it.', ui.ButtonSet.OK); return; }
+  if (!sh) { ui.alert('Sponsor thank-yous', 'The Sponsors List Sheet has no Sponsors tab yet. Run setup in the APWA Check-In project to add it.', ui.ButtonSet.OK); return; }
   const v = sh.getDataRange().getValues(), head = v[0].map(function (h) { return String(h).trim(); });
   const col = function (h) { return head.indexOf(h); };
   const cs = col('Status'), ce = col('Email'), cc = col('Company'), cn = col('Contact'), cl = col('Luncheon'), ct = col('Thanked');
