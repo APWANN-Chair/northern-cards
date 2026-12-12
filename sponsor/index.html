@@ -22,6 +22,7 @@ select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;
 textarea{min-height:90px;resize:vertical}
 .opt{font-weight:400;color:#5A6882}
 </style>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 </head><body><main>
 <header><img src="../assets/logo.png" alt="APWA Nevada Chapter"></header>
 <div id="v"></div>
@@ -31,11 +32,23 @@ textarea{min-height:90px;resize:vertical}
 const CK="https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec";
 const GC="apwann-chair";
 const EVENTS=[{"id":"TDRMU5EBTIOQDOIV3ZW6X2IE","name":"December 2026 Stuff the Stocking Luncheon","when":"Thu, Dec 17 · 11:30 AM – 1:00 PM","end":"2026-12-17T21:00:00.000Z"},{"id":"ETOXZ2QXSDJ4REM7QDIOETGO","name":"APWA Northern Nevada January 2027 Luncheon","when":"Thu, Jan 21 · 11:30 AM – 1:15 PM","end":"2027-01-21T21:15:00.000Z"}];
+const TS="0x4AAAAAAGsqayziHqfsR7Dy";
+// Cloudflare Turnstile spam check, on when officers.yml has turnstile_sitekey (checked by checkin.gs tsOk_). Tokens are single-use.
+const TSW={id:null};
+function tsMount(f,action){
+  if(!TS)return;
+  if(TSW.id!=null){try{turnstile.remove(TSW.id)}catch(_){}TSW.id=null}
+  const box=f.querySelector('.ts');let n=0;
+  (function go(){if(!box.isConnected)return;if(!window.turnstile){if(++n<240)setTimeout(go,250);return}
+    try{TSW.id=turnstile.render(box,{sitekey:TS,action,appearance:'interaction-only','refresh-expired':'auto','response-field':false})}catch(_){}})();
+}
+const tsToken=()=>{try{return TSW.id!=null&&turnstile.getResponse(TSW.id)||''}catch(_){return ''}};
+const tsReset=()=>{if(TSW.id!=null)try{turnstile.reset(TSW.id)}catch(_){}};
 const v=document.getElementById('v');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
-const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.'};
+const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 const now=Date.now();
 const upcoming=EVENTS.filter(e=>!e.end||Date.parse(e.end)>now);
 const T0={t:Date.now()};
@@ -52,9 +65,10 @@ function form(){
   upcoming.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+(e.when?' · '+esc(e.when):'')+'</option>').join('')+'</select>'+
   '<label for="m2">Message <span class="opt">(optional)</span></label><textarea id="m2" name="message" maxlength="1000"></textarea>'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  '<button id="b">Send</button><p id="m"></p></form>';
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send</button><p id="m"></p></form>';
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   T0.t=Date.now();
+  tsMount(f,'sponsor');
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const d=Object.fromEntries(new FormData(f));
@@ -64,12 +78,16 @@ function form(){
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad('email');
     const ev1=upcoming.find(e=>e.id===d.eventId);
     d.eventName=ev1?ev1.name+(ev1.when?' ('+ev1.when+')':''):'';
+    const tk=tsToken();
+    if(TS&&!tk)return bad('check');
+    if(TS)d.ts=tk;
     b.disabled=true;m.className='';m.textContent='Sending…';
     try{
       const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(await human(Object.assign({op:'sp-inquire'},d)))}).then(x=>x.json());
+      tsReset();
       if(r.ok){count('sponsor/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">We received your sponsorship inquiry for <strong>'+esc(String(d.company).trim())+'</strong>. Someone from the APWA Northern Nevada Branch will reply to <strong>'+esc(String(d.email).trim())+'</strong> soon.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>'}
       else{bad(r.error in ERR?r.error:'x');if(!(r.error in ERR))m.innerHTML='Something went wrong. Please try again, or email '+MAIL+'.';b.disabled=false}
-    }catch(_){m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
+    }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
 }
 if(!CK){v.innerHTML='<h1>Sponsor a luncheon</h1><p class="msg">Email '+MAIL+' about sponsoring a luncheon.</p>'}
