@@ -97,7 +97,7 @@ The **Join the listserv** QR code and https://awpann-chair.github.io/northern-ca
 - **Sign-ups tab** (in the APWA Members Sheet): a log of every request, with Pending / Done / Expired / Replaced / Already (a join for an address already on Members), the times, and the organization people gave. Pending rows hold the confirmation links; leave the tab in place.
 - **Sending to the list:** **Paste List** A2 holds every address for a Bcc line, as before. For List Sender, open **Members** and choose **File > Download > Microsoft Excel (.xlsx)**, then load that file (download it fresh each time).
 - **Adding or removing people by hand** (an email request, an old printed card): add or delete a row on **Members**, as before.
-- **Limits:** one email per address every 10 minutes, and at most 80 sign-up emails a day (Gmail allows a script 100 a day). A hidden form field and a minimum time to fill the form quietly drop most bots.
+- **Limits:** one email per address every 10 minutes, and at most 80 sign-up emails a day (Gmail allows a script 100 a day). A hidden form field and a minimum time to fill the form quietly drop most bots, and the optional [spam check](#spam-check-cloudflare-turnstile) stops the rest.
 - **How it works:** the page posts to the check-in web app (`build/checkin.gs`, the **APWA Check-In** project's `Code.gs`), which opens the APWA Members Sheet by its ID (`MEMBERS_SHEET_ID` at the top of the listserv section). If the Sheet is ever replaced, change that ID and redeploy. The join page is made by `build/build.mjs` from `build/join.html`. Page visits, sent links and confirmations are counted in GoatCounter under `listserv/`.
 
 **Install (once), and after updating checkin.gs:** paste the new `build/checkin.gs` into `Code.gs` in the **APWA Check-In** project and save (see [which file goes where](#google-apps-script-which-file-goes-where)). Pick **setup** in the function list and click **Run**: allow the permissions Google asks for (sending email as APWANN.Chair, and the APWA Members Sheet). The log should say "Listserv: the APWA Members Sheet is reachable." Then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy**.
@@ -111,7 +111,7 @@ The red **Sponsor a luncheon** QR code (cards and table tents) opens https://awp
 - **Table tents:** Confirmed, Paid and Thanked sponsors of a luncheon are printed on its tents within the hour (`build/sponsors.mjs` reads them with the board passphrase; only company names are published, in `sponsors.json`).
 - **Thank-you emails:** **APWA PDH > Draft sponsor thank-you emails** makes a Gmail draft for every **Paid** sponsor with an email, then marks it **Thanked**. The wording is on **PDH Settings** (Sponsor thank-you subject and message; `{{CONTACT_FIRST}}`, `{{COMPANY}}`, `{{LUNCHEON}}`, `{{SIGNER}}`, `{{SIGNER_TITLE}}`, `{{PROVIDER}}`). Nothing is sent.
 - **Newsletter:** the last luncheon's Paid and Thanked sponsors are thanked in the monthly newsletter.
-- **Limits:** one inquiry per address every 10 minutes and 30 sponsor emails a day; a hidden form field and a minimum fill time drop most bots.
+- **Limits:** one inquiry per address every 10 minutes and 30 sponsor emails a day; a hidden form field and a minimum fill time drop most bots, plus the optional [spam check](#spam-check-cloudflare-turnstile).
 
 **Install, for sponsors and feedback (once, after updating checkin.gs):** signed in as the chapter account, create a blank Google Sheet named **Sponsors List** and share it with the sponsor contact as an editor (its ID, the long part of its link between `/d/` and `/edit`, goes in the three constants above). Then paste the new `build/checkin.gs` into `Code.gs` in the **APWA Check-In** project, run **setup** (it creates the Sponsors tab in the Sponsors List Sheet, and the Feedback and Feedback summary tabs in Luncheon Registration), then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy**. Paste the new `build/certificates.gs` into the **PDH Certificate** project (attached to Luncheon Registration) for the thank-you menu item and the feedback link.
 
@@ -121,7 +121,22 @@ The teal **How was lunch?** QR code on the table tents, and a line at the end of
 
 - Responses go to the **Feedback** tab of the Luncheon Registration Sheet. **Feedback summary** shows, for each luncheon, the number of responses and the average ratings, newest first.
 - To leave the link out of certificate emails, set **Feedback link in email** to **No** on PDH Settings.
-- At most 300 responses a day are accepted; a hidden form field and a minimum fill time drop most bots. No email is sent.
+- At most 300 responses a day are accepted; a hidden form field and a minimum fill time drop most bots, plus the optional [spam check](#spam-check-cloudflare-turnstile). No email is sent.
+
+## Spam check (Cloudflare Turnstile)
+
+The join/leave, sponsor and feedback forms can use Cloudflare Turnstile, a free CAPTCHA. Most people never see it; a few get a single "verify you are human" box above the button. The emailed confirm and leave links have no check. It is off until both keys below are set, and the forms work as before without it.
+
+**Turn it on (once), in this order:**
+
+1. **Make the widget.** Go to [dash.cloudflare.com](https://dash.cloudflare.com) and sign up for a free account with the chapter email (APWANN.Chair@gmail.com). Open **Turnstile > Add widget**: name **APWA forms**, hostname **awpann-chair.github.io**, widget mode **Managed**. Click **Create**. Cloudflare shows a **site key** and a **secret key**.
+2. **Update the check-in script first.** Paste the current `build/checkin.gs` into the **APWA Check-In** project, run **setup**, and deploy a new version (see [which file goes where](#google-apps-script-which-file-goes-where)).
+3. **Site key:** in `officers.yml`, set `turnstile_sitekey: "..."` to the site key and commit. The site key is public and safe to commit. Wait for the **Build cards** run to finish (Actions tab); the pages then show the check.
+4. **Secret key:** in the **APWA Check-In** project, open **Project Settings > Script properties > Add script property**: name `TURNSTILE_SECRET`, value the secret key, then **Save**. The secret key goes **only** there, never in this repository or anywhere public. It takes effect at once (no redeploy).
+
+Doing it in this order means no form ever needs a check the page cannot give. If Cloudflare is down, the forms still go through (the hidden field and fill-time checks still apply). If someone sees "The spam check has not finished yet", they wait a moment and press the button again.
+
+**Turn it off:** delete the `TURNSTILE_SECRET` script property (the server stops asking at once). To remove the box from the pages too, set `turnstile_sitekey: ""` in `officers.yml`. If the secret key is ever changed in Cloudflare (the widget's settings), only the script property needs the new value.
 
 ## Monthly newsletter
 

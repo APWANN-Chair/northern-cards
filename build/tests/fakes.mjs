@@ -184,7 +184,14 @@ export function makeServices(ss, opts = {}) {
     MimeType: { PDF: 'application/pdf' },
     ...(opts.gmailSendAs !== undefined ? { Gmail: { Users: { Settings: { SendAs: { list: me => { if (opts.gmailSendAs === 'fail') throw new Error('no access'); return { sendAs: opts.gmailSendAs }; } } } } } } : {}),
     UrlFetchApp: {
-      fetch(url) {
+      fetch(url, o) {
+        // Cloudflare Turnstile siteverify: opts.turnstile 'ok' (default) | 'bad' | 'down' (no answer) | 'http500'; log.siteverify keeps what was posted.
+        if (/challenges\.cloudflare\.com\/turnstile\/v0\/siteverify$/.test(url)) {
+          (log.siteverify = log.siteverify || []).push({ url, method: o && o.method, payload: o && o.payload });
+          if (opts.turnstile === 'down') throw new Error('network');
+          if (opts.turnstile === 'http500') return { getResponseCode: () => 500, getContentText: () => 'error' };
+          return { getResponseCode: () => 200, getContentText: () => JSON.stringify(opts.turnstile === 'bad' ? { success: false, 'error-codes': ['invalid-input-response'] } : { success: true }) };
+        }
         log.fetched = url;
         if (opts.details === 'fail') throw new Error('network');
         const ok = opts.details !== undefined;

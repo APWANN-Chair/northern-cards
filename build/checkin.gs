@@ -2,6 +2,8 @@
 // Paste this whole file into a new project at script.google.com (signed in as the chapter account),
 // or into the Sheet's Extensions > Apps Script. Either works; it opens the Sheet by its ID.
 // Setup: Project Settings > Script properties > add ATTENDEES_PASSPHRASE = the board passphrase.
+// Optional script properties: SPONSOR_EMAIL (the sponsor contact) and TURNSTILE_SECRET (the Cloudflare Turnstile
+// secret key: turns on the spam check of the public forms; see FORM_MIN_MS below and README: Spam check).
 // Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
 // Only requests that prove they know the board passphrase are accepted, except the listserv sign-up
 // (join page on the cards site), which anyone can use and which always confirms by email first.
@@ -202,6 +204,25 @@ function mailOk_(prefix, max) {
 // A post with no el or one faster than a person can fill the form is a script and is dropped quietly.
 const FORM_MIN_MS = 2000;
 function humanOk_(b) { return !b.website && Number(b.el) >= FORM_MIN_MS; }
+// Cloudflare Turnstile spam check (README: Spam check). The pages send the widget's token as ts; it is checked here with
+// the secret key in the script property TURNSTILE_SECRET (Project Settings > Script properties; never in the repository).
+// No TURNSTILE_SECRET: the check is off and every form works without a token. To switch it off, delete the property.
+// If Cloudflare cannot be reached (or answers with an error), the form goes through: the fill-time check above still applies.
+const TS_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+function tsOk_(b) {
+  const secret = PropertiesService.getScriptProperties().getProperty('TURNSTILE_SECRET') || '';
+  if (!secret) return true;
+  if (!b.ts) return false;
+  let res;
+  try {
+    res = UrlFetchApp.fetch(TS_VERIFY_URL, { method: 'post', payload: { secret: secret, response: String(b.ts).slice(0, 2048) }, muteHttpExceptions: true });
+  } catch (e) { console.warn('Turnstile: Cloudflare could not be reached, the form was let through'); return true; }
+  const code = res.getResponseCode();
+  if (code !== 200) { console.warn('Turnstile: Cloudflare answered HTTP ' + code + ', the form was let through'); return true; }
+  let j;
+  try { j = JSON.parse(res.getContentText()); } catch (_) { console.warn('Turnstile: unreadable answer from Cloudflare, the form was let through'); return true; }
+  return !!j && j.success === true;
+}
 function lsMailOk_() { return mailOk_('LS_MAILS_', LS_DAILY_MAX); }
 function lsMail_(to, subject, lines, link, button) {
   const text = lines.join('\n\n') + (link ? '\n\n' + button + ': ' + link : '') +
@@ -227,6 +248,7 @@ function listserv_(b) {
 // A join or leave request: checks, then a Pending row on Sign-ups and an email with the link.
 function lsRequest_(b, kind) {
   if (!humanOk_(b)) return { ok: true };                       // filled-in hidden field or too fast: a bot
+  if (!tsOk_(b)) return { ok: false, error: 'check' };          // Turnstile spam check failed (only when TURNSTILE_SECRET is set)
   const email = lsEmail_(b.email);
   if (!email) return { ok: false, error: 'email' };
   const name = kind === 'Join' ? lsClean_(b.name, 100) : '', org = kind === 'Join' ? lsClean_(b.org, 120) : '';
@@ -347,6 +369,7 @@ function spEventId_(s) { return String(s || '').replace(/[^A-Za-z0-9]/g, '').sli
 
 function spInquire_(b) {
   if (!humanOk_(b)) return { ok: true };                 // filled-in hidden field or too fast: a bot
+  if (!tsOk_(b)) return { ok: false, error: 'check' };    // Turnstile spam check failed (only when TURNSTILE_SECRET is set)
   const email = lsEmail_(b.email);
   if (!email) return { ok: false, error: 'email' };
   const name = lsClean_(b.name, 100), company = lsClean_(b.company, 120);
@@ -397,6 +420,7 @@ function fbRating_(x, required) {
 
 function fbSend_(b) {
   if (!humanOk_(b)) return { ok: true };                 // filled-in hidden field or too fast: a bot
+  if (!tsOk_(b)) return { ok: false, error: 'check' };    // Turnstile spam check failed (only when TURNSTILE_SECRET is set)
   const overall = fbRating_(b.overall, true), speaker = fbRating_(b.speaker, false);
   if (overall === null || speaker === null) return { ok: false, error: 'rating' };
   let email = '';

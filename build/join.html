@@ -19,6 +19,7 @@ button[disabled]{opacity:.6}
 .hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
 a{color:#1B3A6B;font-weight:600}
 </style>
+<!--TURNSTILE-->
 </head><body><main>
 <header><img src="../assets/logo.png" alt="APWA Nevada Chapter"></header>
 <div id="v"></div>
@@ -27,12 +28,24 @@ a{color:#1B3A6B;font-weight:600}
 <script>
 const CK=/*CHECKIN*/"";
 const GC=/*GC*/"";
+const TS=/*TS*/"";
+// Cloudflare Turnstile spam check, on when officers.yml has turnstile_sitekey (checked by checkin.gs tsOk_). Tokens are single-use.
+const TSW={id:null};
+function tsMount(f,action){
+  if(!TS)return;
+  if(TSW.id!=null){try{turnstile.remove(TSW.id)}catch(_){}TSW.id=null}
+  const box=f.querySelector('.ts');let n=0;
+  (function go(){if(!box.isConnected)return;if(!window.turnstile){if(++n<240)setTimeout(go,250);return}
+    try{TSW.id=turnstile.render(box,{sitekey:TS,action,appearance:'interaction-only','refresh-expired':'auto','response-field':false})}catch(_){}})();
+}
+const tsToken=()=>{try{return TSW.id!=null&&turnstile.getResponse(TSW.id)||''}catch(_){return ''}};
+const tsReset=()=>{if(TSW.id!=null)try{turnstile.reset(TSW.id)}catch(_){}};
 const v=document.getElementById('v');
 const q=new URLSearchParams(location.search);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
-const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',busy:'Too many sign-ups today. Please try again tomorrow, or email '+MAIL+'.',link:'This link has already been used or is not valid. If you still need to, start again below.',expired:'This link has expired. Please start again below.'};
+const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',busy:'Too many sign-ups today. Please try again tomorrow, or email '+MAIL+'.',link:'This link has already been used or is not valid. If you still need to, start again below.',expired:'This link has expired. Please start again below.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 async function call(body){
   const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   return r.json();
@@ -47,7 +60,7 @@ function joinForm(note){
   '<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<label for="o">Organization <span style="font-weight:400;color:#5A6882">(optional)</span></label><input id="o" name="org" autocomplete="organization" maxlength="120">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  '<button id="b">Join</button><p id="m"></p></form>'+
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Join</button><p id="m"></p></form>'+
   '<p class="small">We email you a link to confirm. Already on the list and want to stop? <a href="?leave">Leave the listserv</a></p>');
   hook('ls-join');
 }
@@ -55,24 +68,29 @@ function leaveForm(note){
   show((note||'')+'<h1>Leave the listserv</h1><p>Enter the address that gets the emails. We send a link to confirm.</p>'+
   '<form id="f" novalidate><label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  '<button id="b">Send the link</button><p id="m"></p></form><p class="small"><a href="./">Join instead</a></p>');
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send the link</button><p id="m"></p></form><p class="small"><a href="./">Join instead</a></p>');
   hook('ls-leave');
 }
 function hook(op){
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   T0.t=Date.now();
+  tsMount(f,op==='ls-join'?'join':'leave');
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const d=Object.fromEntries(new FormData(f));
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim())){m.className='msg err';m.innerHTML=ERR.email;return}
     if(op==='ls-join'&&!String(d.name||'').trim()){m.className='msg err';m.innerHTML=ERR.name;return}
+    const tk=tsToken();
+    if(TS&&!tk){m.className='msg err';m.innerHTML=ERR.check;return}
+    if(TS)d.ts=tk;
     b.disabled=true;m.className='';m.textContent='Sending…';
     try{
       const r=await call(await human(Object.assign({op},d)));
+      tsReset();
       if(r.ok){count(op==='ls-join'?'listserv/join-sent':'listserv/leave-sent');
         show('<h1>Check your email</h1><p class="msg">If <strong>'+esc(String(d.email).trim())+'</strong> is right, an email from APWA Northern Nevada Branch is on its way with a link to '+(op==='ls-join'?'confirm you want to join':'confirm you want to leave')+'. Click it within 7 days.</p><p class="small">Nothing there after a few minutes? Check spam, or email '+MAIL+'.</p>');}
       else{m.className='msg err';m.innerHTML=ERR[r.error]||'Something went wrong. Please try again, or email '+MAIL+'.';b.disabled=false}
-    }catch(_){m.className='msg err';m.innerHTML='Could not reach the sign-up service. Please try again, or email '+MAIL+'.';b.disabled=false}
+    }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the sign-up service. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
 }
 async function confirm(op,token){

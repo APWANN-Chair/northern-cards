@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import YAML from 'yaml';
 import QRCode from 'qrcode';
 import { parseDetails } from './event-details.mjs';
+import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -144,6 +145,7 @@ const analytics = gc
 const json = v => JSON.stringify(v).replace(/</g, '\\x3c');
 const checkin = str(cfg.checkin_url);
 if (checkin && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec');
+const ts = tsSitekey(cfg.turnstile_sitekey);   // Cloudflare Turnstile site key for the public forms; "" = off
 const pub = officers.map(({ vcard, ...o }) => o);
 const page = read('build/template.html')
   .replace('{{ANALYTICS}}', () => analytics)
@@ -165,19 +167,19 @@ writeIfChanged('register/index.html', read('build/register.html')
   .replace('/*GC*/""', () => json(gc)));
 
 // ---- join/ : the navy Join the listserv QR code points here (sign-up confirmed by email, see checkin.gs) ----
-writeIfChanged('join/index.html', read('build/join.html')
+writeIfChanged('join/index.html', withTurnstile(read('build/join.html'), ts)
   .replace('/*CHECKIN*/""', () => json(checkin))
   .replace('/*GC*/""', () => json(gc)));
 
 // ---- sponsor/ : the red Sponsor a luncheon QR code points here (inquiry form, see checkin.gs) ----
-writeIfChanged('sponsor/index.html', read('build/sponsor.html')
+writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), ts)
   .replace('/*CHECKIN*/""', () => json(checkin))
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(events.map(e => ({ id: e.id, name: e.name, when: e.when, end: e.end })))));
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
 const feedbackEvents = JSON.parse(read('event-details.json')).filter(e => e.id && e.date).map(e => ({ id: e.id, name: e.name, date: e.date }));
-writeIfChanged('feedback/index.html', read('build/feedback.html')
+writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'), ts)
   .replace('/*CHECKIN*/""', () => json(checkin))
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(feedbackEvents)));

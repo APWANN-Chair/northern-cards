@@ -21,6 +21,10 @@ goatcounter: "apwann-chair"
 # (the chapter's check-in Google Sheet). Leave as "" for check-ins saved on each phone only.
 checkin_url: "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
 
+# Cloudflare Turnstile site key: a spam check on the join, sponsor and feedback forms (README: Spam check).
+# Public, safe to keep here. Leave as "" to turn the check off. The secret key never goes in this file.
+turnstile_sitekey: "0x4AAAAAAGsqayziHqfsR7Dy"
+
 officers:
   - name: "Randall Rice"
     credentials: "PE"

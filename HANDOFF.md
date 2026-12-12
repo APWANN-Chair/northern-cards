@@ -10,6 +10,7 @@ Everything here should belong to the **chapter**, not to one person, so a new ch
 | **GitHub: AWPANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the two repository secrets below, and GitHub Pages |
 | **Square** (the account that runs apwa-northern-nevada.square.site) | Events and registrations. The `SQUARE_TOKEN` secret is an access token from this account |
 | **GoatCounter: apwann-chair** | Card view counts (optional) |
+| **Cloudflare** (free account, chapter email) | The Turnstile widget **APWA forms**: the spam check on the join, sponsor and feedback forms (optional; README: Spam check). Its site key is in `officers.yml`; its secret key is the `TURNSTILE_SECRET` script property below |
 
 For each Google and GitHub account, before handing over:
 - **Two-step verification and recovery:** make sure the sign-in code and the recovery email/phone are not only on the outgoing chair's personal phone. Add the new chair's phone, or a chapter-held one, then remove the old one.
@@ -21,6 +22,14 @@ For each Google and GitHub account, before handing over:
 |---|---|---|
 | `SQUARE_TOKEN` | Square access token, read-only use (orders, payments, customers) | Square Developer dashboard > the app > Credentials > Production access token. Paste the new value into the secret. Needed again if the Square account owner changes or the token is revoked |
 | `ATTENDEES_PASSPHRASE` | The passphrase board members type to open the Attendees tab | Pick a new one each term, update the secret, and tell the board. The attendee list re-encrypts on the next hourly build |
+
+**Script properties** (script.google.com > **APWA Check-In** > Project Settings > Script properties):
+
+| Property | What it is | How to replace it |
+|---|---|---|
+| `ATTENDEES_PASSPHRASE` | The same board passphrase as the GitHub secret | Change it together with the GitHub secret |
+| `SPONSOR_EMAIL` | The sponsor contact (optional) | Type the new address |
+| `TURNSTILE_SECRET` | Cloudflare Turnstile secret key for the forms' spam check (optional; deleting it turns the check off) | Cloudflare dashboard > Turnstile > APWA forms: copy the secret key (or make a new one there) and paste it into the property. Never put it in the repository |
 
 ## 3. Each new term (checklist)
 

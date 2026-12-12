@@ -29,6 +29,7 @@ textarea{min-height:90px;resize:vertical}
 .rate input:focus-visible+span{outline:2px solid #0E8FB0;outline-offset:3px}
 .ends{display:flex;justify-content:space-between;font-size:.8rem;color:#5A6882;margin-top:3px}
 </style>
+<!--TURNSTILE-->
 </head><body><main>
 <header><img src="../assets/logo.png" alt="APWA Nevada Chapter"></header>
 <div id="v"></div>
@@ -38,12 +39,24 @@ textarea{min-height:90px;resize:vertical}
 const CK=/*CHECKIN*/"";
 const GC=/*GC*/"";
 const EVENTS=/*EVENTS*/[];
+const TS=/*TS*/"";
+// Cloudflare Turnstile spam check, on when officers.yml has turnstile_sitekey (checked by checkin.gs tsOk_). Tokens are single-use.
+const TSW={id:null};
+function tsMount(f,action){
+  if(!TS)return;
+  if(TSW.id!=null){try{turnstile.remove(TSW.id)}catch(_){}TSW.id=null}
+  const box=f.querySelector('.ts');let n=0;
+  (function go(){if(!box.isConnected)return;if(!window.turnstile){if(++n<240)setTimeout(go,250);return}
+    try{TSW.id=turnstile.render(box,{sitekey:TS,action,appearance:'interaction-only','refresh-expired':'auto','response-field':false})}catch(_){}})();
+}
+const tsToken=()=>{try{return TSW.id!=null&&turnstile.getResponse(TSW.id)||''}catch(_){return ''}};
+const tsReset=()=>{if(TSW.id!=null)try{turnstile.reset(TSW.id)}catch(_){}};
 const v=document.getElementById('v');
 const q=new URLSearchParams(location.search);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
-const ERR={rating:'Please choose an overall rating from 1 to 5.',email:'That email address does not look right. Leave it blank if you prefer.',busy:'Too many responses today. Please try again tomorrow, or email '+MAIL+'.'};
+const ERR={rating:'Please choose an overall rating from 1 to 5.',email:'That email address does not look right. Leave it blank if you prefer.',busy:'Too many responses today. Please try again tomorrow, or email '+MAIL+'.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 const d=new Date(),today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const past=EVENTS.filter(e=>e.date&&e.date<=today).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6);
 const pick=past.find(e=>e.id===q.get('e'))||past[0];
@@ -63,9 +76,10 @@ function form(){
   '<label for="n">Name <span class="opt">(optional)</span></label><input id="n" name="name" autocomplete="name" maxlength="100">'+
   '<label for="e">Email <span class="opt">(optional, if you would like a reply)</span></label><input id="e" name="email" type="email" autocomplete="email" maxlength="254">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  '<button id="b">Send feedback</button><p id="m"></p></form>';
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send feedback</button><p id="m"></p></form>';
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   T0.t=Date.now();
+  tsMount(f,'feedback');
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const x=Object.fromEntries(new FormData(f));
@@ -73,12 +87,16 @@ function form(){
     if(!x.overall)return bad('rating');
     if(String(x.email||'').trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(x.email).trim()))return bad('email');
     const e1=past.find(e=>e.id===x.eventId);x.eventName=e1?e1.name+' ('+fmt(e1.date)+')':'';
+    const tk=tsToken();
+    if(TS&&!tk)return bad('check');
+    if(TS)x.ts=tk;
     b.disabled=true;m.className='';m.textContent='Sending…';
     try{
       const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(await human(Object.assign({op:'fb-send'},x)))}).then(r=>r.json());
+      tsReset();
       if(r.ok){count('feedback/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">Your feedback was received. See you at the next luncheon.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>'}
       else{bad(r.error);b.disabled=false}
-    }catch(_){m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
+    }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
 }
 if(!CK){v.innerHTML='<h1>Luncheon feedback</h1><p class="msg">Email your feedback to '+MAIL+'.</p>'}
