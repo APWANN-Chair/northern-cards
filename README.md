@@ -69,6 +69,15 @@ The last tab, **Attendees**, lists everyone registered for each upcoming event o
 - Setup and changes use two GitHub secrets on this repository: `SQUARE_TOKEN` (Square production access token) and `ATTENDEES_PASSPHRASE` (16 or more characters recommended; shorter ones work but are easier to guess). To change the passphrase, for example when a board member leaves, run `gh secret set ATTENDEES_PASSPHRASE -R AWPANN-Chair/northern-cards`, then Actions → Build cards → Run workflow. Everyone then needs the new passphrase.
 - Security depends on the passphrase. Anyone who has it can read the list, and a short or guessable one could be cracked. Use a long, random one and share it only with the board.
 
+## Board page (Sponsors and Feedback)
+
+Board members open https://awpann-chair.github.io/northern-cards/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once, and uses the same saved passphrase as the cards' Attendees tab. **Lock** forgets it on that phone.
+
+- **Sponsors:** every inquiry from the sponsor form, grouped by luncheon, with call and email links. Change a sponsor's **Status** (Inquiry, Confirmed, Paid, Thanked, Declined) from the dropdown; it is saved to the **Sponsors List** Sheet at once. The Sheet stays the record.
+- **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. Names and emails are not shown (they stay on the Feedback tab of Luncheon Registration).
+- **Attendees:** a link to the Attendees tab on the cards (it moves to this page later).
+- **Privacy:** nothing is stored in the repository or on the public site. The page asks the check-in web app (`checkin.gs`, ops `sp-board`, `sp-status`, `fb-board`) each time, and the web app refuses requests without the passphrase. After changing `checkin.gs`, paste it into **APWA Check-In** and deploy a new version.
+
 ## Archiving past events
 
 In the Luncheon Registration Sheet, **APWA PDH > Archive a past event...** moves one event's rows from the **Attendees**, **Check-ins** and **Certificates** tabs into its own Google Sheet, named by date (for example `2026-12-17 December Luncheon`), in a **Luncheon Archive** folder next to the Sheet. Rows are removed only after the copy is checked. An event can be archived from two days after it was held; archive it after its certificates are made. Running it again for the same event adds to the same Sheet. To find someone, search Drive for their name or email.
