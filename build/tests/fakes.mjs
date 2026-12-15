@@ -107,6 +107,7 @@ export function makeServices(ss, opts = {}) {
       id, name, sub: [], getId: () => id, getName: () => name, getUrl: () => 'https://drive.google.com/drive/folders/' + id,
       createFile(b) { const f = file(b.getName(), { data: b.data }); log.files.push({ folder: name, name: f.name, data: b.data }); files[f.id] = f; return f; },
       files: [],
+      getFiles() { let i = 0; return { hasNext: () => i < fo.files.length, next: () => fo.files[i++] }; },
       getFilesByName(nm) { const hit = fo.files.filter(f => f.getName() === nm); let i = 0; return { hasNext: () => i < hit.length, next: () => hit[i++] }; },
       getFoldersByName(nm) { const hit = fo.sub.filter(s => s.name === nm); let i = 0; return { hasNext: () => i < hit.length, next: () => hit[i++] }; },
       createFolder(nm) { const s = folder(nm); fo.sub.push(s); log.folders.push(nm); return s; },
@@ -152,7 +153,7 @@ export function makeServices(ss, opts = {}) {
         return f.replace('yyyy', p.year).replace('MMMM', p.month).replace('MM', mm).replace('dd', p.day.padStart(2, '0')).replace(/\bd\b/, p.day);
       },
       base64Decode: s => Buffer.from(s, 'base64'),
-      base64Encode: s => Buffer.from(String(s), 'utf8').toString('base64'),
+      base64Encode: s => (typeof s === 'string' ? Buffer.from(s, 'utf8') : Buffer.from(s)).toString('base64'),
       base64EncodeWebSafe: s => Buffer.from(String(s), 'utf8').toString('base64url'),
       getUuid: () => '1234-5678',
       newBlob: (data, type, name) => blob(name, data),

@@ -31,7 +31,7 @@ function world({ members = [['Ann', 'ann@x.com'], ['Bo', 'BO@x.com'], ['Dup', 'a
   const tab = ss.getSheetByName('Newsletter');
   const set = (k, v) => { const r = tab.rows.find(r => r[0] === k); r[1] = v; };
   if (note) set("Chair's note", note);
-  return { ss, gs, log: s.log, fetched, set, tab };
+  return { ss, gs, log: s.log, fetched, set, tab, checkIn: s.checkIn, addFile: s.addFile };
 }
 
 test('newsletter draft: to the chapter account, every member in Bcc once, nothing sent', () => {
@@ -133,4 +133,47 @@ test('newsletter over 50 members without the Gmail API service: explains the set
   const x = world({ members: many, gmail: gm });
   x.gs.nlBuildDraft();
   assert.match(decode(gm.made[0].res.message.raw).text, /Civil Engineer II/, 'jobs were not marked as announced by the failed try');
+});
+
+const PIC = (bytes, type) => ({ getBytes: () => Array.from(Buffer.from(bytes)), getContentType: () => type });
+// A world with an images folder next to the Sheet.
+function pictures(opts) {
+  const w = world(opts);
+  const folder = w.checkIn.createFolder('Newsletter Images');
+  const put = (fo, name, bytes, type) => { const f = w.addFile(fo, name, bytes); f.getBlob = () => PIC(bytes, type); };
+  put(folder, 'headshot.jpg', 'HEAD', 'image/jpeg');
+  put(folder, 'Signature.PNG', 'SIGN', 'image/png');
+  put(folder.createFolder('Sponsor Logos'), 'ray-engineering.png', 'RAY', 'image/png');
+  return w;
+}
+
+test('newsletter pictures: headshot, signature and sponsor logos are inline; a missing logo is named', () => {
+  const w = pictures();
+  w.gs.nlBuildDraft();
+  const { o } = w.log.drafts[0];
+  assert.deepEqual(Object.keys(o.inlineImages), ['headshot', 'signature', 'logo0']);
+  assert.match(o.htmlBody, /cid:headshot[\s\S]*Happy holidays![\s\S]*cid:signature[\s\S]*Randall Rice, PE[\s\S]*cid:logo0/);
+  assert.match(w.log.alerts.join(), /No logo for: Wood Rodgers/);
+});
+
+test('newsletter pictures over 50 members: sent as related parts through the Gmail API', () => {
+  const gm = fakeGmail();
+  const w = pictures({ members: Array.from({ length: 60 }, (_, i) => ['N' + i, 'p' + i + '@x.com']), gmail: gm });
+  w.gs.nlBuildDraft();
+  const mime = Buffer.from(gm.made[0].res.message.raw, 'base64url').toString('utf8');
+  assert.match(mime, /multipart\/related[\s\S]*multipart\/alternative/);
+  assert.match(mime, /Content-ID: <headshot>[\s\S]*Content-ID: <signature>[\s\S]*Content-ID: <logo0>/);
+  assert.ok(mime.includes(Buffer.from('HEAD').toString('base64')));
+});
+
+test('newsletter: no pictures gives a typed sign-off, and preview saves nothing', () => {
+  const w = world();
+  w.gs.nlPreview();
+  assert.match(w.log.dialog.html, /Randall Rice, PE<\/strong><br>Branch Chair/);
+  assert.doesNotMatch(w.log.dialog.html, /<img/);
+  assert.equal(w.log.drafts.length, 0);
+  const x = pictures();
+  x.gs.nlPreview();
+  assert.match(x.log.dialog.html, /src="data:image\/jpeg;base64,/);
+  assert.doesNotMatch(x.log.dialog.html, /cid:/);
 });
