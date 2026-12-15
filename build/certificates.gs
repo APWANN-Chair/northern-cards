@@ -55,6 +55,8 @@ function onOpen() {
     .addSeparator()
     .addItem('Draft sponsor thank-you emails', 'spThankDrafts')
     .addSeparator()
+    .addItem('Archive a past event...', 'certArchive')
+    .addSeparator()
     .addItem('Preview a sample certificate', 'certSample')
     .addItem('Rebuild certificate template', 'certRebuildTemplate')
     .addItem('Set up certificates', 'certSetup')
@@ -484,6 +486,138 @@ function certPrepare(f) {
     'Delete anyone who should not get one. Then choose APWA PDH > Make certificates + Gmail drafts.';
 }
 
+// ---------- Archive ----------
+// Moves one past event's rows off this Sheet into its own Google Sheet in the "Luncheon Archive" folder.
+// Rows are deleted here only after they have been read back from the archive Sheet.
+
+const CERT_ARCHIVE_TABS = [
+  { name: 'Attendees', event: 16, key: function (r) { return String(r[15]); } },
+  { name: 'Check-ins', event: 0, key: function (r) { return String(r[2]); } },
+  { name: CERT_TAB, event: 1, key: function (r) { return String(r[CERT_C['Attendee ID']] || [r[CERT_C['Name']], r[CERT_C['Email']], r[CERT_C['Cert ID']]].join('|')); } },
+];
+
+// Events with rows here that ended long enough ago that the hourly update no longer sends them (date before
+// yesterday), newest first. The date comes from Square, else the certificates, else the check-ins.
+function certArchivable_(details) {
+  const by = {};
+  CERT_ARCHIVE_TABS.forEach(function (t) {
+    const v = certValues_(t.name);
+    for (let i = 1; i < v.length; i++) {
+      const id = String(v[i][t.event] || '');
+      if (!id) continue;
+      const e = by[id] || (by[id] = { id: id, name: '', date: '' });
+      if (t.name === CERT_TAB) {
+        e.name = e.name || String(v[i][CERT_C['Event']] || '');
+        if (v[i][CERT_C['Date']]) e.date = e.date || certDay_(v[i][CERT_C['Date']]);
+      } else e.name = e.name || String(v[i][1] || '');
+    }
+  });
+  certEventsFromChecks_(certValues_('Check-ins')).forEach(function (c) { if (by[c.id] && !by[c.id].date) by[c.id].date = c.date; });
+  const cutoff = certDay_(new Date(certNow_().getTime() - 86400000));
+  return Object.keys(by).map(function (id) {
+    const e = by[id], d = details[id] || {};
+    return { id: id, name: d.name || e.name || id, date: d.date || e.date };
+  }).filter(function (e) { return e.date && e.date < cutoff; })
+    .sort(function (a, b) { return b.date.localeCompare(a.date); });
+}
+
+// Checked-in people (by attendee id) with no certificate made yet.
+function certUncertified_(eventId) {
+  const done = {};
+  const c = certValues_(CERT_TAB);
+  for (let i = 1; i < c.length; i++) if (String(c[i][CERT_C['Event ID']]) === eventId && String(c[i][CERT_C['Status']] || '').trim()) done[String(c[i][CERT_C['Attendee ID']])] = true;
+  return certValues_('Check-ins').filter(function (r) { return String(r[0]) === eventId && r[4] === true && !done[String(r[2])]; }).length;
+}
+
+function certArchiveFolder_() {
+  const s = certSettings_();
+  try { return DriveApp.getFolderById(certIdOf_(s['Archive folder'])); } catch (e) { /* not made yet, or deleted */ }
+  const home = certHome_(), old = home.getFoldersByName('Luncheon Archive');
+  const folder = old.hasNext() ? old.next() : home.createFolder('Luncheon Archive');
+  certSetSetting_('Archive folder', folder.getUrl());
+  return folder;
+}
+
+// Copies the event into "<date> <event name>" (adding to it if it is already there), then removes it from here.
+function certArchiveEvent_(ev) {
+  const folder = certArchiveFolder_();
+  const name = ev.date + ' ' + ev.name;
+  const found = folder.getFilesByName(name);
+  let book;
+  if (found.hasNext()) book = SpreadsheetApp.openById(found.next().getId());
+  else {
+    book = SpreadsheetApp.create(name);
+    DriveApp.getFileById(book.getId()).moveTo(folder);
+    book.getSheets()[0].setName(CERT_ARCHIVE_TABS[0].name);
+  }
+  const moved = [];
+  CERT_ARCHIVE_TABS.forEach(function (t) {
+    const v = certValues_(t.name);
+    const mine = v.slice(1).filter(function (r) { return String(r[t.event]) === ev.id; });
+    const sh = book.getSheetByName(t.name) || book.insertSheet(t.name);
+    if (!mine.length) return;
+    const head = v[0], width = head.length;
+    const rows = {};
+    const fit = function (r) { const x = r.slice(0, width); while (x.length < width) x.push(''); rows[t.key(x)] = x; };
+    if (sh.getLastRow() > 1) sh.getDataRange().getValues().slice(1).forEach(fit);
+    mine.forEach(fit);
+    const all = [head].concat(Object.keys(rows).map(function (k) { return rows[k]; })).map(function (r) { return r.map(certText_); });
+    sh.clearContents();
+    sh.getRange(1, 1, all.length, width).setValues(all);
+    sh.getRange(1, 1, 1, width).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    if (!sh.getFilter()) sh.getDataRange().createFilter();
+    sh.autoResizeColumns(1, width);
+    SpreadsheetApp.flush();
+    const back = {};
+    sh.getDataRange().getValues().slice(1).forEach(function (r) { back[t.key(r)] = true; });
+    if (!mine.every(function (r) { return back[t.key(r)]; })) throw new Error('The copy of the ' + t.name + ' tab is incomplete. Nothing was removed.');
+    moved.push({ tab: t, count: mine.length });
+  });
+  // Certificate numbers count up per date, so remember the last one used once its rows are gone.
+  const prefix = 'NN-' + ev.date.replace(/-/g, '') + '-';
+  const used = certUsedIds_().filter(function (id) { return id.indexOf(prefix) === 0; }).sort();
+  if (used.length) certSetSetting_('Last number ' + prefix.slice(0, -1), used[used.length - 1]);
+  moved.forEach(function (m) {
+    const sh = certSs_().getSheetByName(m.tab.name);
+    const v = sh.getDataRange().getValues();   // read again: the hourly update may have rewritten the tab
+    for (let i = v.length - 1; i >= 1; i--) {
+      if (String(v[i][m.tab.event]) !== ev.id) continue;
+      try { sh.deleteRow(i + 1); } catch (e) { sh.getRange(i + 1, 1, 1, v[i].length).clearContent(); }   // Sheets keeps at least one unfrozen row
+    }
+  });
+  return { url: book.getUrl(), counts: moved.map(function (m) { return m.tab.name + ' ' + m.count; }).join(', ') };
+}
+
+// Every certificate number in use: on the Certificates tab, plus the last one of each archived date.
+function certUsedIds_() {
+  const s = certSettings_();
+  return certValues_(CERT_TAB).slice(1).map(function (r) { return String(r[CERT_C['Cert ID']] || '').trim(); })
+    .concat(Object.keys(s).filter(function (k) { return /^Last number /.test(k); }).map(function (k) { return String(s[k]).trim(); }))
+    .filter(String);
+}
+
+function certArchive() {
+  const ui = SpreadsheetApp.getUi();
+  const events = certArchivable_(certDetails_());
+  if (!events.length) { ui.alert('Nothing to archive', 'An event can be archived two days after it was held.', ui.ButtonSet.OK); return; }
+  const pick = ui.prompt('Archive a past event', events.map(function (e, i) { return (i + 1) + '.  ' + e.date + '  ' + e.name; }).join('\n') + '\n\nType the number of the event to archive:', ui.ButtonSet.OK_CANCEL);
+  if (pick.getSelectedButton() !== ui.Button.OK) return;
+  const ev = events[Number(String(pick.getResponseText()).trim()) - 1];
+  if (!ev) { ui.alert('That is not a number on the list. Nothing was changed.'); return; }
+  const missing = certUncertified_(ev.id);
+  const go = ui.alert('Archive ' + ev.name + '?',
+    'Its rows move from this Sheet into their own Sheet in the Luncheon Archive folder.' +
+    (missing ? '\n\nWARNING: ' + missing + ' checked-in ' + (missing === 1 ? 'person has' : 'people have') + ' no certificate yet. After archiving you cannot make it from here.' : ''),
+    ui.ButtonSet.YES_NO);
+  if (go !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let done;
+  try { done = certArchiveEvent_(ev); } finally { lock.releaseLock(); }
+  ui.alert('Archived', ev.date + ' ' + ev.name + '\n\nRows moved: ' + done.counts + '\n\n' + done.url, ui.ButtonSet.OK);
+}
+
 // ---------- Make ----------
 
 function certMakeWithDrafts() { certMake_(true); }
@@ -555,7 +689,7 @@ function certMake_(drafts) {
   if (auto.ready.length) { v = sh.getDataRange().getValues(); todo = certTodo_(v); }
   const refreshed = certRefreshBlanks_(sh, v, todo);
   const root = DriveApp.getFolderById(rootId);
-  const ids = v.slice(1).map(function (r) { return String(r[CERT_C['Cert ID']] || ''); });
+  const ids = certUsedIds_();
   // The default Gmail signature of this account, added to each draft (Gmail only adds it in its own compose window).
   const gsig = drafts ? certGmailSignature_() : '';
   const t0 = Date.now();

@@ -19,6 +19,8 @@ export class FakeSheet {
   insertRowBefore(n) { this.rows.splice(n - 1, 0, []); return this; }
   deleteRow(n) { this.rows.splice(n - 1, 1); return this; }
   setFrozenRows(n) { this.frozen = n; return this; }
+  getFilter() { return this.filter || null; }
+  autoResizeColumns() { return this; }
   clearContents() { this.rows = []; return this; }
   cell(r, c) { return (this.rows[r - 1] || [])[c - 1] ?? ''; }
 }
@@ -43,6 +45,8 @@ class FakeRange {
   setValue(x) { return this.setValues([[x]]); }
   setFormula(f) { return this.setValues([[f]]); }
   setFontWeight() { return this; }
+  createFilter() { this.sh.filter = {}; return this.sh.filter; }
+  clearContent() { return this.setValues(Array.from({ length: this.nr }, () => Array(this.nc).fill(''))); }
   setNumberFormat() { return this; }
   setWrap() { return this; }
 }
@@ -74,6 +78,7 @@ export function makeServices(ss, opts = {}) {
     return f;
   };
   const files = {};
+  const books = {};
   const docsById = {};
   class FakeDoc {
     constructor(text) { this.text = text; }
@@ -119,13 +124,20 @@ export function makeServices(ss, opts = {}) {
   if (!opts.sheetNotInDrive) files['sheet-id'] = { getId: () => 'sheet-id', getParents: () => { let i = 0; return { hasNext: () => i < 1, next: () => (i++, checkIn) }; } };
   const ui = {
     alerts: log.alerts,
-    Button: { YES: 'YES', NO: 'NO', OK: 'OK' }, ButtonSet: { YES_NO: 'YES_NO', OK: 'OK' },
+    Button: { YES: 'YES', NO: 'NO', OK: 'OK' }, ButtonSet: { YES_NO: 'YES_NO', OK: 'OK', OK_CANCEL: 'OK_CANCEL' },
     alert(...a) { log.alerts.push(a.filter(x => typeof x === 'string').join(' | ')); return opts.answer || 'YES'; },
+    prompt(...a) { log.prompts = a; return { getSelectedButton: () => opts.promptButton || 'OK', getResponseText: () => opts.reply || '1' }; },
     showModalDialog(h, t) { log.dialog = { html: h.html, title: t }; },
     createMenu() { const m = { addItem: () => m, addSeparator: () => m, addToUi: () => { log.menu = true; } }; return m; },
   };
   const g = {
-    SpreadsheetApp: { openById: id => (opts.byId && opts.byId[id]) || ss, getActiveSpreadsheet: () => ss, getUi: () => ui, flush() {} },
+    SpreadsheetApp: { openById: id => books[id] || (opts.byId && opts.byId[id]) || ss,
+      create: nm => {   // a new Sheet lands in My Drive until moved
+        const f = file(nm); files[f.id] = f;
+        const b = new FakeSpreadsheet({ Sheet1: [] }); b.name = nm; b.getId = () => f.id; b.getUrl = f.getUrl; books[f.id] = b;
+        f.moveTo = fo => { fo.files.push(f); return f; };
+        return b;
+      }, getActiveSpreadsheet: () => ss, getUi: () => ui, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (opts.props || {})[k] || null, setProperty: (k, v) => { (opts.props = opts.props || {})[k] = v; },
       getKeys: () => Object.keys(opts.props || {}), deleteProperty: k => { delete (opts.props || {})[k]; } }) },
     MailApp: { sendEmail: m => { log.sent.push(m); }, getRemainingDailyQuota: () => 100 },
@@ -205,7 +217,7 @@ export function makeServices(ss, opts = {}) {
     console,
   };
   const addFile = (fo, name, data) => { const f = file(name, { data }); fo.files.push(f); files[f.id] = f; return f; };
-  return { g, log, tpl, root, files, folders, addFile, checkIn, myDrive };
+  return { g, log, books, tpl, root, files, folders, addFile, checkIn, myDrive };
 }
 
 export function loadGs(names, globals) {

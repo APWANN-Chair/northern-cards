@@ -69,6 +69,10 @@ The last tab, **Attendees**, lists everyone registered for each upcoming event o
 - Setup and changes use two GitHub secrets on this repository: `SQUARE_TOKEN` (Square production access token) and `ATTENDEES_PASSPHRASE` (16 or more characters recommended; shorter ones work but are easier to guess). To change the passphrase, for example when a board member leaves, run `gh secret set ATTENDEES_PASSPHRASE -R AWPANN-Chair/northern-cards`, then Actions → Build cards → Run workflow. Everyone then needs the new passphrase.
 - Security depends on the passphrase. Anyone who has it can read the list, and a short or guessable one could be cracked. Use a long, random one and share it only with the board.
 
+## Archiving past events
+
+In the Luncheon Registration Sheet, **APWA PDH > Archive a past event...** moves one event's rows from the **Attendees**, **Check-ins** and **Certificates** tabs into its own Google Sheet, named by date (for example `2026-12-17 December Luncheon`), in a **Luncheon Archive** folder next to the Sheet. Rows are removed only after the copy is checked. An event can be archived from two days after it was held; archive it after its certificates are made. Running it again for the same event adds to the same Sheet. To find someone, search Drive for their name or email.
+
 ## Google Apps Script: which file goes where
 
 Three Apps Script projects belong to the chapter account (**APWANN.Chair@gmail.com**). All three are listed under **My Projects** at [script.google.com](https://script.google.com/home). Each one holds one file from this repository:
