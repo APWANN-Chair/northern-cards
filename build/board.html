@@ -42,18 +42,30 @@ const stored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 // The same passphrase the cards' Attendees tab remembers, so a phone that has it saved opens this page straight away.
 const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-let KEY=null,TAB=(location.hash||'#sponsors').slice(1)==='feedback'?'feedback':'sponsors',SP=null,FB=null;
+let KEY=null,TAB=(location.hash||'#sponsors').slice(1)==='feedback'?'feedback':'sponsors',SP=null,FB=null,PENDING=0;
+const CACHE='apwa-board-cache';
 async function call(op,extra){
   const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},extra||{}))});
   const j=await r.json();
   if(!j.ok&&j.error==='key'){lock();throw new Error('key')}
   return j;
 }
-function lock(){KEY=null;SP=null;FB=null;store(PASS,null);login('')}
+// Google takes a second or two per request, so: show the last copy at once, load both tabs together, refresh quietly.
+function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:FB}))}catch(_){}}
+async function refresh(){
+  const note=$('#up');if(note)note.textContent='Updating…';
+  try{
+    const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);
+    if(PENDING===0)SP=sp;FB=fb;saveCache();
+    if(PENDING===0)show(true);
+    const n2=$('#up');if(n2)n2.textContent='Up to date';
+  }catch(e){if(e.message!=='key'){const n3=$('#up');if(n3)n3.textContent='Could not refresh (showing the last copy)'}}
+}
+function lock(){KEY=null;SP=null;FB=null;store(PASS,null);store(CACHE,null);login('')}
 function shell(inner){
   $('#v').innerHTML='<nav><a href="#sponsors" data-t="sponsors"'+(TAB==='sponsors'?' aria-current="true"':'')+'>Sponsors</a>'
     +'<a href="#feedback" data-t="feedback"'+(TAB==='feedback'?' aria-current="true"':'')+'>Feedback</a>'
-    +'<a href="../#attendees">Attendees</a><button id="lk" type="button">Lock</button></nav>'+inner;
+    +'<a href="../#attendees">Attendees</a><button id="lk" type="button">Lock</button></nav><p class="small" id="up"></p>'+inner;
   $('#lk').onclick=lock;
   document.querySelectorAll('nav a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.t;history.replaceState(null,'','#'+TAB);show()});
 }
@@ -65,7 +77,7 @@ function login(msg){
   $('#f').onsubmit=async ev=>{
     ev.preventDefault();const p=$('#p').value;$('#e').textContent='Opening…';
     KEY=await sha('apwa-checkin:'+p);
-    try{const j=await call('sp-board');SP=j;if($('#r').checked)store(PASS,p);show()}
+    try{const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);SP=sp;FB=fb;saveCache();if($('#r').checked)store(PASS,p);show()}
     catch(e){if(e.message!=='key')$('#e').textContent='Could not reach the server. Check your connection and try again.';else $('#e').textContent='That passphrase did not work.'}
   };
 }
@@ -84,33 +96,35 @@ function sponsors(){
     +'<div class="small" id="m-'+esc(s.key)+'">Received '+day(s.received)+'</div></div>').join('')).join('')||'<p class="card small">No sponsors yet.</p>');
   $('#ss').textContent=total+' sponsor inquiries · '+paid+' paid or thanked';
 }
-async function showSponsors(){
-  if(!SP)SP=await call('sp-board');
+function showSponsors(){
   shell('<input type="search" id="q" placeholder="Search company, contact, luncheon" aria-label="Search"><p class="small" id="ss"></p><div id="sl"></div>');
   $('#q').oninput=sponsors;sponsors();
   $('#sl').onchange=async e=>{
     const sel=e.target.closest('select.st');if(!sel)return;
     const s=SP.sponsors.find(x=>x.key===sel.dataset.k),was=s.status,note=document.getElementById('m-'+sel.dataset.k);
-    note.textContent='Saving…';
-    try{const j=await call('sp-status',{row:s.key,status:sel.value});if(!j.ok)throw 0;s.status=sel.value;sel.dataset.s=sel.value;note.textContent='Saved';sponsors()}
-    catch(_){sel.value=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
+    const left=SP.sponsors.filter(x=>x.status==='Paid'||x.status==='Thanked').length;$('#ss').textContent=SP.sponsors.length+' sponsor inquiries · '+left+' paid or thanked';
+    PENDING++;
+    try{const j=await call('sp-status',{row:s.key,status:s.status});if(!j.ok)throw 0;note.textContent='Saved';saveCache()}
+    catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    finally{PENDING--}
   };
 }
-async function showFeedback(){
-  if(!FB)FB=await call('fb-board');
+function showFeedback(){
   shell((FB.luncheons.map(l=>'<h2>'+esc(l.name||l.id)+'</h2><div class="card"><div class="row"><div><span class="big">'+l.overall+'</span> <span class="small">overall</span></div>'
     +'<div><span class="big">'+(l.speaker==null?'–':l.speaker)+'</span> <span class="small">speaker/topic</span></div><div class="small">'+l.responses+' responses</div></div>'
     +(l.topics.length?'<div class="cm"><b>Topics wanted</b><br>'+l.topics.map(t=>'<span class="pill">'+esc(t)+'</span>').join('')+'</div>':'')
     +l.comments.map(c=>'<div class="cm">'+esc(c.text)+' <span class="small">('+c.overall+'/5)</span></div>').join('')+'</div>').join(''))||'<p class="card small">No feedback yet.</p>');
 }
-async function show(){
-  try{if(TAB==='feedback')await showFeedback();else await showSponsors()}
-  catch(e){if(e.message!=='key')$('#v').innerHTML='<p class="card err">Could not load. Check your connection and reload.</p>'}
-}
+function show(){if(TAB==='feedback')showFeedback();else showSponsors()}
 (async()=>{
   if(!CK){$('#v').innerHTML='<p class="card">The check-in address is not set up.</p>';return}
   const p=stored(PASS);
-  if(p){KEY=await sha('apwa-checkin:'+p);show()}else login('');
+  if(!p){login('');return}
+  KEY=await sha('apwa-checkin:'+p);
+  try{const c=JSON.parse(stored(CACHE)||'null');if(c&&c.sp&&c.fb){SP=c.sp;FB=c.fb}}catch(_){}
+  if(SP&&FB){show();refresh()}
+  else{$('#v').innerHTML='<p class="card small">Loading…</p>';try{const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);SP=sp;FB=fb;saveCache();show()}catch(e){if(e.message!=='key')$('#v').innerHTML='<p class="card err">Could not load. Check your connection and reload.</p>'}}
 })();
 </script>
 </body></html>
