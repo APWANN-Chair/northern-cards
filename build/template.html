@@ -305,7 +305,7 @@ function renderAttendees(){
     const seats=base.reduce(function(s,r){return s+r.qty},0);
     const inn=base.filter(function(r){return isIn(ev.id,r.id)}).reduce(function(s,r){return s+r.qty},0);
     const byType={};base.forEach(function(r){byType[r.type||'Other']=(byType[r.type||'Other']||0)+r.qty});
-    $('#asum').textContent=(useCut?'By cutoff: ':'')+base.length+' registrations · '+seats+' seats · '+Object.keys(byType).map(function(k){return k+' '+byType[k]}).join(' · ')+' · '+inn+' of '+seats+' checked in'+(rows.length!==base.length?' · showing '+rows.length:'')+(lateN?(useCut?' · '+lateN+' late hidden':' · '+lateN+' after cutoff'):'');
+    $('#asum').textContent=(useCut?'By cutoff: ':'')+base.filter(function(r){return !r.guest}).length+' registrations · '+seats+' seats · '+Object.keys(byType).map(function(k){return k+' '+byType[k]}).join(' · ')+' · '+inn+' of '+seats+' checked in'+(rows.length!==base.length?' · showing '+rows.length:'')+(lateN?(useCut?' · '+lateN+' late hidden':' · '+lateN+' after cutoff'):'');
     $('#async').textContent=CK_URL?(SH.status||'Shared check-in · connecting…'):'Check-ins are saved on this phone only.';
     $('#alist').innerHTML=rows.map(function(r){
       const c=isIn(ev.id,r.id),w=c?whoIn(ev.id,r.id):'';
@@ -313,7 +313,8 @@ function renderAttendees(){
         +'<div class="nm"><span class="rn">#'+r.n+'</span> '+esc(r.name)+(r.qty>1?' <span class="mt">+'+(r.qty-1)+'</span>':'')+'</div>'
         +(r.extra?'<div class="mt">With: '+esc(r.extra)+'</div>':'')
         +(late(r)?'<span class="tag d">After cutoff</span>':'')+(r.type?'<span class="tag">'+esc(r.type)+'</span>':'')+(r.dietary?'<span class="tag d">'+esc(r.dietary)+'</span>':'')
-        +((r.email||r.phone||r.buyer)?'<div class="mt">'+esc([r.buyer?'Bought by '+r.buyer:'',r.email,r.phone].filter(Boolean).join(' · '))+'</div>':'')
+        +((r.paid||r.buyer)?'<div class="mt">'+esc((r.paid?'Paid '+fmtCut(new Date(r.paid)):'Bought')+(r.buyer?' by '+r.buyer:''))+'</div>':'')
+        +((r.email||r.phone)?'<div class="mt">'+esc([r.email,r.phone].filter(Boolean).join(' · '))+'</div>':'')
         +(r.other?'<div class="mt">'+esc(r.other)+'</div>':'')
         +(w?'<div class="mt">'+esc(w)+'</div>':'')+'</div></li>';
     }).join('')||'<li><div class="mt">Nobody matches.</div></li>';
@@ -340,7 +341,7 @@ function renderAttendees(){
   $('#alock').addEventListener('click',function(){ATT=null;CKEY=null;stopPoll();store('apwa-att-pass',null);renderAttendees()});
   $('#acsv').addEventListener('click',function(){
     const ev=curEv();
-    const cols=['name','extra','qty','type','dietary','buyer','email','phone','other','created'];
+    const cols=['name','extra','qty','type','dietary','buyer','email','phone','other','created','paid'];
     const cell=function(v){v=String(v==null?'':v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
     const csv=[['reg_no'].concat(cols,['checked_in','check_in_note']).join(',')].concat(ev.rows.slice().sort(function(a,b){return a.n-b.n}).map(function(r){return [r.n].concat(cols.map(function(k){return cell(r[k])})).concat([isIn(ev.id,r.id)?'yes':'',cell(whoIn(ev.id,r.id))]).join(',')})).join('\r\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=(ev.name||'attendees').replace(/[^\w]+/g,'-')+'.csv';a.click();

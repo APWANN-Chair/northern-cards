@@ -141,13 +141,15 @@ function certBuildRows_(eventId, ck, ro) {
     if (String(c[0]) !== String(eventId) || c[4] !== true) continue;
     const id = String(c[2] || '');
     const r = reg[id];
-    const clean = function (s) { s = String(s || '').trim(); return s === '(no name)' ? '' : s; };
-    const name = (r && clean(r[3])) || clean(c[3]) || (r && clean(r[8])) || '';
+    const clean = function (s) { s = String(s || '').trim(); return s === '(no name)' || /^Guest \d+ of /.test(s) ? '' : s; };
+    const guest = /\+\d+$/.test(id);   // an extra seat on someone else's purchase (build/seats.mjs)
+    const name = (r && clean(r[3])) || clean(c[3]) || (!guest && r && clean(r[8])) || '';
     const email = r ? String(r[9] || '').trim() : '';
     let note = '';
     if (!r) note = 'Not on the Attendees tab: add the email';
     else if (!email) note = 'No email on the registration';
     else if (!certEmailOk_(email)) note = 'Email looks wrong';
+    else if (guest) note = 'Seat bought by ' + (String(r[8] || '').trim() || 'someone else') + ': confirm their name and email';
     out.push({ attendeeId: id, name: name, email: email, note: note });
     if (r) certSplitNames_(r[4]).forEach(function (x, k) {
       out.push({ attendeeId: id + '+' + (k + 1), name: x, email: email, note: 'Additional attendee on ' + name + "'s registration: confirm they attended and their email" });

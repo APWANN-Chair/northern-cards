@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { pickEmail } from './square-email.mjs';
+import { splitSeats } from './seats.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
@@ -108,7 +109,7 @@ async function collect() {
       let em = pickEmail(f, rec, c);
       if (!em.email) em = pickEmail(f, rec, c, await payment(o));
       shapes.emailFrom[em.from] = (shapes.emailFrom[em.from] || 0) + 1;
-      rows.get(ev).push({
+      rows.get(ev).push(...splitSeats({
         id: o.id.slice(-8) + '-' + li.uid.slice(-4),
         name: pick(f, /attendee name/i) || buyer || '(no name)',
         extra: pick(f, /additional/i),
@@ -120,8 +121,9 @@ async function collect() {
         email: em.email,
         phone: rec.phone_number || c.phone_number || '',
         created: o.created_at,
+        paid: (o.tenders || []).map(t => t.created_at).filter(Boolean).sort()[0] || '',
         state: o.state,
-      });
+      }));
     }
     shapes.orders++;
   }
@@ -133,10 +135,10 @@ function sample() {
   const types = ['Member', 'Member', 'Non-member', 'Member at the door'];
   const diet = ['', '', '', 'Vegetarian', '', 'Gluten free', '', ''];
   const rows = new Map();
-  for (const [k, e] of events.entries()) rows.set(e.id, first.slice(0, 12 - k * 4).map((n, i) => ({
+  for (const [k, e] of events.entries()) rows.set(e.id, first.slice(0, 12 - k * 4).flatMap((n, i) => splitSeats({
     id: 'sample' + k + i, name: n + ' Sample', extra: i % 5 === 0 ? 'Pat Sample' : '', qty: i % 5 === 0 ? 2 : 1,
     type: types[i % types.length], dietary: diet[i % diet.length], other: '', buyer: '',
-    email: n.toLowerCase() + '@example.com', phone: '', created: new Date(Date.now() - i * 86400e3).toISOString(), state: 'COMPLETED',
+    email: n.toLowerCase() + '@example.com', phone: '', created: new Date(Date.now() - i * 86400e3).toISOString(), paid: new Date(Date.now() - i * 86400e3).toISOString(), state: 'COMPLETED',
   })));
   return { rows };
 }
