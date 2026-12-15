@@ -6,7 +6,7 @@ Everything here should belong to the **chapter**, not to one person, so a new ch
 
 | Account | What lives there |
 |---|---|
-| **Google: APWANN.Chair@gmail.com** | The **APWA Members** Google Sheet (the listserv) and **APWA Board of Direction** Google Sheet, the listserv confirmation emails, the check-in Google Sheet (**Luncheon Registration**) and its **PDH Certificate** Apps Script project (the APWA PDH menu), the **APWA Check-In** Apps Script project at script.google.com (check-in web app, file `Code.gs`), the **Newsletter** Apps Script project (attached to APWA Members), the **APWA PDH Certificates** Drive folder, the certificate template and `signature.png`, Gmail (certificate drafts), and the Google Cloud project used by List Sender |
+| **Google: APWANN.Chair@gmail.com** | The **APWA Members** Google Sheet (the listserv) and **APWA Board of Direction** Google Sheet, the listserv confirmation emails, the check-in Google Sheet (**Luncheon Registration**) and its **PDH Certificate** Apps Script project (the APWA PDH menu), the **APWA Check-In** Apps Script project at script.google.com (check-in web app, file `Code.gs`), the **Newsletter** Apps Script project (attached to APWA Members), the **APWA PDH Certificates** Drive folder, the certificate template and `signature.png`, the **Luncheon Archive** Drive folder (one Sheet per past luncheon), the **Newsletter Images** Drive folder (headshot, signature, sponsor logos), Gmail (certificate and newsletter drafts), and the Google Cloud project used by List Sender |
 | **GitHub: AWPANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the two repository secrets below, and GitHub Pages |
 | **Square** (the account that runs apwa-northern-nevada.square.site) | Events and registrations. The `SQUARE_TOKEN` secret is an access token from this account |
 | **GoatCounter: apwann-chair** | Card view counts (optional) |
@@ -36,9 +36,10 @@ For each Google and GitHub account, before handing over:
 - [ ] **officers.yml:** set `term:` and update the officers (names, roles, companies, phones, emails). The cards rebuild on their own.
 - [ ] **Join the listserv QR** (`APWA_Northern_Nevada_QR.png`): opens the sign-up page, so nothing to change. The list is the **APWA Members** Google Sheet in the chapter Drive (Members tab, Paste List, Sign-ups log; README: Listserv sign-up). The board list is the **APWA Board of Direction** Google Sheet: update it for the new board.
 - [ ] **Sponsors:** the Sponsor QR opens the sponsor page, so nothing to reprint. If the sponsor contact changes, set the `SPONSOR_EMAIL` script property in the **APWA Check-In** project (Project Settings > Script properties) and share the **Sponsors List** Google Sheet with them as an editor (not Luncheon Registration). Transfer ownership of the Sponsors List Sheet along with the other chapter files. Archive or clear old rows on its **Sponsors** tab if you like (README: Sponsors).
-- [ ] **Newsletter:** the APWA Newsletter menu in the APWA Members Sheet (README: Monthly newsletter). Nothing to change; the first build by a new account asks for permissions.
+- [ ] **Newsletter:** the APWA Newsletter menu in the APWA Members Sheet (README: Monthly newsletter). On its **Newsletter** tab change **Chair name** and **Chair title**. In the **Newsletter Images** Drive folder (next to the APWA Members Sheet) replace `headshot.jpg` and `signature.png` with the new chair's (without a signature picture the typed name is used). Sponsor logos in its **Sponsor Logos** folder stay. Run **Preview newsletter** to check. The first build by a new account asks for permissions.
+- [ ] **Luncheon Archive:** nothing to change. After each luncheon's certificates are sent, run **APWA PDH > Archive a past event...** in the Luncheon Registration Sheet. Each event becomes its own Sheet in the **Luncheon Archive** Drive folder (next to that Sheet). Transfer ownership of that folder with the other chapter files.
 - [ ] **Feedback:** the **Feedback** and **Feedback summary** tabs in Luncheon Registration keep every response; nothing to change.
-- [ ] **PDH certificates:** on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
+- [ ] **PDH certificates** (menu **APWA PDH**, which runs top to bottom in the order you use it: set up, prepare and make certificates, sponsor thank-you, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
 - [ ] **Email wording:** the certificate email message on PDH Settings, and the new chair's Gmail signature in APWANN.Chair (Gmail > Settings > Signature; the drafts use it).
 - [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above).
 - [ ] **List Sender:** the program is in a private GitHub repository. Give the new chair access (see 4).
@@ -52,6 +53,8 @@ List Sender's code is in the private repository **AWPANN-Chair/ListSender** (rel
 - To let someone download List Sender, invite their GitHub account under the repository's **Settings > Collaborators**, or send them the zip.
 
 ## 5. Things that stop quietly
+
+- **A rebuild can fail on the publishing step** with "No artifacts named github-pages were found": a temporary GitHub fault. Start **Actions > Build cards > Run workflow** again (do not use "Re-run failed jobs").
 
 - **GitHub pauses scheduled workflows** in a repository with no activity for 60 days. The hourly cards build and the weekly jobs board usually commit often enough, but if events, tents or the jobs board stop updating, open the repository's **Actions** tab and click **Enable workflow**.
 - **The Square token** can be revoked or expire if the Square account changes. The hourly build then fails at the attendee step (GitHub emails the AWPANN-Chair account).
