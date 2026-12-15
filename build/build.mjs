@@ -178,6 +178,9 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
+// ---- board/ : board-only Sponsors and Feedback tabs, read live through checkin.gs with the board passphrase ----
+writeIfChanged('board/index.html', read('build/board.html').replace('/*CHECKIN*/""', () => json(checkin)));
+
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
 const feedbackEvents = JSON.parse(read('event-details.json')).filter(e => e.id && e.date).map(e => ({ id: e.id, name: e.name, date: e.date }));
 writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'), ts)
