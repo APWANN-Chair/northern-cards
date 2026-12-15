@@ -55,10 +55,13 @@ function handle_(e) {
   if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
   if (b.op === 'sp-list') return out_({ ok: true, sponsors: spList_() });   // for the table tents (build/attendees.mjs)
+  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });   // the Board page (cards site /board/)
+  if (b.op === 'fb-board') return out_({ ok: true, luncheons: fbBoard_() });
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     if (b.op === 'set') { (b.changes || []).forEach(set_); return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() }); }
+    if (b.op === 'sp-status') return out_(spStatus_(b));
     if (b.op === 'roster') { roster_(b.events || []); return out_({ ok: true }); }
   } finally { lock.releaseLock(); }
   return out_({ ok: false, error: 'op' });
@@ -362,6 +365,61 @@ function spList_() {
     (out[ev] = out[ev] || []).push(co);
   }
   return out;
+}
+
+// ---- Board page (cards site /board/): the Sponsors and Feedback tabs, passphrase only ----
+// A row is named by when it arrived plus its email and luncheon id, so a row moved by sorting is still found.
+function spRowKey_(r) {
+  const at = r[SP_C.Received];
+  return (at instanceof Date ? at.getTime() : String(at)) + '|' + String(r[SP_C.Email] || '').toLowerCase() + '|' + String(r[SP_C['Event ID']] || '');
+}
+function spBoard_() {
+  const sh = spBook_().getSheetByName(SHEET_SPONSORS), out = [];
+  if (!sh) return out;
+  const v = sh.getDataRange().getValues();
+  const t = function (x) { return String(x == null ? '' : x).replace(/^'/, ''); };
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i];
+    if (!t(r[SP_C.Company])) continue;
+    out.push({ key: spRowKey_(r), company: t(r[SP_C.Company]), contact: t(r[SP_C.Contact]), email: t(r[SP_C.Email]), phone: t(r[SP_C.Phone]),
+      luncheon: t(r[SP_C.Luncheon]), eventId: t(r[SP_C['Event ID']]), status: t(r[SP_C.Status]), amount: t(r[SP_C.Amount]), notes: t(r[SP_C.Notes]),
+      received: r[SP_C.Received] instanceof Date ? r[SP_C.Received].toISOString() : '' });
+  }
+  return out;
+}
+function spStatus_(b) {
+  if (SP_STATUSES.indexOf(b.status) < 0) return { ok: false, error: 'status' };
+  const sh = spBook_().getSheetByName(SHEET_SPONSORS);
+  if (!sh) return { ok: false, error: 'missing' };
+  const v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (spRowKey_(v[i]) === String(b.row)) {
+    sh.getRange(i + 1, SP_C.Status + 1).setValue(b.status);
+    return { ok: true };
+  }
+  return { ok: false, error: 'missing' };
+}
+// Per luncheon: how many answered, the average ratings, comments and topics wanted. Names and emails stay in the Sheet.
+function fbBoard_() {
+  const sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_FEEDBACK), by = {}, order = [];
+  if (!sh) return [];
+  const v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i], id = String(r[1] || '') || String(r[2] || '');
+    if (!id || !r[3]) continue;
+    const e = by[id] || (by[id] = { id: id, name: String(r[2] || ''), n: 0, overall: 0, speaker: 0, sn: 0, comments: [], topics: [], last: '' });
+    if (!by[id].n && order.indexOf(id) < 0) order.push(id);
+    e.n++; e.overall += Number(r[3]);
+    if (r[4] !== '' && r[4] != null) { e.speaker += Number(r[4]); e.sn++; }
+    const when = r[0] instanceof Date ? r[0].toISOString() : '';
+    if (String(r[5] || '').trim()) e.comments.push({ at: when, overall: Number(r[3]), text: String(r[5]).replace(/^'/, '').trim() });
+    if (String(r[6] || '').trim()) e.topics.push(String(r[6]).replace(/^'/, '').trim());
+    if (when > e.last) e.last = when;
+  }
+  return order.map(function (id) {
+    const e = by[id], r1 = function (x) { return Math.round(x * 10) / 10; };
+    return { id: e.id, name: e.name, responses: e.n, overall: r1(e.overall / e.n), speaker: e.sn ? r1(e.speaker / e.sn) : null,
+      comments: e.comments.slice(-50).reverse(), topics: e.topics.slice(-50).reverse(), last: e.last };
+  }).sort(function (a, b) { return b.last.localeCompare(a.last); });
 }
 
 // Square event IDs are letters and digits only (build.mjs strips the rest), so nothing else can reach the Sheet.
