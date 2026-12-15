@@ -48,18 +48,22 @@ const CERT_TIME_LIMIT_MS = 270000;   // Apps Script stops a run at 6 minutes; le
 // ---------- menu ----------
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('APWA PDH')
+  SpreadsheetApp.getUi().createMenu('APWA PDH')   // top to bottom in the order they are run
+    // Setup (first time, or when the chair or design changes)
+    .addItem('Set up certificates', 'certSetup')
+    .addItem('Preview a sample certificate', 'certSample')
+    .addItem('Rebuild certificate template', 'certRebuildTemplate')
+    .addSeparator()
+    // After each luncheon: certificates
     .addItem('Prepare certificates for an event...', 'certShowPrepare')
     .addItem('Make certificates + Gmail drafts', 'certMakeWithDrafts')
     .addItem('Make certificates only (no email)', 'certMakePdfOnly')
     .addSeparator()
+    // Then thank the sponsor
     .addItem('Draft sponsor thank-you emails', 'spThankDrafts')
     .addSeparator()
+    // Last
     .addItem('Archive a past event...', 'certArchive')
-    .addSeparator()
-    .addItem('Preview a sample certificate', 'certSample')
-    .addItem('Rebuild certificate template', 'certRebuildTemplate')
-    .addItem('Set up certificates', 'certSetup')
     .addToUi();
 }
 
