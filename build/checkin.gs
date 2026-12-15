@@ -367,6 +367,8 @@ function spList_() {
 // Square event IDs are letters and digits only (build.mjs strips the rest), so nothing else can reach the Sheet.
 function spEventId_(s) { return String(s || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 60); }
 
+const SP_MAX_MONTHS = 2;   // luncheons one inquiry can ask for
+
 function spInquire_(b) {
   if (!humanOk_(b)) return { ok: true };                 // filled-in hidden field or too fast: a bot
   if (!tsOk_(b)) return { ok: false, error: 'check' };    // Turnstile spam check failed (only when TURNSTILE_SECRET is set)
@@ -375,17 +377,25 @@ function spInquire_(b) {
   const name = lsClean_(b.name, 100), company = lsClean_(b.company, 120);
   if (!name) return { ok: false, error: 'name' };
   if (!company) return { ok: false, error: 'company' };
-  const phone = lsClean_(b.phone, 40), lunch = lsClean_(b.eventName, 120), eventId = spEventId_(b.eventId);
+  const phone = lsClean_(b.phone, 40);
+  // One row per luncheon chosen (at most SP_MAX_MONTHS); none chosen gives one row for "any".
+  const ids = (Array.isArray(b.eventIds) ? b.eventIds : [b.eventId]).map(spEventId_).filter(String);
+  const names = Array.isArray(b.eventIds) ? (Array.isArray(b.eventNames) ? b.eventNames : []) : [b.eventName];
+  if (ids.length > SP_MAX_MONTHS) return { ok: false, error: 'months' };
+  const picks = ids.length ? ids.map(function (id, i) { return { id: id, name: lsClean_(names[i], 120) }; }) : [{ id: '', name: '' }];
+  const lunch = picks.map(function (x) { return x.name; }).filter(String).join('; ');
   const msg = lsClean_(b.message, 1000);
   const sh = spSheet_(), v = sh.getDataRange().getValues();
   for (let i = v.length - 1; i >= 1; i--) {
     if (lsEmail_(v[i][SP_C.Email]) === email && lsRecent_(v[i][SP_C.Received], LS_RESEND_MIN)) return { ok: true };   // a double tap
   }
   if (!mailOk_('SP_MAILS_', SP_DAILY_MAX)) return { ok: false, error: 'busy' };
-  const row = SP_HEAD.map(function () { return ''; });
-  row[SP_C.Received] = new Date(); row[SP_C.Company] = company; row[SP_C.Contact] = name; row[SP_C.Email] = email;
-  row[SP_C.Phone] = phone; row[SP_C.Luncheon] = lunch; row[SP_C['Event ID']] = eventId; row[SP_C.Status] = 'Inquiry'; row[SP_C.Notes] = msg;
-  sh.appendRow(row);
+  picks.forEach(function (x) {
+    const row = SP_HEAD.map(function () { return ''; });
+    row[SP_C.Received] = new Date(); row[SP_C.Company] = company; row[SP_C.Contact] = name; row[SP_C.Email] = email;
+    row[SP_C.Phone] = phone; row[SP_C.Luncheon] = x.name; row[SP_C['Event ID']] = x.id; row[SP_C.Status] = 'Inquiry'; row[SP_C.Notes] = msg;
+    sh.appendRow(row);
+  });
   const plain = function (s) { return String(s || '').replace(/^'/, ''); };
   const lines = ['A sponsorship inquiry came in from the APWA Northern Branch sponsor page:',
     'Company: ' + plain(company), 'Contact: ' + plain(name), 'Email: ' + email, 'Phone: ' + (plain(phone) || '(not given)'),

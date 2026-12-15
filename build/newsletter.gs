@@ -154,7 +154,8 @@ function nlMembers_() {
 }
 
 // Company names of the Paid or Thanked sponsors of one luncheon (Sponsors List Sheet).
-function nlSponsors_(eventId) {
+function nlSponsors_(eventId, date) {
+  const month = /^(\d{4})-(\d{2})/.test(String(date || '')) ? 'm' + String(date).slice(0, 4) + String(date).slice(5, 7) : '';   // the id used before the Square event existed
   try {
     const sh = SpreadsheetApp.openById(NL_SPONSORS_SHEET_ID).getSheetByName('Sponsors');
     if (!sh || !eventId) return [];
@@ -163,7 +164,8 @@ function nlSponsors_(eventId) {
     const out = [];
     for (let i = 1; i < v.length; i++) {
       const st = String(v[i][cs]).trim();
-      if (String(v[i][ce]).trim() === eventId && (st === 'Paid' || st === 'Thanked')) {
+      const id = String(v[i][ce]).trim();
+      if ((id === eventId || (month && id === month)) && (st === 'Paid' || st === 'Thanked')) {
         const co = nlPlain_(v[i][cc]);
         if (co && out.indexOf(co) < 0) out.push(co);
       }
@@ -215,7 +217,7 @@ function nlGather_(now, s) {
     note: String(s["Chair's note"] || '').trim(),
     next: next ? { name: nlPlain_(next.name), when: nlPlain_(next.when), where: nlPlain_(next.where), url: /^https:\/\//.test(next.url) ? next.url : NL_CARDS + 'register/',
       topic: nlPlain_((byId[next.id] || {}).topic), speaker: nlPlain_((byId[next.id] || {}).speaker) } : null,
-    last: last ? { name: nlPlain_(last.name), sponsors: nlSponsors_(last.id) } : null,
+    last: last ? { name: nlPlain_(last.name), sponsors: nlSponsors_(last.id, last.date) } : null,
     jobs: jobs, jobIds: jobIds, rebuild: base.rebuild,
   };
 }

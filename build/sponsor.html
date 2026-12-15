@@ -21,6 +21,8 @@ a{color:#1B3A6B;font-weight:600}
 select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;border:1px solid #B8C2D3;border-radius:8px;background:#fff}
 textarea{min-height:90px;resize:vertical}
 .opt{font-weight:400;color:#5A6882}
+fieldset{border:0;padding:0;margin:14px 0 0}legend{font-weight:600;margin-bottom:4px;padding:0}
+label.cb{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0}label.cb input{width:auto;margin-top:3px}
 </style>
 <!--TURNSTILE-->
 </head><body><main>
@@ -48,9 +50,10 @@ const v=document.getElementById('v');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
-const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
+const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.',months:'Please choose at most '+MAXM+' luncheons, or email '+MAIL+' to sponsor more.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 const now=Date.now();
 const upcoming=EVENTS.filter(e=>!e.end||Date.parse(e.end)>now);
+const MAXM=2;
 const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
@@ -61,8 +64,8 @@ function form(){
   '<label for="c">Company or organization</label><input id="c" name="company" autocomplete="organization" required maxlength="120">'+
   '<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<label for="p">Phone <span class="opt">(optional)</span></label><input id="p" name="phone" type="tel" autocomplete="tel" maxlength="40">'+
-  '<label for="l">Luncheon</label><select id="l" name="eventId"><option value="">Any luncheon / not sure yet</option>'+
-  upcoming.map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+(e.when?' · '+esc(e.when):'')+'</option>').join('')+'</select>'+
+  '<fieldset id="l"><legend>Which luncheon? <span class="opt">(choose up to '+MAXM+', or none if you are not sure)</span></legend>'+
+  upcoming.map(e=>'<label class="cb"><input type="checkbox" name="ev" value="'+esc(e.id)+'"> '+esc(e.name)+(e.when?' · '+esc(e.when):'')+'</label>').join('')+'</fieldset>'+
   '<label for="m2">Message <span class="opt">(optional)</span></label><textarea id="m2" name="message" maxlength="1000"></textarea>'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
   (TS?'<div class="ts"></div>':'')+'<button id="b">Send</button><p id="m"></p></form>';
@@ -76,8 +79,10 @@ function form(){
     if(!String(d.name||'').trim())return bad('name');
     if(!String(d.company||'').trim())return bad('company');
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad('email');
-    const ev1=upcoming.find(e=>e.id===d.eventId);
-    d.eventName=ev1?ev1.name+(ev1.when?' ('+ev1.when+')':''):'';
+    const picked=[...f.querySelectorAll('input[name=ev]:checked')].map(c=>upcoming.find(e=>e.id===c.value)).filter(Boolean);
+    if(picked.length>MAXM)return bad('months');
+    d.eventIds=picked.map(e=>e.id);d.eventNames=picked.map(e=>e.name+(e.when?' ('+e.when+')':''));
+    delete d.ev;
     const tk=tsToken();
     if(TS&&!tk)return bad('check');
     if(TS)d.ts=tk;

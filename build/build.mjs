@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import YAML from 'yaml';
 import QRCode from 'qrcode';
 import { parseDetails } from './event-details.mjs';
+import { sponsorMonths } from './months.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -175,7 +176,7 @@ writeIfChanged('join/index.html', withTurnstile(read('build/join.html'), ts)
 writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), ts)
   .replace('/*CHECKIN*/""', () => json(checkin))
   .replace('/*GC*/""', () => json(gc))
-  .replace('/*EVENTS*/[]', () => json(events.map(e => ({ id: e.id, name: e.name, when: e.when, end: e.end })))));
+  .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
 const feedbackEvents = JSON.parse(read('event-details.json')).filter(e => e.id && e.date).map(e => ({ id: e.id, name: e.name, date: e.date }));

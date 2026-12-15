@@ -17,6 +17,11 @@ events_site: "https://apwa-northern-nevada.square.site"
 # Leave as "" to turn counting off.
 goatcounter: "apwann-chair"
 
+# Last day of the fiscal year, and the months with no luncheon (4 = April, 8 = August, 9 = September).
+# The sponsor form offers every luncheon month up to this date, even before it is on Square. Change it each year.
+fiscal_year_end: "2027-06-30"
+no_luncheon_months: [4, 8, 9]
+
 # Google Apps Script web app that shares check-ins between phones in the Attendees tab
 # (the chapter's check-in Google Sheet). Leave as "" for check-ins saved on each phone only.
 checkin_url: "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
