@@ -1,6 +1,6 @@
 // Generated from build/sw.template.js. Lets the cards open with no signal after the first visit.
-const V = 'cards-84d35f51c0c4';
-const CORE = ["./","index.html","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png"];
+const V = 'cards-46fe45676073';
+const CORE = ["./","index.html","board/","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
     }
     if (r.mode === 'navigate' || u.pathname.endsWith('/') || u.pathname.endsWith('.html')) {
       // Newest page when online; the saved page when the network is gone or slower than 3 s.
-      // Only the cards page itself falls back to the saved index.html; a subpage (/join/ ...) not saved waits for the network.
+      // Only the cards page itself falls back to the saved index.html; board/ is saved at install; another subpage (/join/ ...) not saved waits for the network.
       const root = new URL(self.registration.scope).pathname;
       const isRoot = u.pathname === root || u.pathname === root + 'index.html';
       const saved = () => caches.match(r, { ignoreSearch: true }).then(m => m || (isRoot ? caches.match('index.html') : undefined));

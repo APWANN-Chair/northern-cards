@@ -66,28 +66,9 @@ h1{font-family:var(--display);font-style:italic;font-weight:800;font-size:44px;l
 .regq img{display:block;width:100%;height:auto}
 .regq h2{font-size:18px;margin:12px 0 2px;font-weight:600}
 .regq p{margin:0 auto;font-size:13.5px;color:var(--muted);max-width:32ch}
-.tabs a.lock{background:transparent;border:1px dashed var(--navy);color:var(--navy)}
-.tabs a.lock[aria-current="true"]{background:var(--navy);color:var(--bg);border-style:solid}
-.att .af{display:grid;gap:8px;margin-top:14px}
-.att input[type=search],.att input[type=password],.att select{font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%}
-.att .chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted)}
-.att .asum{margin:12px 0 4px;font-size:13.5px;color:var(--muted)}
-.att ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
-.att li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
-.att li.in{opacity:.55}
-.att li input{width:22px;height:22px;margin-top:2px;flex:none;accent-color:var(--navy)}
-.att .nm{font-weight:600}
-.att .mt{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.att .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin:3px 4px 0 0;background:var(--chip);color:var(--chipfg)}
-.att .tag.d{background:#FDE7DF;color:#8A2A0C}
-.att .abtn{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
-.att .err{color:var(--accent);font-size:14px;min-height:1.2em;margin:6px 0 0}
-.att.sample .role::after{content:" · SAMPLE DATA";color:var(--accent)}
-body.attv #ev,body.attv #regq{display:none!important}
 .views{margin:14px 0 0;text-align:center;font-size:12.5px;color:var(--muted)}
 .foot{margin:18px 4px 0;font-size:12.5px;color:var(--muted);text-align:center}
 @media (max-width:420px){h1{font-size:38px}}
-.att .rn{display:inline-block;min-width:2.2em;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:600}
 </style>
 <script>window.goatcounter={no_onload:true};window.GC_ON=1;window.GC_CODE="apwann-chair"</script>
 <script data-goatcounter="https://apwann-chair.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
@@ -121,8 +102,6 @@ function wireQ(){const t=$('#qtrack');if(!t)return;const pills=[...document.quer
 }
 let shown='';
 function render(m){
-  document.body.classList.remove('attv');
-  if(typeof stopPoll==='function')stopPoll();
   try{localStorage.setItem('apwa-card',m.slug)}catch(_){}
   if(shown!==m.slug){shown=m.slug;track('card/'+m.slug)}
   $('#tabs').innerHTML=tabsHtml(m.slug);
@@ -169,196 +148,15 @@ function showEvent(){
   $('#regq').hidden=false;
 }
 
-// ---- Attendees tab (board only; the list is encrypted with the board passphrase) ----
-const CK_URL="https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec";
-let ATT=null,CKEY=null,SH={ev:null,checks:{},status:''},POLL=null,ONLINE=null;
-const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}}
-function stored(k){try{return localStorage.getItem(k)}catch(_){return null}}
-async function sha(s){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(d)].map(function(b){return b.toString(16).padStart(2,'0')}).join('')}
-async function unlock(pass){
-  const r=await fetch('attendees.enc.json',{cache:'no-store'});
-  if(!r.ok)throw new Error(r.status===404?'notset':'net');
-  const j=await r.json();
-  const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
-  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(j.salt),iterations:j.iter,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
-  let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(j.iv)},key,b64(j.data))}catch(_){throw new Error('pass')}
-  CKEY=await sha('apwa-checkin:'+pass);
-  return JSON.parse(new TextDecoder().decode(pt));
-}
-// Shared check-in: taps are queued on the phone, sent to the chapter's Google Sheet, and every phone
-// re-reads the Sheet every few seconds. With no connection, taps wait in the queue and go when it's back.
-function pend(){try{return JSON.parse(stored('apwa-ck-q')||'[]')}catch(_){return[]}}
-function setPend(q){store('apwa-ck-q',q.length?JSON.stringify(q):null)}
-function isIn(ev,id){
-  const q=pend().filter(function(c){return c.event===ev&&c.id===id});
-  if(q.length)return q[q.length-1].in;
-  if(CK_URL){const s=SH.ev===ev&&SH.checks[id];return !!(s&&s.in)}
-  return !!stored('apwa-in-'+id);
-}
-function whoIn(ev,id){
-  if(!CK_URL||SH.ev!==ev)return '';
-  const s=SH.checks[id];if(!s||!s.in)return '';
-  const t=s.at?new Date(s.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'';
-  return 'Checked in'+(s.by?' by '+s.by:'')+(t?' at '+t:'');
-}
-async function api(body){
-  const r=await fetch(CK_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:CKEY},body))});
-  const t=await r.text();let j;
-  try{j=JSON.parse(t)}catch(_){const m=/(?:Error|Exception)[^<]{0,160}/.exec(t.replace(/<[^>]+>/g,' '));throw new Error('HTTP '+r.status+(m?' '+m[0].trim():' (not JSON)'))}
-  if(!j.ok)throw new Error(j.error||'fail');return j;
-}
-let syncing=false;
-async function sync(ev,redraw){
-  if(!CK_URL||!CKEY||syncing)return;
-  syncing=true;const q=pend();
-  try{
-    const j=q.length?await api({op:'set',event:ev,changes:q}):await api({op:'get',event:ev});
-    if(q.length)setPend(pend().slice(q.length));
-    SH={ev:ev,checks:j.checks||{},status:'Shared check-in · synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'})};
-  }catch(e){
-    const n=pend().length;
-    SH.status=e.message==='key'?'Shared check-in is not accepting this passphrase. Ask whoever manages the Sheet.'
-      :(navigator.onLine?'Shared check-in: trying again… ('+e.message+')':'No connection')+(n?' · '+n+' check-in'+(n>1?'s':'')+' waiting to send':'');
-  }finally{syncing=false}
-  if(redraw)redraw();
-}
-function stopPoll(){if(POLL){clearInterval(POLL);POLL=null}if(ONLINE){removeEventListener('online',ONLINE);ONLINE=null}}
 function tabsHtml(cur){
-  return M.map(function(x){return '<a href="#'+x.slug+'" data-s="'+x.slug+'"'+(x.slug===cur?' aria-current="true"':'')+'>'+esc(x.name.split(' ')[0])+' '+esc(x.name.split(' ').slice(-1)[0][0])+'.</a>'}).join('')
-    +'<a href="#attendees" data-s="attendees" class="lock"'+(cur==='attendees'?' aria-current="true"':'')+'>Attendees</a>';
+  return M.map(function(x){return '<a href="#'+x.slug+'" data-s="'+x.slug+'"'+(x.slug===cur?' aria-current="true"':'')+'>'+esc(x.name.split(' ')[0])+' '+esc(x.name.split(' ').slice(-1)[0][0])+'.</a>'}).join('');
 }
-// Cutoff for the luncheon headcount: 5:00 PM Pacific on the Monday before the event.
-function cutoffOf(ev){
-  if(!ev||!ev.start)return null;
-  const tz='America/Los_Angeles',s=new Date(ev.start);
-  const p={};new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'numeric',day:'numeric',weekday:'short'}).formatToParts(s).forEach(function(x){p[x.type]=x.value});
-  const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(p.weekday);
-  const back=((dow-1+7)%7)||7;
-  const guess=Date.UTC(+p.year,+p.month-1,+p.day-back,17,0,0);
-  // shift from UTC to Pacific (handles daylight saving)
-  const q={};new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).formatToParts(new Date(guess)).forEach(function(x){q[x.type]=x.value});
-  const asPac=Date.UTC(+q.year,+q.month-1,+q.day,+q.hour,+q.minute);
-  return new Date(guess+(guess-asPac));
-}
-function fmtCut(d){return d.toLocaleString('en-US',{timeZone:'America/Los_Angeles',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}
-function renderAttendees(){
-  document.body.classList.add('attv');
-  $('#tabs').innerHTML=tabsHtml('attendees');
-  stopPoll();
-  if(!ATT){
-    $('#card').innerHTML='<article class="card att"><div class="role">Board only</div><h1>Attendees</h1>'
-      +'<p class="addr">Who has registered for the branch events on Square. Enter the board passphrase to open the list.</p>'
-      +'<form id="af" class="af"><input type="password" id="ap" autocomplete="current-password" placeholder="Board passphrase" required>'
-      +'<label class="chk"><input type="checkbox" id="ar" checked> Remember on this phone</label>'
-      +'<button class="act" type="submit">Open list</button></form><p class="err" id="aerr"></p></article>';
-    const saved=stored('apwa-att-pass');
-    const tryOpen=function(p,remember){
-      $('#aerr').textContent='Opening…';
-      unlock(p).then(function(d){ATT=d;if(remember)store('apwa-att-pass',p);renderAttendees()})
-      .catch(function(e){
-        if(e.message==='pass'){store('apwa-att-pass',null);$('#aerr').textContent='That passphrase did not work.'}
-        else if(e.message==='notset'){$('#aerr').textContent='The attendee list is not set up yet.'}
-        else{$('#aerr').textContent='Could not load the list. Check your connection and try again.'}
-      });
-    };
-    $('#af').addEventListener('submit',function(e){e.preventDefault();tryOpen($('#ap').value,$('#ar').checked)});
-    if(saved)tryOpen(saved,true);
-    return;
-  }
-  const now=Date.now();
-  const evs=ATT.events||[];
-  let sel=stored('apwa-att-ev');
-  if(!evs.some(function(e){return e.id===sel})){const up=evs.find(function(e){return Date.parse(e.end)>now});sel=(up||evs[0]||{}).id}
-  const types=[...new Set(evs.flatMap(function(e){return e.rows.map(function(r){return r.type})}).filter(Boolean))].sort();
-  const upd=new Date(ATT.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  $('#card').innerHTML='<article class="card att'+(ATT.sample?' sample':'')+'"><div class="role">Board only · List updated '+esc(upd)+'</div><h1>Attendees</h1>'
-    +(evs.length?'':'<p class="addr">No upcoming events.</p>')
-    +'<div class="af"><select id="ae" aria-label="Event">'+evs.map(function(e){return '<option value="'+esc(e.id)+'"'+(e.id===sel?' selected':'')+'>'+esc(e.name)+' ('+esc(e.when.split(' · ')[0])+')</option>'}).join('')+'</select>'
-    +'<input type="search" id="aq" placeholder="Search names, email, dietary" aria-label="Search">'
-    +'<select id="at" aria-label="Ticket type"><option value="">All ticket types</option>'+types.map(function(t){return '<option>'+esc(t)+'</option>'}).join('')+'</select>'
-    +'<select id="ao" aria-label="Sort"><option value="name">Sort by name</option><option value="reg"'+(stored('apwa-att-sort')==='reg'?' selected':'')+'>Sort by registration order</option></select>'
-    +'<label class="chk"><input type="checkbox" id="ac"'+(stored('apwa-att-cut')?' checked':'')+'> <span id="acl">Registered by the Monday 5 PM cutoff only</span></label>'
-    +'<label class="chk"><input type="checkbox" id="ad"> Dietary needs only</label>'
-    +'<label class="chk"><input type="checkbox" id="an"> Not checked in only</label></div>'
-    +'<div class="asum" id="asum"></div><div class="asum" id="async"></div><ul id="alist"></ul>'
-    +'<div class="abtn"><button class="act" type="button" id="acsv">Download CSV</button>'+(CK_URL?'<button class="act" type="button" id="aname">Change my name</button>':'')+'<button class="act" type="button" id="alock">Lock</button></div></article>';
-  // Number each registration by when it was made (1 = first to register), once per event.
-  evs.forEach(function(e){e.rows.slice().sort(function(a,b){return String(a.created||'').localeCompare(String(b.created||''))||String(a.id).localeCompare(String(b.id))}).forEach(function(r,i){r.n=i+1})});
-  const curEv=function(){return evs.find(function(e){return e.id===$('#ae').value})||{rows:[],id:''}};
-  function list(){
-    if(!$('#alist'))return;
-    const ev=curEv();
-    store('apwa-att-ev',ev.id);
-    const q=$('#aq').value.trim().toLowerCase(),t=$('#at').value,d=$('#ad').checked,n=$('#an').checked;
-    const cut=cutoffOf(ev),useCut=$('#ac').checked&&cut;
-    $('#acl').textContent=cut?'Registered by the cutoff only ('+fmtCut(cut)+')':'Registered by the Monday 5 PM cutoff only';
-    const late=function(r){return cut&&r.created&&Date.parse(r.created)>cut.getTime()};
-    const base=useCut?ev.rows.filter(function(r){return !late(r)}):ev.rows;
-    const lateN=cut?ev.rows.filter(late).length:0;
-    const rows=base.filter(function(r){
-      if(t&&r.type!==t)return false;
-      if(d&&!r.dietary)return false;
-      if(n&&isIn(ev.id,r.id))return false;
-      if(q&&['#'+r.n,r.name,r.extra,r.email,r.dietary,r.buyer,r.other,r.type].join(' ').toLowerCase().indexOf(q.replace(/^#?(\d+)$/,'#$1'))<0)return false;
-      return true;
-    }).sort($('#ao').value==='reg'?function(a,b){return a.n-b.n}:function(a,b){return a.name.localeCompare(b.name)});
-    const seats=base.reduce(function(s,r){return s+r.qty},0);
-    const inn=base.filter(function(r){return isIn(ev.id,r.id)}).reduce(function(s,r){return s+r.qty},0);
-    const byType={};base.forEach(function(r){byType[r.type||'Other']=(byType[r.type||'Other']||0)+r.qty});
-    $('#asum').textContent=(useCut?'By cutoff: ':'')+base.filter(function(r){return !r.guest}).length+' registrations · '+seats+' seats · '+Object.keys(byType).map(function(k){return k+' '+byType[k]}).join(' · ')+' · '+inn+' of '+seats+' checked in'+(rows.length!==base.length?' · showing '+rows.length:'')+(lateN?(useCut?' · '+lateN+' late hidden':' · '+lateN+' after cutoff'):'');
-    $('#async').textContent=CK_URL?(SH.status||'Shared check-in · connecting…'):'Check-ins are saved on this phone only.';
-    $('#alist').innerHTML=rows.map(function(r){
-      const c=isIn(ev.id,r.id),w=c?whoIn(ev.id,r.id):'';
-      return '<li'+(c?' class="in"':'')+'><input type="checkbox" data-in="'+esc(r.id)+'"'+(c?' checked':'')+' aria-label="Checked in"><div>'
-        +'<div class="nm"><span class="rn">#'+r.n+'</span> '+esc(r.name)+(r.qty>1?' <span class="mt">+'+(r.qty-1)+'</span>':'')+'</div>'
-        +(r.extra?'<div class="mt">With: '+esc(r.extra)+'</div>':'')
-        +(late(r)?'<span class="tag d">After cutoff</span>':'')+(r.type?'<span class="tag">'+esc(r.type)+'</span>':'')+(r.dietary?'<span class="tag d">'+esc(r.dietary)+'</span>':'')
-        +((r.paid||r.buyer)?'<div class="mt">'+esc((r.paid?'Paid '+fmtCut(new Date(r.paid)):'Bought')+(r.buyer?' by '+r.buyer:''))+'</div>':'')
-        +((r.email||r.phone)?'<div class="mt">'+esc([r.email,r.phone].filter(Boolean).join(' · '))+'</div>':'')
-        +(r.other?'<div class="mt">'+esc(r.other)+'</div>':'')
-        +(w?'<div class="mt">'+esc(w)+'</div>':'')+'</div></li>';
-    }).join('')||'<li><div class="mt">Nobody matches.</div></li>';
-  }
-  function myName(force){
-    let n=stored('apwa-ck-name');
-    if(!n||force){n=(prompt('Your name, for the check-in record:',n||'')||'').trim().slice(0,40);if(n)store('apwa-ck-name',n)}
-    return n||'';
-  }
-  ['at','ad','an'].forEach(function(id){$('#'+id).addEventListener('change',list)});
-  $('#ac').addEventListener('change',function(){store('apwa-att-cut',$('#ac').checked?'1':null);list()});
-  $('#ao').addEventListener('change',function(){store('apwa-att-sort',$('#ao').value==='reg'?'reg':null);list()});
-  $('#ae').addEventListener('change',function(){SH={ev:null,checks:{},status:''};list();sync(curEv().id,list)});
-  $('#aq').addEventListener('input',list);
-  $('#alist').addEventListener('change',function(e){
-    const id=e.target.dataset.in;if(!id)return;
-    const ev=curEv(),r=ev.rows.find(function(x){return x.id===id})||{};
-    if(CK_URL){
-      const q=pend();q.push({event:ev.id,eventName:ev.name,id:id,name:r.name||'',in:e.target.checked,by:myName(false),at:new Date().toISOString()});setPend(q);
-      list();sync(ev.id,list);
-    }else{store('apwa-in-'+id,e.target.checked?'1':null);list()}
-  });
-  if($('#aname'))$('#aname').addEventListener('click',function(){myName(true)});
-  $('#alock').addEventListener('click',function(){ATT=null;CKEY=null;stopPoll();store('apwa-att-pass',null);renderAttendees()});
-  $('#acsv').addEventListener('click',function(){
-    const ev=curEv();
-    const cols=['name','extra','qty','type','dietary','buyer','email','phone','other','created','paid'];
-    const cell=function(v){v=String(v==null?'':v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
-    const csv=[['reg_no'].concat(cols,['checked_in','check_in_note']).join(',')].concat(ev.rows.slice().sort(function(a,b){return a.n-b.n}).map(function(r){return [r.n].concat(cols.map(function(k){return cell(r[k])})).concat([isIn(ev.id,r.id)?'yes':'',cell(whoIn(ev.id,r.id))]).join(',')})).join('\r\n');
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=(ev.name||'attendees').replace(/[^\w]+/g,'-')+'.csv';a.click();
-  });
-  list();
-  if(CK_URL){
-    sync(curEv().id,list);
-    POLL=setInterval(function(){if(document.visibilityState==='visible'&&$('#alist'))sync(curEv().id,list)},6000);
-    ONLINE=function(){if($('#alist'))sync(curEv().id,list)};addEventListener('online',ONLINE);
-  }
-}
-function go(){if(location.hash==='#attendees')renderAttendees();else render(cur())}
+// The Attendees tab moved to the board page: old links and home-screen icons for #attendees land there.
+function go(){if(location.hash==='#attendees'){location.replace('board/#attendees');return}render(cur())}
 addEventListener('hashchange',go);
 document.addEventListener('click',e=>{
   const a=e.target.closest('a[data-s]');
-  if(a){e.preventDefault();try{history.replaceState(null,'','#'+a.dataset.s)}catch(_){}if(a.dataset.s==='attendees')renderAttendees();else render(M.find(m=>m.slug===a.dataset.s));return}
+  if(a){e.preventDefault();try{history.replaceState(null,'','#'+a.dataset.s)}catch(_){}render(M.find(m=>m.slug===a.dataset.s));return}
   const t=e.target.closest('a[data-t]');if(t)track('event/'+t.dataset.t,true);
   const b=e.target.closest('button.copy');
   if(b){const t=b.dataset.c;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1400)};
