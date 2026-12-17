@@ -61,21 +61,22 @@ The green code skips any event that has already started. So at a luncheon, scann
 
 ## Attendees tab (board only)
 
-The last tab, **Attendees**, lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
+The **Attendees** tab is on the board page (https://awpann-chair.github.io/northern-cards/board/#attendees; see Board page below). It used to be the last tab on the cards: old links and home-screen icons for the cards' `#attendees` forward to it, and phones keep their saved passphrase, ticks and unsent ticks. It lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
 
 - It opens only with the **board passphrase**. Each phone can remember it. **Lock** forgets it on that phone.
+- **Offline:** once a phone has opened the board page or the cards with a signal, the page and the last copy of the list open with no signal, and ticks wait to send (the cards' service worker covers the whole site).
 - The list refreshes every hour from Square. It is **encrypted with the passphrase** before it is published (AES-256-GCM, key from PBKDF2-SHA256 with 1,000,000 rounds), and it is **never saved in this repository**. It exists only on the live site, as `attendees.enc.json`.
 - **Shared check-in:** when `checkin_url` in `officers.yml` is set, ticks are shared between phones through the chapter's check-in Google Sheet, refreshed every 6 seconds, with who and when. Ticks made with no signal are sent once the phone reconnects. The hourly update also copies the full list into the Sheet's **Attendees** tab, which keeps past events too (see PDH certificates below). The Google script is `build/checkin.gs`; it accepts only requests that know the board passphrase, so when the passphrase changes, update its `ATTENDEES_PASSPHRASE` script property too. With `checkin_url` empty, ticks are saved on each phone only.
 - Setup and changes use two GitHub secrets on this repository: `SQUARE_TOKEN` (Square production access token) and `ATTENDEES_PASSPHRASE` (16 or more characters recommended; shorter ones work but are easier to guess). To change the passphrase, for example when a board member leaves, run `gh secret set ATTENDEES_PASSPHRASE -R AWPANN-Chair/northern-cards`, then Actions → Build cards → Run workflow. Everyone then needs the new passphrase.
 - Security depends on the passphrase. Anyone who has it can read the list, and a short or guessable one could be cracked. Use a long, random one and share it only with the board.
 
-## Board page (Sponsors and Feedback)
+## Board page (Sponsors, Feedback and Attendees)
 
-Board members open https://awpann-chair.github.io/northern-cards/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once, and uses the same saved passphrase as the cards' Attendees tab. **Lock** forgets it on that phone.
+Board members open https://awpann-chair.github.io/northern-cards/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once (phones that saved it on the cards' old Attendees tab open straight away). **Lock** forgets it on that phone.
 
 - **Sponsors:** every inquiry from the sponsor form, grouped by luncheon, with call and email links. Change a sponsor's **Status** (Inquiry, Confirmed, Paid, Thanked, Declined) from the dropdown; it is saved to the **Sponsors List** Sheet at once. The Sheet stays the record.
 - **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. Names and emails are not shown (they stay on the Feedback tab of Luncheon Registration).
-- **Attendees:** a link to the Attendees tab on the cards (it moves to this page later).
+- **Attendees:** the attendee list and luncheon check-in (see Attendees tab above). It reads the encrypted `attendees.enc.json`, not the web app, so it also opens with no signal.
 - **Privacy:** nothing is stored in the repository or on the public site. The page asks the check-in web app (`checkin.gs`, ops `sp-board`, `sp-status`, `fb-board`) each time, and the web app refuses requests without the passphrase. After changing `checkin.gs`, paste it into **APWA Check-In** and deploy a new version.
 
 ## Archiving past events
@@ -207,7 +208,7 @@ PDH: 1.5                           (optional; otherwise the PDH Settings default
 
 **After each luncheon:**
 
-0. At the luncheon, check people in on the cards page's **Attendees** tab as usual. Only people ticked as checked in get certificates.
+0. At the luncheon, check people in on the board page's **Attendees** tab as usual. Only people ticked as checked in get certificates.
 1. **APWA PDH > Make certificates + Gmail drafts.** That is usually all. Make adds any event from the last 45 days that has people checked in and is not on the Certificates tab yet, using the topic, speaker, date and place from Square and the default PDH hours, and its confirmation lists what it will add. An event already on the tab is never added again, so people you delete there stay deleted. An event with no `Topic:` on Square is not added; the pop-up says to use Prepare for it.
 2. **APWA PDH > Prepare certificates for an event...** is for when you want to check or change things first: a different topic or PDH hours, an older event, or reviewing names and emails before any draft is made. Pick the event, adjust, press **Add to Certificates tab**, review the **Certificates** tab (rows with a **Note** need a look: no email found, or an additional attendee on someone else's registration; add walk-ins as new rows; delete anyone who should not get one), then run Make. Running Prepare again also fills in emails found since.
 3. **What Make does:** it first rechecks Square Online and fills any blank Topic or Speaker on rows not yet issued, so a speaker added on the day of the luncheon still makes it onto the certificates (it never overwrites what you typed). Square changes reach the Sheet within about an hour, the next hourly cards build. Each row gets a certificate number (`NN-20261217-001`), a PDF in the event's Drive folder, and a Gmail draft. Rows without a valid email get the PDF only. Open **Gmail > Drafts**, review, and send.
@@ -246,7 +247,7 @@ The address stays the same, so officers do not need to redo their home screen ic
 
 ### How it works (for whoever maintains this)
 
-- `build/build.mjs` reads `officers.yml` and the Square events, and writes `index.html`, `sw.js`, `events.json`, and `events/*.ics`. Don't edit those generated files directly; edit `build/template.html` instead.
+- `build/build.mjs` reads `officers.yml` and the Square events, and writes `index.html`, `board/index.html`, `sw.js`, `events.json`, and `events/*.ics` (plus the join, sponsor, register and feedback pages). Don't edit those generated files directly; edit `build/template.html` (cards) or `build/board.html` (board page) instead.
 - `build/render.mjs` screenshots `build/card-image.html` for each officer into `APWA_Card_*.png` and checks every QR code.
 - `.github/workflows/build-cards.yml` runs on every push and every hour, then publishes the site (GitHub Pages is set to deploy from Actions). GitHub pauses scheduled runs after 60 days with no activity in the repository. If the event box stops updating, open Actions → Build cards → Enable workflow.
 - To run locally: `cd build && npm ci && node build.mjs && node render.mjs` (set `CHROME_PATH` to a Chrome or Edge executable).

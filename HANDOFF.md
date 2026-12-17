@@ -42,7 +42,7 @@ For each Google and GitHub account, before handing over:
 - [ ] **Feedback:** the **Feedback** and **Feedback summary** tabs in Luncheon Registration keep every response; nothing to change.
 - [ ] **PDH certificates** (menu **APWA PDH**, which runs top to bottom in the order you use it: set up, prepare and make certificates, sponsor thank-you, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
 - [ ] **Email wording:** the certificate email message on PDH Settings, and the new chair's Gmail signature in APWANN.Chair (Gmail > Settings > Signature; the drafts use it).
-- [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above). It also opens the **Board page** (`/board/`: Sponsors and Feedback), so everyone needs the new one there too.
+- [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above). It opens the **Board page** (`/board/`: Sponsors, Feedback and Attendees), so everyone needs the new one there.
 - [ ] **List Sender:** the program is in a private GitHub repository. Give the new chair access (see 4).
 
 ## 4. List Sender

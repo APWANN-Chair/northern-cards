@@ -152,8 +152,7 @@ const page = read('build/template.html')
   .replace('{{ANALYTICS}}', () => analytics)
   .replace('{{TERM}}', () => str(cfg.term).replace(/[<&]/g, ''))
   .replace('/*OFFICERS*/[]', () => json(pub))
-  .replace('/*EVENTS*/[]', () => json(events))
-  .replace('/*CHECKIN*/""', () => json(checkin));
+  .replace('/*EVENTS*/[]', () => json(events));
 writeIfChanged('index.html', page);
 writeIfChanged('build/card-image.out.html', read('build/card-image.html').replace('/*OFFICERS*/[]', () => json(pub)));
 writeIfChanged('build/officers.out.json', JSON.stringify(officers.map(o => ({ slug: o.slug, name: o.name, vcard: o.vcard })), null, 2) + '\n');
@@ -178,8 +177,9 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
-// ---- board/ : board-only Sponsors and Feedback tabs, read live through checkin.gs with the board passphrase ----
-writeIfChanged('board/index.html', read('build/board.html').replace('/*CHECKIN*/""', () => json(checkin)));
+// ---- board/ : board-only Sponsors, Feedback and Attendees tabs (live through checkin.gs; attendees.enc.json) with the board passphrase ----
+const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(checkin));
+writeIfChanged('board/index.html', boardPage);
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
 const feedbackEvents = JSON.parse(read('event-details.json')).filter(e => e.id && e.date).map(e => ({ id: e.id, name: e.name, date: e.date }));
@@ -189,10 +189,11 @@ writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'),
   .replace('/*EVENTS*/[]', () => json(feedbackEvents)));
 
 // ---- offline service worker ----
-const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png'];
+// board/ is saved too, so the board page (and old #attendees links, which forward to it) opens with no signal.
+const core = ['./', 'index.html', 'board/', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png'];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
-const hash = crypto.createHash('sha256').update(page).update(read('build/sw.template.js'));
-for (const f of core) if (f !== './' && f !== 'index.html' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
+const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
+for (const f of core) if (f !== './' && f !== 'index.html' && f !== 'board/' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
 const version = hash.digest('hex').slice(0, 12);
 writeIfChanged('sw.js', read('build/sw.template.js').replace('__VERSION__', version).replace('/*CORE*/[]', JSON.stringify(core)));
 console.log('build done:', officers.length, 'officers,', events.length, 'events');

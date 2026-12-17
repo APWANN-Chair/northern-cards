@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
     }
     if (r.mode === 'navigate' || u.pathname.endsWith('/') || u.pathname.endsWith('.html')) {
       // Newest page when online; the saved page when the network is gone or slower than 3 s.
-      // Only the cards page itself falls back to the saved index.html; a subpage (/join/ ...) not saved waits for the network.
+      // Only the cards page itself falls back to the saved index.html; board/ is saved at install; another subpage (/join/ ...) not saved waits for the network.
       const root = new URL(self.registration.scope).pathname;
       const isRoot = u.pathname === root || u.pathname === root + 'index.html';
       const saved = () => caches.match(r, { ignoreSearch: true }).then(m => m || (isRoot ? caches.match('index.html') : undefined));
