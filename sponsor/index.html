@@ -50,10 +50,10 @@ const v=document.getElementById('v');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
+const MAXM=2;
 const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.',months:'Please choose at most '+MAXM+' luncheons, or email '+MAIL+' to sponsor more.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 const now=Date.now();
 const upcoming=EVENTS.filter(e=>!e.end||Date.parse(e.end)>now);
-const MAXM=2;
 const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
