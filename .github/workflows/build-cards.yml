@@ -71,6 +71,7 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
           git commit -m "Rebuild cards"
+          git pull --rebase origin main
           git push
       - name: Inspect Square registrations (structure only)
         if: ${{ inputs.inspect }}
