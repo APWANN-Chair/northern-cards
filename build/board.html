@@ -6,33 +6,59 @@
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1B3A6B">
 <title>Board · APWA Northern Nevada Branch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&amp;family=Barlow:wght@400;500;600&amp;display=swap">
 <style>
-body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:16px 12px 40px;box-sizing:border-box}
-main{max-width:560px;margin:0 auto}
-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-header img{height:38px}h1{font-size:1.15rem;margin:0}
-nav{display:flex;gap:6px;margin:10px 0}
-nav a,nav button{flex:1;text-align:center;font:inherit;font-weight:700;padding:10px 4px;border-radius:8px;border:1px solid #B8C2D3;background:#fff;color:#1B3A6B;text-decoration:none;cursor:pointer}
-nav a[aria-current=true]{background:#1B3A6B;color:#fff;border-color:#1B3A6B}
-.card{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 2px 10px rgba(20,35,63,.08);margin:10px 0}
-h2{font-size:1rem;margin:18px 2px 4px;color:#1B3A6B}
-input,select{font:inherit;padding:10px 12px;border:1px solid #B8C2D3;border-radius:8px;background:#fff;box-sizing:border-box}
-input[type=search],input[type=password]{width:100%}
-button.go{width:100%;margin-top:12px;font:inherit;font-weight:700;padding:12px;border:0;border-radius:8px;background:#1B3A6B;color:#fff;cursor:pointer}
-.small{font-size:.88rem;color:#5A6882}.err{color:#8A1C12}.ok{color:#1B6B3A}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.co{font-weight:700}.st{min-width:120px}
-.st[data-s=Paid],.st[data-s=Thanked]{background:#E3F4E8}.st[data-s=Confirmed]{background:#E8F1FB}.st[data-s=Declined]{background:#F3F3F3;color:#777}
-a{color:#1B3A6B;font-weight:600}
-.big{font-size:1.5rem;font-weight:800;color:#1B3A6B}
-.cm{border-top:1px solid #E1E6EF;margin-top:8px;padding-top:8px;line-height:1.4}
-.pill{display:inline-block;background:#E8F1FB;border-radius:99px;padding:2px 9px;font-size:.85rem;margin:2px 4px 2px 0}
+:root{--bg:#EEF1F6;--surface:#fff;--fg:#14233F;--muted:#5A6882;--line:#D5DCE8;--navy:#1B3A6B;--accent:#D9481F;--teal:#0E8FB0;--chip:#E1E7F1;--chipfg:#1B3A6B;--green:#1B7A46;--greenbg:#E3F4E8;
+--display:'Barlow Condensed','Arial Narrow',Arial,sans-serif;--body:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#0D1626;--surface:#16233A;--fg:#E8EDF6;--muted:#9AA9C4;--line:#2A3A58;--navy:#8FB1EA;--accent:#FF7A4D;--teal:#3CC0E0;--chip:#1F3050;--chipfg:#CFDDF7;--green:#6FD39A;--greenbg:#18362A;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.45;padding:0 16px 32px}
+.wrap{max-width:560px;margin:0 auto}
+.mast{background:#fff;border-radius:0 0 18px 18px;padding:18px 16px 14px;display:flex;justify-content:center;border-bottom:4px solid var(--teal)}
+.mast img{width:min(100%,300px);height:auto}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:14px 2px 6px;scrollbar-width:thin}
+.tabs a{flex:none;text-decoration:none;background:var(--chip);color:var(--chipfg);font-weight:600;font-size:14px;padding:8px 13px;border-radius:999px;white-space:nowrap}
+.tabs a[aria-current="true"]{background:var(--navy);color:var(--bg)}
+.tabs a.lock{background:transparent;border:1px dashed var(--navy);color:var(--navy)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 20px;margin-top:10px}
+.role{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--accent)}.role span{letter-spacing:.04em;text-transform:none;color:var(--muted)}
+h1{font-family:var(--display);font-style:italic;font-weight:800;font-size:44px;line-height:1;margin:6px 0 10px;color:var(--navy)}
+h2{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--teal);margin:22px 2px 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+h2 span{letter-spacing:.04em;text-transform:none;color:var(--muted);font-weight:500}
+.addr{margin:2px 0 0;color:var(--muted);font-size:14px}
+.af{display:grid;gap:8px;margin-top:12px}
+input[type=search],input[type=password],select{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted)}.chk input{width:20px;height:20px;accent-color:var(--navy)}
+button.go{font:inherit;font-weight:700;padding:13px;border:0;border-radius:10px;background:var(--navy);color:var(--bg);cursor:pointer}
+.err{color:var(--accent);font-size:14px;min-height:1.2em;margin:4px 0 0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.tile2{border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.tile2 b{display:block;font-family:var(--display);font-style:italic;font-size:30px;line-height:1;color:var(--navy)}
+.tile2 span{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.sp{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:11px 13px;margin:8px 0}
+.sp[data-s=Confirmed]{border-left-color:var(--teal)}.sp[data-s=Paid]{border-left-color:var(--green)}.sp[data-s=Thanked]{border-left-color:var(--navy)}.sp[data-s=Declined]{opacity:.55}
+.row2{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.co{font-weight:700;font-size:17px;color:var(--navy);overflow-wrap:anywhere}
+.st{width:auto;min-width:112px;font-weight:600}
+.st[data-s=Paid],.st[data-s=Thanked]{background:var(--greenbg);color:var(--green)}.st[data-s=Confirmed]{background:var(--chip);color:var(--chipfg)}
+.mt{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.note{margin-top:4px;color:var(--fg)}
+.b{display:flex;gap:8px;margin:8px 0 2px}
+.act{font-size:13px;font-weight:600;border-radius:8px;border:1px solid var(--navy);color:var(--navy);padding:5px 12px;text-decoration:none}
+.fbk{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rt{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.rt b{font-family:var(--display);font-style:italic;font-size:38px;line-height:1;color:var(--navy)}
+.rt span{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-top:2px}
+.bar{height:6px;background:var(--chip);border-radius:99px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal)}
+.cm{margin:10px 0 0;border-top:1px solid var(--line);padding-top:10px}blockquote.cm{border-left:3px solid var(--teal);border-top:0;padding:2px 0 2px 12px;margin:10px 0 0;font-style:italic}
+.cm .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:4px}
+.pill{display:inline-block;background:var(--chip);color:var(--chipfg);border-radius:99px;padding:3px 11px;font-size:13px;font-weight:600;margin:2px 4px 2px 0}
+@media (max-width:420px){h1{font-size:38px}}
 </style>
-</head><body><main>
-<header><img src="../assets/logo.png" alt="APWA Nevada Chapter"><h1>Board</h1></header>
+</head><body><div class="wrap">
+<header class="mast"><img src="../assets/logo.png" alt="APWA Nevada Chapter logo"></header>
 <div id="v"></div>
 <noscript><p class="card">This page needs JavaScript.</p></noscript>
-</main>
+</div>
 <script>
 const CK=/*CHECKIN*/"";
 const $=s=>document.querySelector(s);
@@ -42,75 +68,96 @@ const stored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 // The same passphrase the cards' Attendees tab remembers, so a phone that has it saved opens this page straight away.
 const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-let KEY=null,TAB=(location.hash||'#sponsors').slice(1)==='feedback'?'feedback':'sponsors',SP=null,FB=null;
+let KEY=null,TAB=(location.hash||'#sponsors').slice(1)==='feedback'?'feedback':'sponsors',SP=null,FB=null,PENDING=0;
+const CACHE='apwa-board-cache';
 async function call(op,extra){
   const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},extra||{}))});
   const j=await r.json();
   if(!j.ok&&j.error==='key'){lock();throw new Error('key')}
   return j;
 }
-function lock(){KEY=null;SP=null;FB=null;store(PASS,null);login('')}
-function shell(inner){
-  $('#v').innerHTML='<nav><a href="#sponsors" data-t="sponsors"'+(TAB==='sponsors'?' aria-current="true"':'')+'>Sponsors</a>'
+// Google takes a second or two per request, so: show the last copy at once, load both tabs together, refresh quietly.
+function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:FB}))}catch(_){}}
+async function refresh(){
+  const note=$('#up');if(note)note.textContent='· Updating…';
+  try{
+    const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);
+    if(PENDING===0)SP=sp;FB=fb;saveCache();
+    if(PENDING===0)show(true);
+    const n2=$('#up');if(n2)n2.textContent='· Up to date';
+  }catch(e){if(e.message!=='key'){const n3=$('#up');if(n3)n3.textContent='· Could not refresh, showing the last copy'}}
+}
+function lock(){KEY=null;SP=null;FB=null;store(PASS,null);store(CACHE,null);login('')}
+function shell(title,inner){
+  $('#v').innerHTML='<nav class="tabs"><a href="#sponsors" data-t="sponsors"'+(TAB==='sponsors'?' aria-current="true"':'')+'>Sponsors</a>'
     +'<a href="#feedback" data-t="feedback"'+(TAB==='feedback'?' aria-current="true"':'')+'>Feedback</a>'
-    +'<a href="../#attendees">Attendees</a><button id="lk" type="button">Lock</button></nav>'+inner;
-  $('#lk').onclick=lock;
+    +'<a href="../#attendees">Attendees</a><a href="#" id="lk" class="lock">Lock</a></nav>'
+    +'<article class="card"><div class="role">Board only <span id="up"></span></div><h1>'+title+'</h1>'+inner+'</article>';
+  $('#lk').onclick=e=>{e.preventDefault();lock()};
   document.querySelectorAll('nav a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.t;history.replaceState(null,'','#'+TAB);show()});
 }
 function login(msg){
-  $('#v').innerHTML='<div class="card"><p>Board only. Enter the board passphrase to open Sponsors and Feedback.</p>'
-    +'<form id="f"><input type="password" id="p" autocomplete="current-password" placeholder="Board passphrase" required>'
-    +'<label class="small"><input type="checkbox" id="r" checked style="width:auto"> Remember on this phone</label>'
-    +'<button class="go">Open</button><p id="e" class="small err">'+esc(msg)+'</p></form></div>';
+  $('#v').innerHTML='<article class="card"><div class="role">Board only</div><h1>Board tools</h1><p class="addr">Sponsors and feedback for the branch luncheons. Enter the board passphrase to open them.</p>'
+    +'<form id="f" class="af"><input type="password" id="p" autocomplete="current-password" placeholder="Board passphrase" required>'
+    +'<label class="chk"><input type="checkbox" id="r" checked> Remember on this phone</label>'
+    +'<button class="go">Open</button><p id="e" class="err">'+esc(msg)+'</p></form></article>';
   $('#f').onsubmit=async ev=>{
     ev.preventDefault();const p=$('#p').value;$('#e').textContent='Opening…';
     KEY=await sha('apwa-checkin:'+p);
-    try{const j=await call('sp-board');SP=j;if($('#r').checked)store(PASS,p);show()}
+    try{const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);SP=sp;FB=fb;saveCache();if($('#r').checked)store(PASS,p);show()}
     catch(e){if(e.message!=='key')$('#e').textContent='Could not reach the server. Check your connection and try again.';else $('#e').textContent='That passphrase did not work.'}
   };
 }
 const day=s=>s?new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'';
+function tally(){
+  const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
+  $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
+}
 function sponsors(){
   const q=($('#q')||{value:''}).value.trim().toLowerCase();
   const list=(SP.sponsors||[]).filter(s=>!q||[s.company,s.contact,s.luncheon,s.status,s.email].join(' ').toLowerCase().includes(q));
   const groups={};list.forEach(s=>{const g=s.luncheon||'Any luncheon / not sure yet';(groups[g]=groups[g]||[]).push(s)});
   const total=(SP.sponsors||[]).length,paid=(SP.sponsors||[]).filter(s=>s.status==='Paid'||s.status==='Thanked').length;
-  $('#sl').innerHTML=(Object.keys(groups).sort().map(g=>'<h2>'+esc(g)+'</h2>'+groups[g].map(s=>
-    '<div class="card"><div class="row"><div><div class="co">'+esc(s.company)+'</div><div class="small">'+esc(s.contact)
-    +(s.phone?' · <a href="tel:'+esc(s.phone)+'">'+esc(s.phone)+'</a>':'')+(s.email?' · <a href="mailto:'+esc(s.email)+'">Email</a>':'')+'</div></div>'
-    +'<select class="st" data-k="'+esc(s.key)+'" data-s="'+esc(s.status)+'" aria-label="Status of '+esc(s.company)+'">'
-    +SP.statuses.map(x=>'<option'+(x===s.status?' selected':'')+'>'+x+'</option>').join('')+'</select></div>'
-    +(s.notes?'<div class="small" style="margin-top:6px">'+esc(s.notes)+'</div>':'')
-    +'<div class="small" id="m-'+esc(s.key)+'">Received '+day(s.received)+'</div></div>').join('')).join('')||'<p class="card small">No sponsors yet.</p>');
-  $('#ss').textContent=total+' sponsor inquiries · '+paid+' paid or thanked';
+  $('#sl').innerHTML=(Object.keys(groups).sort().map(g=>'<h2>'+esc(g)+' <span>'+groups[g].length+'</span></h2>'+groups[g].map(s=>
+    '<div class="sp" data-s="'+esc(s.status)+'"><div class="row2"><div class="co">'+esc(s.company)+'</div>'
+    +'<select class="st" data-k="'+esc(s.key)+'" data-s="'+esc(s.status)+'" aria-label="Status of '+esc(s.company)+'">'+SP.statuses.map(x=>'<option'+(x===s.status?' selected':'')+'>'+x+'</option>').join('')+'</select></div>'
+    +'<div class="mt">'+esc(s.contact)+'</div>'
+    +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" href="mailto:'+esc(s.email)+'">Email</a>':'')+'</div>'
+    +(s.notes?'<div class="mt note">'+esc(s.notes)+'</div>':'')
+    +'<div class="mt" id="m-'+esc(s.key)+'">Received '+day(s.received)+'</div></div>').join('')).join('')||'<p class="addr">No sponsors yet.</p>');
+  tally();
 }
-async function showSponsors(){
-  if(!SP)SP=await call('sp-board');
-  shell('<input type="search" id="q" placeholder="Search company, contact, luncheon" aria-label="Search"><p class="small" id="ss"></p><div id="sl"></div>');
+function showSponsors(){
+  shell('Sponsors','<div class="tiles" id="ss"></div><div class="af"><input type="search" id="q" placeholder="Search company, contact, luncheon" aria-label="Search"></div><div id="sl"></div>');
   $('#q').oninput=sponsors;sponsors();
   $('#sl').onchange=async e=>{
     const sel=e.target.closest('select.st');if(!sel)return;
     const s=SP.sponsors.find(x=>x.key===sel.dataset.k),was=s.status,note=document.getElementById('m-'+sel.dataset.k);
-    note.textContent='Saving…';
-    try{const j=await call('sp-status',{row:s.key,status:sel.value});if(!j.ok)throw 0;s.status=sel.value;sel.dataset.s=sel.value;note.textContent='Saved';sponsors()}
-    catch(_){sel.value=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
+    tally();
+    PENDING++;
+    try{const j=await call('sp-status',{row:s.key,status:s.status});if(!j.ok)throw 0;note.textContent='Saved';saveCache()}
+    catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    finally{PENDING--}
   };
 }
-async function showFeedback(){
-  if(!FB)FB=await call('fb-board');
-  shell((FB.luncheons.map(l=>'<h2>'+esc(l.name||l.id)+'</h2><div class="card"><div class="row"><div><span class="big">'+l.overall+'</span> <span class="small">overall</span></div>'
-    +'<div><span class="big">'+(l.speaker==null?'–':l.speaker)+'</span> <span class="small">speaker/topic</span></div><div class="small">'+l.responses+' responses</div></div>'
-    +(l.topics.length?'<div class="cm"><b>Topics wanted</b><br>'+l.topics.map(t=>'<span class="pill">'+esc(t)+'</span>').join('')+'</div>':'')
-    +l.comments.map(c=>'<div class="cm">'+esc(c.text)+' <span class="small">('+c.overall+'/5)</span></div>').join('')+'</div>').join(''))||'<p class="card small">No feedback yet.</p>');
+const bar=v=>'<div class="bar"><i style="width:'+Math.round((v||0)/5*100)+'%"></i></div>';
+function showFeedback(){
+  shell('Feedback',(FB.luncheons.map(l=>'<h2>'+esc(l.name||l.id)+' <span>'+l.responses+' response'+(l.responses===1?'':'s')+'</span></h2><div class="fbk">'
+    +'<div class="rt"><b>'+l.overall+'</b><span>Overall</span>'+bar(l.overall)+'</div>'
+    +'<div class="rt"><b>'+(l.speaker==null?'–':l.speaker)+'</b><span>Speaker / topic</span>'+bar(l.speaker)+'</div></div>'
+    +(l.topics.length?'<div class="cm"><div class="k">Topics wanted</div>'+l.topics.map(t=>'<span class="pill">'+esc(t)+'</span>').join('')+'</div>':'')
+    +l.comments.map(c=>'<blockquote class="cm">'+esc(c.text)+' <span class="mt">'+c.overall+'/5</span></blockquote>').join('')).join(''))||'<p class="addr">No feedback yet.</p>');
 }
-async function show(){
-  try{if(TAB==='feedback')await showFeedback();else await showSponsors()}
-  catch(e){if(e.message!=='key')$('#v').innerHTML='<p class="card err">Could not load. Check your connection and reload.</p>'}
-}
+function show(){if(TAB==='feedback')showFeedback();else showSponsors()}
 (async()=>{
   if(!CK){$('#v').innerHTML='<p class="card">The check-in address is not set up.</p>';return}
   const p=stored(PASS);
-  if(p){KEY=await sha('apwa-checkin:'+p);show()}else login('');
+  if(!p){login('');return}
+  KEY=await sha('apwa-checkin:'+p);
+  try{const c=JSON.parse(stored(CACHE)||'null');if(c&&c.sp&&c.fb){SP=c.sp;FB=c.fb}}catch(_){}
+  if(SP&&FB){show();refresh()}
+  else{$('#v').innerHTML='<p class="card small">Loading…</p>';try{const [sp,fb]=await Promise.all([call('sp-board'),call('fb-board')]);SP=sp;FB=fb;saveCache();show()}catch(e){if(e.message!=='key')$('#v').innerHTML='<p class="card err">Could not load. Check your connection and reload.</p>'}}
 })();
 </script>
 </body></html>
