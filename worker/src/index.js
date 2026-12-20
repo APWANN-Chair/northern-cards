@@ -2,10 +2,18 @@ import { handleBoardApi } from './board-api.js';
 import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons } from './runbook.js';
+import { createSesEmailer } from './ses.js';
+import { handleSesWebhook } from './sns-webhook.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
+import { handleUnsubscribe } from './unsubscribe.js';
 import { jsonResponse } from './utils.js';
 
 export { RosterLock };
+
+function withDefaultDeps(env, deps = {}) {
+  if (deps.sendEmail !== undefined) return deps;
+  return { ...deps, sendEmail: createSesEmailer(env, deps) };
+}
 
 async function proxyJobs(request, env, deps = {}) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -38,6 +46,7 @@ export function createHandler(deps = {}) {
     async fetch(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
+      const effectiveDeps = withDefaultDeps(env, deps);
 
       if (path === '/api/health' && request.method === 'GET') {
         return jsonResponse({
@@ -48,19 +57,27 @@ export function createHandler(deps = {}) {
       }
 
       if (path === '/api/webhooks/square') {
-        return handleSquareWebhook(request, env, ctx, deps);
+        return handleSquareWebhook(request, env, ctx, effectiveDeps);
+      }
+
+      if (path === '/api/webhooks/ses') {
+        return handleSesWebhook(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/unsubscribe') {
+        return handleUnsubscribe(request, env, effectiveDeps);
       }
 
       if (path.startsWith('/api/public/')) {
-        return handlePublicForm(request, env, ctx, deps);
+        return handlePublicForm(request, env, ctx, effectiveDeps);
       }
 
       if (path.startsWith('/api/board/')) {
-        return handleBoardApi(request, env, ctx, deps);
+        return handleBoardApi(request, env, ctx, effectiveDeps);
       }
 
       if (path === '/jobs' || path.startsWith('/jobs/')) {
-        return proxyJobs(request, env, deps);
+        return proxyJobs(request, env, effectiveDeps);
       }
 
       return jsonResponse({ ok: false, error: 'Not found' }, 404);
@@ -69,11 +86,12 @@ export function createHandler(deps = {}) {
     async scheduled(event, env, ctx) {
       const now = event?.scheduledTime ? new Date(event.scheduledTime) : new Date();
       const cron = String(event?.cron || '');
+      const effectiveDeps = withDefaultDeps(env, deps);
       const tasks = [];
 
       if (cron.startsWith('15 ') || (!cron && env?.SQUARE_TOKEN)) {
         tasks.push(
-          reconcileSquare(env, deps).catch((err) => {
+          reconcileSquare(env, effectiveDeps).catch((err) => {
             console.error('Scheduled Square reconciliation failed:', err?.message || err);
             throw err;
           }),
@@ -81,7 +99,7 @@ export function createHandler(deps = {}) {
       }
       if (!cron.startsWith('15 ')) {
         tasks.push(
-          runRunbookCrons(now, env, deps).catch((err) => {
+          runRunbookCrons(now, env, effectiveDeps).catch((err) => {
             console.error('Scheduled runbook crons failed:', err?.message || err);
             throw err;
           }),

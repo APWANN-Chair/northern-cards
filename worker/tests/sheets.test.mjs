@@ -4,6 +4,7 @@ import {
   appendValues,
   batchClearAndWrite,
   clearTokenCache,
+  ensureSheetExists,
   getGoogleAccessToken,
   getValues,
   sheetText,
@@ -109,4 +110,53 @@ test('Sheets v4 helpers authenticate and apply sheetText formula guard on writes
   await batchClearAndWrite(env, 'sheet-123', 'Attendees!A:B', 'Attendees!A1', [['Header'], ['=1+1']], { fetchImpl });
   assert.equal(requests.at(-2).url.endsWith(':clear'), true);
   assert.deepEqual(requests.at(-1).body.values, [['Header'], ["'=1+1"]]);
+});
+
+test('ensureSheetExists creates missing sheet via batchUpdate addSheet and writes headerRow once', async () => {
+  clearTokenCache();
+  const { privatePem } = await generateRsaKeyPair('sa-3');
+  const env = {
+    GOOGLE_SA_KEY: {
+      client_email: 'apwa-worker@apwa-nn.iam.gserviceaccount.com',
+      private_key: privatePem,
+    },
+  };
+
+  let sheetExists = false;
+  let headerRows = [];
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    if (url.includes('oauth2.googleapis.com/token')) {
+      return new Response(JSON.stringify({ access_token: 'tok-ensure', expires_in: 3600 }), { status: 200 });
+    }
+    calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+    if (url.includes('?fields=sheets.properties')) {
+      return new Response(JSON.stringify({
+        sheets: sheetExists ? [{ properties: { title: 'Bounced' } }] : [{ properties: { title: 'Members' } }],
+      }), { status: 200 });
+    }
+    if (url.includes(':batchUpdate')) {
+      sheetExists = true;
+      return new Response(JSON.stringify({ replies: [{}] }), { status: 200 });
+    }
+    if (init.method === 'PUT' && url.includes('Bounced!A1')) {
+      headerRows = JSON.parse(init.body).values;
+      return new Response(JSON.stringify({ updatedRows: 1 }), { status: 200 });
+    }
+    if (init.method === 'GET' && url.includes('Bounced!1%3A1')) {
+      return new Response(JSON.stringify({ values: headerRows }), { status: 200 });
+    }
+    return new Response('{}', { status: 200 });
+  };
+
+  const first = await ensureSheetExists('members', 'Bounced', ['Email', 'Name'], env, { fetchImpl });
+  assert.equal(first.created, true);
+  assert.equal(calls.some((c) => c.url.includes(':batchUpdate') && c.body.requests[0].addSheet.properties.title === 'Bounced'), true);
+  assert.deepEqual(headerRows, [['Email', 'Name']]);
+
+  const countBeforeSecond = calls.length;
+  const second = await ensureSheetExists('members', 'Bounced', ['Email', 'Name'], env, { fetchImpl });
+  assert.equal(second.created, false);
+  assert.equal(calls.slice(countBeforeSecond).some((c) => c.url.includes(':batchUpdate')), false);
+  assert.equal(calls.slice(countBeforeSecond).some((c) => c.method === 'PUT'), false);
 });

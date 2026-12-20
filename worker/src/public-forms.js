@@ -1,6 +1,5 @@
 import {
   FB_HEAD,
-  MB_HEAD,
   SHEET_FEEDBACK,
   SHEET_MEMBERS,
   SHEET_SIGNUPS,
@@ -8,15 +7,15 @@ import {
   SP_C,
   SP_HEAD,
   SU_C,
-  SU_HEAD,
   sheetIds,
 } from './constants.js';
+import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
+import { createSesEmailer } from './ses.js';
 import { cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const FORM_MIN_MS = 2000;
-const LINK_TTL_MS = 7 * 86400 * 1000;
 const RESEND_COOLDOWN_MS = 10 * 60 * 1000;
 const DEFAULT_IP_LIMIT = 10;
 const DEFAULT_EMAIL_LIMIT = 4;
@@ -138,74 +137,29 @@ function makeHexToken() {
 function resolveSendEmail(env, deps) {
   if (typeof deps?.sendEmail === 'function') return deps.sendEmail;
   if (typeof env?.sendEmail === 'function') return env.sendEmail;
-  return null;
+  return createSesEmailer(env, deps);
 }
 
-async function handleListservConfirm(tokenRaw, kind, env, sheets, opts, nowMs) {
+function withFallbackRosterLock(env, deps) {
+  if (deps?.rosterLock || env?.ROSTER_LOCK) return deps;
+  return { ...deps, rosterLock: new RosterLock({}, env, deps) };
+}
+
+async function handleListservConfirm(tokenRaw, kind, env, deps, nowMs) {
   const token = String(tokenRaw || '').trim().toLowerCase();
   if (!/^[a-f0-9]{32}$/.test(token)) {
     return jsonResponse({ ok: false, error: 'link' }, 400);
   }
-  const ids = sheetIds(env);
-  const suRows = await sheets.getValues(env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts).catch(() => []);
-  let matchIdx = -1;
-  for (let i = 1; i < suRows.length; i++) {
-    if (String(suRows[i][SU_C.Token] || '').trim().toLowerCase() === token) {
-      matchIdx = i;
-      break;
-    }
-  }
-  if (matchIdx < 1 || suRows[matchIdx][SU_C.Status] !== 'Pending' || suRows[matchIdx][SU_C.Request] !== kind) {
-    return jsonResponse({ ok: false, error: 'link' }, 400);
-  }
-
-  const reqMs = Date.parse(String(suRows[matchIdx][SU_C.Requested] || ''));
-  if (!Number.isFinite(reqMs) || nowMs - reqMs > LINK_TTL_MS) {
-    await sheets.updateValues(
-      env,
-      ids.members,
-      `${SHEET_SIGNUPS}!E${matchIdx + 1}`,
-      [['Expired']],
-      opts,
-    );
-    return jsonResponse({ ok: false, error: 'expired' }, 400);
-  }
-
-  const email = normalizeEmail(suRows[matchIdx][SU_C.Email]);
-  const mbRows = await sheets.getValues(env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []);
-  const matches = [];
-  for (let i = 1; i < mbRows.length; i++) {
-    if (normalizeEmail(mbRows[i][1]) === email) matches.push(i);
-  }
-
-  if (kind === 'Join') {
-    if (matches.length === 0) {
-      const cleanName = cleanText(suRows[matchIdx][SU_C.Name], 100) || email;
-      await sheets.appendValues(env, ids.members, `${SHEET_MEMBERS}!A:B`, [[cleanName, email]], opts);
-    }
-  } else if (matches.length > 0) {
-    const remaining = mbRows.filter((_, idx) => idx === 0 || !matches.includes(idx));
-    if (remaining.length === 0) remaining.push(MB_HEAD);
-    await sheets.batchClearAndWrite(
-      env,
-      ids.members,
-      `${SHEET_MEMBERS}!A:B`,
-      `${SHEET_MEMBERS}!A1`,
-      remaining,
-      opts,
-    );
-  }
-
-  const doneIso = new Date(nowMs).toISOString();
-  await sheets.updateValues(
+  const res = await callRosterLock(
     env,
-    ids.members,
-    `${SHEET_SIGNUPS}!E${matchIdx + 1}:H${matchIdx + 1}`,
-    [['Done', suRows[matchIdx][SU_C.Requested], doneIso, '']],
-    opts,
+    'member-confirm',
+    { token, kind, nowMs },
+    withFallbackRosterLock(env, deps),
   );
-
-  return jsonResponse({ ok: true, status: kind === 'Join' ? 'subscribed' : 'left' }, 200);
+  if (res?.ok === false) {
+    return jsonResponse({ ok: false, error: res.error || 'link' }, res.status || 400);
+  }
+  return jsonResponse({ ok: true, status: res?.status || (kind === 'Join' ? 'subscribed' : 'left') }, 200);
 }
 
 async function handleListservRequest(request, body, kind, env, deps) {
@@ -214,10 +168,10 @@ async function handleListservRequest(request, body, kind, env, deps) {
   const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
 
   if (kind === 'Join' && body.op === 'ls-confirm') {
-    return handleListservConfirm(body.token, 'Join', env, sheets, opts, nowMs);
+    return handleListservConfirm(body.token, 'Join', env, deps, nowMs);
   }
   if (kind === 'Leave' && body.op === 'ls-bye') {
-    return handleListservConfirm(body.token, 'Leave', env, sheets, opts, nowMs);
+    return handleListservConfirm(body.token, 'Leave', env, deps, nowMs);
   }
 
   const routeTag = kind.toLowerCase();

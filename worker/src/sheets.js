@@ -185,3 +185,44 @@ export async function batchUpdateSpreadsheet(env, spreadsheetId, requests, opts 
     opts,
   );
 }
+
+/**
+ * Ensures `sheetName` exists in `spreadsheetId` (creating it via `addSheet` if missing)
+ * and writes `headerRow` to `A1` if row 1 is empty.
+ */
+export async function ensureSheetExists(spreadsheetId, sheetName, headerRow, env, deps = {}) {
+  const opts = { fetchImpl: deps?.fetchImpl, nowMs: deps?.nowMs };
+  const sheetsImpl = deps?.sheets || {
+    getSpreadsheetMeta: (e, id, o) => getSpreadsheetMeta(e, id, o),
+    batchUpdateSpreadsheet: (e, id, reqs, o) => batchUpdateSpreadsheet(e, id, reqs, o),
+    getValues: (e, id, range, o) => getValues(e, id, range, o),
+    updateValues: (e, id, range, vals, o) => updateValues(e, id, range, vals, o),
+  };
+
+  const meta = await sheetsImpl.getSpreadsheetMeta(env, spreadsheetId, opts);
+  const exists = (meta?.sheets || []).some(
+    (s) => String(s?.properties?.title || '') === String(sheetName),
+  );
+
+  let created = false;
+  if (!exists) {
+    await sheetsImpl.batchUpdateSpreadsheet(
+      env,
+      spreadsheetId,
+      [{ addSheet: { properties: { title: sheetName } } }],
+      opts,
+    );
+    created = true;
+  }
+
+  if (Array.isArray(headerRow) && headerRow.length > 0) {
+    const existingHead = created
+      ? []
+      : await sheetsImpl.getValues(env, spreadsheetId, `${sheetName}!1:1`, opts).catch(() => []);
+    if (!existingHead.length || !existingHead[0] || existingHead[0].length === 0) {
+      await sheetsImpl.updateValues(env, spreadsheetId, `${sheetName}!A1`, [headerRow], opts);
+    }
+  }
+
+  return { ok: true, created };
+}

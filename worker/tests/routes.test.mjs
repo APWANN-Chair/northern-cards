@@ -137,6 +137,39 @@ test('public forms enforce honeypot, minimum fill time, Turnstile (fail-closed/f
   assert.equal((await confirmRes.json()).status, 'subscribed');
   assert.equal(sheets.sheets.get('members!Members').length, 2);
 
+  // 5c. Confirm routes through RosterLock (member-confirm) when ROSTER_LOCK/rosterLock is supplied
+  const lockOps = [];
+  const spyRosterLock = new RosterLock({}, env, { sheets });
+  const origDispatch = spyRosterLock.dispatch.bind(spyRosterLock);
+  spyRosterLock.dispatch = async (op, payload) => {
+    lockOps.push({ op, payload });
+    return origDispatch(op, payload);
+  };
+  const lockHandler = createHandler({
+    sheets,
+    rosterLock: spyRosterLock,
+    fetchImpl,
+    ipLimit: 10,
+    emailLimit: 10,
+    nowMs: 1_780_000_000_000,
+    sendEmail: async (msg) => { sentEmails.push(msg); },
+  });
+  const join2 = await lockHandler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.10' },
+    body: JSON.stringify({ name: 'Sam Locked', email: 'sam@nv.gov', org: 'RTC', el: 5000, ts: 'tok' }),
+  }), env);
+  assert.equal(join2.status, 200);
+  const su2 = sheets.sheets.get('members!Sign-ups');
+  const token2 = su2[su2.length - 1][7];
+  const confirm2 = await lockHandler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'ls-confirm', token: token2 }),
+  }), env);
+  assert.equal(confirm2.status, 200);
+  assert.equal(lockOps.some((x) => x.op === 'member-confirm' && x.payload.token === token2), true);
+
   // 6. Rate limiting per IP (ipLimit = 3)
   for (let i = 0; i < 3; i++) {
     const r = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {

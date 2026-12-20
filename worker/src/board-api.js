@@ -9,6 +9,7 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
+import { assembleNewsletter, buildAdHocEmail, resolveAudience } from './email-composer.js';
 import {
   buildVenueEmail,
   getHeadcount,
@@ -16,8 +17,10 @@ import {
   saveHeadcount,
 } from './headcount.js';
 import { callRosterLock } from './roster-lock.js';
+import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
 import { resolveEventsAndVariations } from './square.js';
+import { signUnsubToken } from './unsubscribe.js';
 import { base64Encode, jsonResponse } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
@@ -506,6 +509,262 @@ async function handlePostPromoDraft(request, auth, env, deps) {
   });
 }
 
+async function composeBoardEmail(body, env, deps) {
+  const mode = String(body?.mode || (body?.bodyHtml || body?.bodyText ? 'adhoc' : 'newsletter')).toLowerCase();
+  if (mode === 'adhoc') {
+    return {
+      mode: 'adhoc',
+      ...buildAdHocEmail({
+        subject: body?.subject,
+        bodyHtml: body?.bodyHtml,
+        bodyText: body?.bodyText,
+      }),
+    };
+  }
+  const res = await assembleNewsletter(
+    env,
+    {
+      chairNote: body?.chairNote || '',
+      subject: body?.subject || '',
+      includeJobs: body?.includeJobs !== false,
+      now: deps?.now,
+    },
+    deps,
+  );
+  return { mode: 'newsletter', ...res };
+}
+
+async function handlePostEmailPreview(request, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const audience = String(body?.audience || 'all').trim().toLowerCase();
+  let recipients = [];
+  try {
+    recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
+  }
+
+  const composed = await composeBoardEmail(body, env, deps);
+  return boardJson({
+    ok: true,
+    mode: composed.mode,
+    audience,
+    audienceCount: recipients.length,
+    subject: composed.subject,
+    html: composed.html,
+    text: composed.text,
+    ...(composed.meta ? { meta: composed.meta } : {}),
+  });
+}
+
+async function handlePostEmailTest(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const composed = await composeBoardEmail(body, env, deps);
+  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || 'https://apwann.org').replace(/\/+$/, '');
+  const unsubSecret = String(env?.UNSUB_SECRET || deps?.unsubSecret || '').trim();
+  let unsubUrl = `${siteOrigin}/api/public/unsubscribe?token=preview`;
+  if (unsubSecret) {
+    const tok = await signUnsubToken(auth.email, unsubSecret);
+    unsubUrl = `${siteOrigin}/api/public/unsubscribe?token=${encodeURIComponent(tok)}`;
+  }
+
+  const html = composed.html.replace(/\{\{unsubUrl\}\}/g, unsubUrl);
+  const text = composed.text.replace(/\{\{unsubUrl\}\}/g, unsubUrl);
+  const subject = `[TEST] ${composed.subject}`;
+
+  const sender = typeof deps.sendEmail === 'function'
+    ? deps.sendEmail
+    : (msg) => sendSingleEmail(env, msg, deps);
+
+  if (typeof deps.sendEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
+    return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
+  }
+
+  let sendRes;
+  try {
+    sendRes = await sender({
+      to: auth.email,
+      replyTo: String(body?.replyTo || auth.email).trim(),
+      subject,
+      html,
+      text,
+    });
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
+  }
+
+  return boardJson({
+    ok: true,
+    to: auth.email,
+    subject,
+    messageId: sendRes?.messageId || '',
+  });
+}
+
+async function handlePostEmailSend(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  if (body?.confirmed !== true) {
+    return boardJson({ ok: false, error: 'confirmation_required' }, 400);
+  }
+  if (body?.expectedCount === undefined || body?.expectedCount === null || body?.expectedCount === '') {
+    return boardJson({ ok: false, error: 'expected_count_required' }, 400);
+  }
+
+  const expectedCount = Number(body.expectedCount);
+  if (!Number.isInteger(expectedCount) || expectedCount < 0) {
+    return boardJson({ ok: false, error: 'invalid_expected_count' }, 400);
+  }
+
+  const audience = String(body?.audience || 'all').trim().toLowerCase();
+  let recipients;
+  try {
+    recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
+  }
+
+  if (expectedCount !== recipients.length) {
+    return boardJson({
+      ok: false,
+      error: 'count_mismatch',
+      expectedCount,
+      actualCount: recipients.length,
+    }, 409);
+  }
+
+  const bulkSender = typeof deps.sendBulkEmail === 'function' ? deps.sendBulkEmail : sendBulkEmail;
+  if (typeof deps.sendBulkEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
+    return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
+  }
+
+  const composed = await composeBoardEmail(body, env, deps);
+  let result;
+  try {
+    result = await bulkSender(
+      env,
+      {
+        replyTo: String(body?.replyTo || auth.email).trim(),
+        subject: composed.subject,
+        textTemplate: composed.text,
+        htmlTemplate: composed.html,
+        recipients,
+        batchId: body?.batchId,
+      },
+      deps,
+    );
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
+  }
+
+  if (result?.ok === false) {
+    return boardJson({
+      ...result,
+      error: result.error || 'email_send_failed',
+      audience,
+      sentBy: auth.email,
+    }, 502);
+  }
+
+  return boardJson({
+    ...result,
+    audience,
+    sentBy: auth.email,
+  });
+}
+
+async function handlePostHeadcountSend(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const eventId = String(body?.eventId || '').trim();
+  if (!eventId) {
+    return boardJson({ ok: false, error: 'Missing eventId' }, 400);
+  }
+
+  const hc = await getHeadcount(eventId, env, { ...deps, bypassCache: true });
+  if (body.expectedRevision !== undefined && body.expectedRevision !== null) {
+    const expected = Number(body.expectedRevision);
+    if (!Number.isInteger(expected) || expected !== hc.revision) {
+      return boardJson({
+        ok: false,
+        status: 409,
+        error: 'conflict',
+        currentRevision: hc.revision,
+        expectedRevision: expected,
+      }, 409);
+    }
+  }
+
+  const email = buildVenueEmail(hc, env);
+  if (!email.to) {
+    return boardJson({ ok: false, error: 'venue_email_unconfigured' }, 400);
+  }
+
+  const sender = typeof deps.sendEmail === 'function'
+    ? deps.sendEmail
+    : (msg) => sendSingleEmail(env, msg, deps);
+
+  if (typeof deps.sendEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
+    return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
+  }
+
+  let sendRes;
+  try {
+    sendRes = await sender({
+      to: email.to,
+      cc: email.cc,
+      replyTo: auth.email,
+      subject: email.subject,
+      text: email.fullText,
+    });
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
+  }
+
+  const sentRes = await markHeadcountSent(eventId, auth.email, env, {
+    ...deps,
+    expectedRevision: body.expectedRevision ?? hc.revision,
+    eventName: body.eventName,
+    eventDate: body.eventDate,
+    headcountDueAt: body.headcountDueAt,
+  });
+
+  if (sentRes.ok === false) {
+    return boardJson(sentRes, sentRes.status || 400);
+  }
+
+  return boardJson({
+    ...sentRes,
+    to: email.to,
+    cc: email.cc,
+    replyTo: auth.email,
+    subject: email.subject,
+    messageId: sendRes?.messageId || '',
+  });
+}
+
 export async function handleBoardApi(request, env, ctx, deps = {}) {
   const auth = await verifyAccessJwt(request, env, {
     fetchImpl: deps.fetchImpl,
@@ -541,6 +800,18 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/headcount/sent' && request.method === 'POST') {
     return handlePostHeadcountSent(request, auth, env, deps);
+  }
+  if (path === '/api/board/headcount/send' && request.method === 'POST') {
+    return handlePostHeadcountSend(request, auth, env, deps);
+  }
+  if (path === '/api/board/email/preview' && request.method === 'POST') {
+    return handlePostEmailPreview(request, env, deps);
+  }
+  if (path === '/api/board/email/test' && request.method === 'POST') {
+    return handlePostEmailTest(request, auth, env, deps);
+  }
+  if (path === '/api/board/email/send' && request.method === 'POST') {
+    return handlePostEmailSend(request, auth, env, deps);
   }
   if (path === '/api/board/promo' && request.method === 'GET') {
     return handleGetPromo(env, deps);

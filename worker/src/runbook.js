@@ -7,6 +7,7 @@ import {
   sheetIds,
 } from './constants.js';
 import { defaultHeadcountDueAt, getHeadcount } from './headcount.js';
+import { createSesEmailer } from './ses.js';
 import * as defaultSheets from './sheets.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
@@ -68,7 +69,7 @@ function parseBool(v) {
 function resolveSendEmail(env, deps) {
   if (typeof deps?.sendEmail === 'function') return deps.sendEmail;
   if (typeof env?.sendEmail === 'function') return env.sendEmail;
-  return null;
+  return createSesEmailer(env, deps);
 }
 
 export function resolveOfficerEmails(env = {}, deps = {}) {
