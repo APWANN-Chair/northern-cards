@@ -1,0 +1,37 @@
+name: Sync board Access policy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "officers.yml"
+      - "worker/scripts/sync-access-policy.mjs"
+      - ".github/workflows/sync-access.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-access-policy
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Sync officers.yml to Cloudflare Access policy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_AUD: "be39ea6005d090f17bb3280362d53f87b4aa39f66df3c084cc53a24ea36d309a"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Skipping Cloudflare Access sync — CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not set"
+            exit 0
+          fi
+          node worker/scripts/sync-access-policy.mjs
