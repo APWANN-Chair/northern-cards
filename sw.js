@@ -1,20 +1,60 @@
 // Generated from build/sw.template.js. Lets the cards open with no signal after the first visit.
-const V = 'cards-b2fa05995f0b';
-const CORE = ["./","index.html","board/","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png","assets/icon-board-180.png"];
+const V = 'cards-4ec7d3d6c0b2';
+const CORE = ["./","index.html","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png","assets/icon-board-180.png"];
+const isUncacheable = p => /^\/(?:api\/(?:public|webhooks)|cdn-cgi)(?:\/|$)/.test(p);
+const isBoardData = p => p.endsWith('.json') || p === '/api/board' || p.startsWith('/api/board/');
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(V).then(async c => {
+      await c.addAll(CORE);
+      try {
+        const boardUrl = new URL('board/', self.registration.scope).href;
+        const res = await fetch(boardUrl);
+        if (res && res.ok && !res.redirected && res.type !== 'opaque') await c.put(boardUrl, res);
+      } catch (_) {}
+    }).then(() => self.skipWaiting())
+  );
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-const put = (req, res) => { if (res && (res.ok || res.type === 'opaque')) { const c = res.clone(); caches.open(V).then(ca => ca.put(req, c)); } return res; };
+const put = (req, res) => {
+  if (!res || res.redirected) return res;
+  const u = new URL(typeof req === 'string' ? req : req.url, location.origin);
+  const sameOrigin = u.origin === location.origin;
+  if (sameOrigin) {
+    if (isUncacheable(u.pathname) || !res.ok || res.type === 'opaque') return res;
+    if (isBoardData(u.pathname)) {
+      const ct = (res.headers && res.headers.get && res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) return res;
+    }
+  } else if (!res.ok && res.type !== 'opaque') {
+    return res;
+  }
+  const c = res.clone();
+  caches.open(V).then(ca => ca.put(req, c));
+  return res;
+};
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'WIPE_BOARD_CACHE') return;
+  const work = caches.open(V).then(async ca => {
+    const keys = await ca.keys();
+    await Promise.all(keys.filter(req => {
+      const p = new URL(req.url, location.origin).pathname;
+      return p === '/api/board' || p.startsWith('/api/board/') || p.endsWith('/attendees.enc.json') || p === 'attendees.enc.json';
+    }).map(req => ca.delete(req)));
+    event.ports?.[0]?.postMessage({ ok: true });
+  });
+  if (typeof event.waitUntil === 'function') event.waitUntil(work);
+});
 self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
   if (u.origin === location.origin) {
-    if (u.pathname.endsWith('.json')) {
-      // Data files (the attendee list): newest when online, last saved copy when offline.
+    if (isUncacheable(u.pathname)) return;
+    if (isBoardData(u.pathname)) {
+      // Data files (the attendee list and board API): newest when online, last saved copy when offline.
       e.respondWith(fetch(r).then(res => put(r, res)).catch(() => caches.match(r, { ignoreSearch: true })));
       return;
     }
