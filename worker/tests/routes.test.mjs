@@ -338,9 +338,18 @@ test('/api/health and /jobs proxy work as expected', async () => {
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { ok: true, service: 'apwa-nn-api', env: 'production' });
 
+  const jobsRedirect = await handler.fetch(new Request('https://apwann.org/jobs?q=pe'), env);
+  assert.equal(jobsRedirect.status, 301);
+  assert.equal(jobsRedirect.headers.get('location'), '/jobs/?q=pe');
+  assert.equal(proxiedUrls.length, 0);
+
+  const jobsIndex = await handler.fetch(new Request('https://apwann.org/jobs/'), env);
+  assert.equal(jobsIndex.status, 200);
+  assert.equal(proxiedUrls[0], 'https://apwann-chair.github.io/apwa-nn-jobs-board/');
+
   const jobs = await handler.fetch(new Request('https://apwann.org/jobs/jobs.json?v=1'), env);
   assert.equal(jobs.status, 200);
-  assert.equal(proxiedUrls[0], 'https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json?v=1');
+  assert.equal(proxiedUrls[1], 'https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json?v=1');
 });
 
 test('sponsorRowKey produces matching keys for Date, epoch ms, numeric string, and ISO string timestamps', () => {

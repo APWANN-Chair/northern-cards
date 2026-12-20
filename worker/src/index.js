@@ -22,8 +22,14 @@ async function proxyJobs(request, env, deps = {}) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
   }
-  const origin = String(env?.JOBS_ORIGIN || 'https://apwann-chair.github.io/apwa-nn-jobs-board').replace(/\/+$/, '');
   const reqUrl = new URL(request.url);
+  if (reqUrl.pathname === '/jobs') {
+    return new Response(null, {
+      status: 301,
+      headers: { Location: `/jobs/${reqUrl.search}` },
+    });
+  }
+  const origin = String(env?.JOBS_ORIGIN || 'https://apwann-chair.github.io/apwa-nn-jobs-board').replace(/\/+$/, '');
   const suffix = reqUrl.pathname.replace(/^\/jobs/, '') || '/';
   const targetUrl = `${origin}${suffix}${reqUrl.search}`;
   const fetchImpl = deps.fetchImpl || globalThis.fetch;

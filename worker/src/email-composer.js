@@ -477,15 +477,15 @@ export async function assembleNewsletter(
           ${shownJobs.map((j) => {
             const title = j.title || j.position || 'Open Position';
             const org = j.agency || j.company || j.organization || '';
-            const href = j.url || 'https://apwann.org/jobs';
+            const href = j.url || 'https://apwann.org/jobs/';
             return `<li style="margin:0 0 6px;"><a href="${escapeHtml(href)}" style="color:#1b2a4a;">${escapeHtml(title)}</a>${org ? ` — ${escapeHtml(org)}` : ''}</li>`;
           }).join('')}
         </ul>
-        <p style="margin:10px 0 0;font-size:13px;"><a href="https://apwann.org/jobs" style="color:#1b2a4a;">View all job postings</a></p>
+        <p style="margin:10px 0 0;font-size:13px;"><a href="https://apwann.org/jobs/" style="color:#1b2a4a;">View all job postings</a></p>
       </div>
     `);
     textSections.push(
-      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${j.agency || j.company ? ` (${j.agency || j.company})` : ''}: ${j.url || 'https://apwann.org/jobs'}`).join('\n')}`,
+      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${j.agency || j.company ? ` (${j.agency || j.company})` : ''}: ${j.url || 'https://apwann.org/jobs/'}`).join('\n')}`,
     );
   }
 
