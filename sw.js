@@ -1,5 +1,5 @@
 // Generated from build/sw.template.js. Lets the cards open with no signal after the first visit.
-const V = 'cards-b41c0de7a3f4';
+const V = 'cards-b1d7fb2bbba1';
 const CORE = ["./","index.html","board/","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
