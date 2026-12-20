@@ -150,11 +150,16 @@ const boardApi = str(cfg.board_api_url) || checkin;
 if (boardApi && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(boardApi)) throw new Error('officers.yml: board_api_url should look like https://script.google.com/macros/s/.../exec or /api/board');
 const ts = tsSitekey(cfg.turnstile_sitekey);   // Cloudflare Turnstile site key for the public forms; "" = off
 const pub = officers.map(({ vcard, ...o }) => o);
+const detailMap = new Map((fs.existsSync(path.join(ROOT, 'event-details.json')) ? JSON.parse(read('event-details.json')) : []).filter(d => d && d.id).map(d => [d.id, d]));
+const pageEvents = events.map(e => {
+  const d = detailMap.get(e.id);
+  return d ? { ...e, topic: d.topic || '', speaker: d.speaker || '' } : e;
+});
 const page = read('build/template.html')
   .replace('{{ANALYTICS}}', () => analytics)
   .replace('{{TERM}}', () => str(cfg.term).replace(/[<&]/g, ''))
   .replace('/*OFFICERS*/[]', () => json(pub))
-  .replace('/*EVENTS*/[]', () => json(events));
+  .replace('/*EVENTS*/[]', () => json(pageEvents));
 writeIfChanged('index.html', page);
 writeIfChanged('build/card-image.out.html', read('build/card-image.html').replace('/*OFFICERS*/[]', () => json(pub)));
 writeIfChanged('build/officers.out.json', JSON.stringify(officers.map(o => ({ slug: o.slug, name: o.name, vcard: o.vcard })), null, 2) + '\n');

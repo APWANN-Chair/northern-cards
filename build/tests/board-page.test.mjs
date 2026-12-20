@@ -46,6 +46,64 @@ test('cards page: no Attendees tab; old #attendees links forward to the board pa
   assert.match(cards, /addEventListener\('hashchange',go\)/);
 });
 
+test('landing page: links all branch resources, parses cleanly, and routes / vs /#<officer>', () => {
+  for (const href of ['jobs/', 'join/', 'sponsor/', 'speak/', 'pdh/', 'feedback/', 'register/', 'board/', 'table-tents/']) {
+    assert.ok(cards.includes('href="' + href + '"'), 'links to ' + href);
+  }
+  const js = /<script>([\s\S]*)<\/script>/.exec(cards)[1]
+    .replace('/*OFFICERS*/[]', JSON.stringify([
+      { slug: 'randall-rice', name: 'Randall Rice', cred: 'PE', role: 'Branch Chair', org: 'Redwood', addr: '', tel: '', email: 'r@example.test', vcf: 'data:image/svg+xml;base64,' },
+      { slug: 'kelly-dustin', name: 'Kelly Dustin', cred: 'PG', role: 'Branch Treasurer', org: 'GES', addr: '', tel: '', email: 'k@example.test', vcf: 'data:image/svg+xml;base64,' },
+    ]))
+    .replace('/*EVENTS*/[]', '[]');
+  execFileSync(process.execPath, ['--check', '--input-type=commonjs'], { input: js });
+
+  function runWithHash(hash) {
+    const els = new Map();
+    const getEl = (sel) => {
+      if (!els.has(sel)) els.set(sel, { hidden: false, innerHTML: '', href: '', textContent: '', dataset: {}, addEventListener() {} });
+      return els.get(sel);
+    };
+    const loc = { hash, pathname: '/', search: '', protocol: 'https:', replaced: '', replace(u) { this.replaced = u; } };
+    const ctx = vm.createContext({
+      location: loc,
+      history: { replaceState() {} },
+      document: {
+        title: '',
+        body: { dataset: {} },
+        querySelector: getEl,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      },
+      window: { scrollTo() {} },
+      navigator: { userAgent: '', onLine: false },
+      localStorage: { getItem: () => null, setItem() {} },
+      addEventListener() {},
+      setInterval() {},
+      setTimeout() {},
+      encodeURIComponent,
+      Date,
+      Intl,
+    });
+    vm.runInContext(js, ctx);
+    return { body: ctx.document.body, title: ctx.document.title, home: getEl('#home-view'), card: getEl('#card-view'), loc };
+  }
+
+  const home = runWithHash('');
+  assert.equal(home.body.dataset.mode, 'home');
+  assert.equal(home.home.hidden, false);
+  assert.equal(home.card.hidden, true);
+
+  const card = runWithHash('#kelly-dustin');
+  assert.equal(card.body.dataset.mode, 'card');
+  assert.equal(card.home.hidden, true);
+  assert.equal(card.card.hidden, false);
+  assert.match(card.title, /Kelly Dustin/);
+
+  const att = runWithHash('#attendees');
+  assert.equal(att.loc.replaced, 'board/#attendees');
+});
+
 test('service worker excludes board/ from CORE and caches board/ non-fatally on install when reachable', () => {
   assert.match(builder, /const core = \['\.\/', 'index\.html',/);
   assert.doesNotMatch(builder, /const core = \[[^\]]*'board\/'/);
