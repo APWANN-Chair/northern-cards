@@ -218,6 +218,29 @@ test('saveHeadcount enforces optimistic revision (409 conflict) and invalidates 
   assert.equal(await kv.get('headcount:EVT1'), null);
 });
 
+test('saveHeadcount auto-creates missing Headcount tab on very first write', async () => {
+  const sheets = createMockSheets({
+    'checkin!Attendees': [['Reg #', 'Event', 'Date', 'Attendee', 'Additional attendees', 'Seats', 'Ticket', 'Dietary', 'Bought by', 'Email', 'Phone', 'Registered', 'Checked in', 'By', 'At', 'Attendee ID', 'Event ID']],
+  });
+  const env = { CHECKIN_SHEET_ID: 'checkin' };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const events = [{ id: 'EVT_NEW', name: 'Feb Luncheon', date: '2027-02-18' }];
+
+  assert.equal(sheets.sheets.has(`checkin!${SHEET_HEADCOUNT}`), false);
+  const res = await saveHeadcount('EVT_NEW', {
+    expectedRevision: 0,
+    adjustments: [{ id: 'buffer', label: 'Walk-in buffer', count: 2 }],
+    notes: 'First write',
+  }, 'treasurer@apwa.org', env, { sheets, rosterLock, events });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.revision, 1);
+  assert.equal(sheets.calls.some((c) => c.op === 'batchUpdateSpreadsheet'), true);
+  const hcRows = sheets.sheets.get(`checkin!${SHEET_HEADCOUNT}`);
+  assert.deepEqual(hcRows[0], HC_HEAD);
+  assert.equal(hcRows[1][0], 'EVT_NEW');
+});
+
 test('buildVenueEmail keeps mailtoUrl strictly < 1800 chars even with 50 long dietary notes', () => {
   const dietaryList = Array.from({ length: 50 }, (_, i) => ({
     source: 'square',

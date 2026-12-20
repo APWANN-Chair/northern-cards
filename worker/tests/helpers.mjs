@@ -90,6 +90,28 @@ export function createMockSheets(initial = {}) {
       sheets.set(key, (values || []).map((r) => r.slice()));
       return { updatedRows: (values || []).length };
     },
+    async getSpreadsheetMeta(env, spreadsheetId) {
+      this.calls.push({ op: 'getSpreadsheetMeta', spreadsheetId });
+      const prefix = `${spreadsheetId}!`;
+      const result = [];
+      for (const k of sheets.keys()) {
+        if (k.startsWith(prefix)) {
+          result.push({ properties: { title: k.slice(prefix.length) } });
+        }
+      }
+      return { sheets: result };
+    },
+    async batchUpdateSpreadsheet(env, spreadsheetId, requests) {
+      this.calls.push({ op: 'batchUpdateSpreadsheet', spreadsheetId, requests });
+      for (const req of requests || []) {
+        const title = req?.addSheet?.properties?.title;
+        if (title) {
+          const key = `${spreadsheetId}!${title}`;
+          if (!sheets.has(key)) sheets.set(key, []);
+        }
+      }
+      return { replies: (requests || []).map(() => ({})) };
+    },
   };
 }
 
