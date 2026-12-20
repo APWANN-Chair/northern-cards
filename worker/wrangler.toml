@@ -2,15 +2,15 @@ name = "apwa-nn-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
-# Same-origin production routing behind Cloudflare Pages / Zone:
-# routes = [
-#   { pattern = "apwann.org/api/*", zone_name = "apwann.org" },
-#   { pattern = "apwann.org/jobs*", zone_name = "apwann.org" }
-# ]
+# Same-origin production routing behind Cloudflare Zone:
+routes = [
+  { pattern = "apwann.org/api/*", zone_name = "apwann.org" },
+  { pattern = "apwann.org/jobs*", zone_name = "apwann.org" }
+]
 
 [vars]
-ACCESS_TEAM_DOMAIN = "apwann.cloudflareaccess.com"
-ACCESS_AUD = ""
+ACCESS_TEAM_DOMAIN = "little-credit-dbbe.cloudflareaccess.com"
+ACCESS_AUD = "be39ea6005d090f17bb3280362d53f87b4aa39f66df3c084cc53a24ea36d309a"
 SQUARE_ENV = "production"
 SQUARE_WEBHOOK_URL = "https://apwann.org/api/webhooks/square"
 JOBS_ORIGIN = "https://apwann-chair.github.io/apwa-nn-jobs-board"
@@ -18,12 +18,16 @@ CHECKIN_SHEET_ID = "1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY"
 MEMBERS_SHEET_ID = "1Ha6D1zCwZEp1rypwvt-6jpFk8ejrT2jIsUtbneHSN6c"
 SPONSORS_SHEET_ID = "1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA"
 # Phase 3 officer, venue, and social handoff vars (set here or override in Cloudflare Worker dashboard):
-CHAIR_EMAIL = ""
-TREASURER_EMAIL = ""
+CHAIR_EMAIL = "Randy.Rice@RedwoodMaterials.com"
+TREASURER_EMAIL = "kelly.dustin@ges-west.com"
 VENUE_NAME = ""
 VENUE_EMAIL = ""
 VENUE_NOTES = ""
 CHAPTER_SOCIAL_EMAIL = ""
+SES_REGION = "us-west-2"
+SES_FROM_EMAIL = "news@apwann.org"
+# Required in production for POST /api/webhooks/ses: expected AWS SNS Topic ARN (or comma-separated ARNs) for SES bounce/complaint notifications
+SNS_TOPIC_ARN = ""
 
 # Required secrets (configure via `wrangler secret put <NAME>`, never commit):
 # - GOOGLE_SA_KEY
@@ -31,14 +35,18 @@ CHAPTER_SOCIAL_EMAIL = ""
 # - SQUARE_WEBHOOK_SIGNATURE_KEY
 # - TURNSTILE_SECRET
 # - DRAFT_API_KEY
+# - SES_ACCESS_KEY
+# - SES_SECRET_KEY
+# - UNSUB_SECRET
 
 [[kv_namespaces]]
 binding = "APWA_KV"
-id = "REPLACE_WITH_APWA_KV_ID"
+id = "1871dca31bc848e4904cf50922cbe07b"
 
-[[r2_buckets]]
-binding = "APWA_R2"
-bucket_name = "apwa-nn-assets"
+# R2 disabled for now (optional; re-enable if/when using Cloudflare R2 storage):
+# [[r2_buckets]]
+# binding = "APWA_R2"
+# bucket_name = "apwa-nn-assets"
 
 [[durable_objects.bindings]]
 name = "ROSTER_LOCK"
