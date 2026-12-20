@@ -1,7 +1,10 @@
 import {
   CK_HEAD,
+  HC_C,
+  HC_HEAD,
   RO_HEAD,
   SHEET_CHECKINS,
+  SHEET_HEADCOUNT,
   SHEET_ROSTER,
   SHEET_SPONSORS,
   SP_C,
@@ -91,6 +94,12 @@ export class RosterLock {
     }
     if (op === 'sponsor-status') {
       return this.handleSponsorStatus(payload, sheets, opts);
+    }
+    if (op === 'headcount-save') {
+      return this.handleHeadcountSave(payload, sheets, opts);
+    }
+    if (op === 'headcount-sent') {
+      return this.handleHeadcountSent(payload, sheets, opts);
     }
     return { ok: false, status: 400, error: `Unknown RosterLock op: ${op}` };
   }
@@ -349,6 +358,163 @@ export class RosterLock {
     );
 
     return { ok: true, rowNumber, status: target[SP_C.Status], sponsorId: target[SP_C['Sponsor ID']] };
+  }
+
+  async writeHeadcountRow(eventId, buildRow, expectedRevision, sheets, opts) {
+    const id = String(eventId || '').trim();
+    if (!id) return { ok: false, status: 400, error: 'Missing eventId' };
+
+    const ids = sheetIds(this.env);
+    const rawRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts).catch(() => []);
+    const hasHeader = rawRows.length > 0 && String(rawRows[0][0] || '').trim() === HC_HEAD[0];
+    const startIdx = hasHeader ? 1 : 0;
+
+    let matchIdx = -1;
+    for (let i = startIdx; i < rawRows.length; i++) {
+      if (String(rawRows[i][HC_C['Event ID']] || '').trim() === id) {
+        matchIdx = i;
+        break;
+      }
+    }
+
+    const existing = matchIdx >= 0 ? padRow(rawRows[matchIdx], HC_HEAD.length) : null;
+    const currentRevision = existing ? (Number(existing[HC_C.Revision]) || 0) : 0;
+
+    if (expectedRevision !== undefined && expectedRevision !== null) {
+      const expected = Number(expectedRevision);
+      if (!Number.isInteger(expected) || expected !== currentRevision) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'conflict',
+          currentRevision,
+          expectedRevision: expected,
+        };
+      }
+    }
+
+    const strip = (v) => String(v ?? '').replace(/^'/, '');
+    const nextRevision = currentRevision + 1;
+    const newRow = buildRow(existing, nextRevision, strip);
+
+    if (matchIdx >= 0 && hasHeader) {
+      const rowNumber = matchIdx + 1;
+      await sheets.updateValues(
+        this.env,
+        ids.checkin,
+        `${SHEET_HEADCOUNT}!A${rowNumber}:I${rowNumber}`,
+        [newRow],
+        opts,
+      );
+    } else if (!hasHeader) {
+      const allRows = [HC_HEAD, ...rawRows.map((r) => padRow(r, HC_HEAD.length)), newRow];
+      if (matchIdx >= 0) {
+        allRows.splice(1 + matchIdx, 1);
+      }
+      await sheets.batchClearAndWrite(
+        this.env,
+        ids.checkin,
+        `${SHEET_HEADCOUNT}!A:I`,
+        `${SHEET_HEADCOUNT}!A1`,
+        allRows,
+        opts,
+      );
+    } else {
+      await sheets.appendValues(
+        this.env,
+        ids.checkin,
+        `${SHEET_HEADCOUNT}!A:I`,
+        [newRow],
+        opts,
+      );
+    }
+
+    if (this.env?.APWA_KV) {
+      await this.env.APWA_KV.delete(`headcount:${id}`);
+    }
+
+    return { ok: true, eventId: id, revision: nextRevision, row: newRow };
+  }
+
+  async handleHeadcountSave(payload, sheets, opts) {
+    const res = await this.writeHeadcountRow(
+      payload.eventId,
+      (existing, nextRevision, strip) => {
+        const row = HC_HEAD.map(() => '');
+        row[HC_C['Event ID']] = String(payload.eventId).trim();
+        row[HC_C['Event Name']] = payload.eventName !== undefined
+          ? String(payload.eventName || '')
+          : strip(existing?.[HC_C['Event Name']]);
+        row[HC_C['Event Date']] = payload.eventDate !== undefined
+          ? String(payload.eventDate || '')
+          : strip(existing?.[HC_C['Event Date']]);
+        row[HC_C['Headcount Due At']] = payload.headcountDueAt !== undefined
+          ? String(payload.headcountDueAt || '')
+          : strip(existing?.[HC_C['Headcount Due At']]);
+        row[HC_C.Revision] = nextRevision;
+        row[HC_C['Adjustments JSON']] = payload.adjustments !== undefined
+          ? JSON.stringify(Array.isArray(payload.adjustments) ? payload.adjustments : [])
+          : (strip(existing?.[HC_C['Adjustments JSON']]) || '[]');
+        row[HC_C.Notes] = payload.notes !== undefined
+          ? String(payload.notes || '')
+          : strip(existing?.[HC_C.Notes]);
+        row[HC_C['Sent At']] = strip(existing?.[HC_C['Sent At']]);
+        row[HC_C['Sent By']] = strip(existing?.[HC_C['Sent By']]);
+        return row;
+      },
+      payload.expectedRevision,
+      sheets,
+      opts,
+    );
+
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      eventId: res.eventId,
+      revision: res.revision,
+      sentAt: res.row[HC_C['Sent At']] || null,
+      sentBy: res.row[HC_C['Sent By']] || null,
+      updatedBy: payload.officerEmail || '',
+    };
+  }
+
+  async handleHeadcountSent(payload, sheets, opts) {
+    const sentAt = String(payload.sentAt || new Date().toISOString());
+    const sentBy = String(payload.sentBy || payload.officerEmail || '').trim();
+    const res = await this.writeHeadcountRow(
+      payload.eventId,
+      (existing, nextRevision, strip) => {
+        const row = HC_HEAD.map(() => '');
+        row[HC_C['Event ID']] = String(payload.eventId).trim();
+        row[HC_C['Event Name']] = payload.eventName !== undefined
+          ? String(payload.eventName || '')
+          : strip(existing?.[HC_C['Event Name']]);
+        row[HC_C['Event Date']] = payload.eventDate !== undefined
+          ? String(payload.eventDate || '')
+          : strip(existing?.[HC_C['Event Date']]);
+        row[HC_C['Headcount Due At']] = payload.headcountDueAt !== undefined
+          ? String(payload.headcountDueAt || '')
+          : strip(existing?.[HC_C['Headcount Due At']]);
+        row[HC_C.Revision] = nextRevision;
+        row[HC_C['Adjustments JSON']] = strip(existing?.[HC_C['Adjustments JSON']]) || '[]';
+        row[HC_C.Notes] = strip(existing?.[HC_C.Notes]);
+        row[HC_C['Sent At']] = sentAt;
+        row[HC_C['Sent By']] = sentBy;
+        return row;
+      },
+      payload.expectedRevision,
+      sheets,
+      opts,
+    );
+
+    if (!res.ok) return res;
+    return {
+      ok: true,
+      eventId: res.eventId,
+      revision: res.revision,
+      sentAt,
+      sentBy: sentBy || null,
+    };
   }
 }
 

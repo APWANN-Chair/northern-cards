@@ -1,0 +1,186 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!-- Layout template for social promo PNGs (1200x628 wide and 1080x1080 square). build/social.mjs injects PROMO_DATA and screenshots it. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow:hidden;font-family:'Barlow',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#14233F;background:#EEF1F6}
+.canvas{display:flex;flex-direction:column;position:relative;background:linear-gradient(155deg,#F7F9FC 0%,#E8EEF6 100%);overflow:hidden}
+.canvas.wide{width:1200px;height:628px}
+.canvas.square{width:1080px;height:1080px}
+.top-bar{height:8px;background:linear-gradient(90deg,#1B3A6B 0%,#0E8FB0 72%,#D9481F 100%);flex-shrink:0}
+.mast{background:#fff;border-bottom:2px solid #D5DCE8;display:flex;align-items:center;justify-content:space-between;padding:16px 36px;flex-shrink:0}
+.square .mast{padding:24px 44px}
+.mast-left{display:flex;align-items:center;gap:18px}
+.mast img{height:58px;display:block}
+.square .mast img{height:72px}
+.brand-kicker{font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#D9481F}
+.brand-sub{font-size:15px;font-weight:600;color:#1B3A6B;margin-top:2px}
+.pill{background:#1B3A6B;color:#fff;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:8px 16px;border-radius:999px;white-space:nowrap}
+.pill.teal{background:#0E8FB0}
+.body{flex:1;padding:24px 36px 26px;display:flex;gap:24px;min-height:0}
+.square .body{flex-direction:column;padding:30px 44px 34px;gap:24px}
+.main-col{flex:1;display:flex;flex-direction:column;justify-content:space-between;min-width:0;background:#fff;border:1px solid #D5DCE8;border-radius:18px;padding:24px 28px;box-shadow:0 8px 24px rgba(27,58,107,.07)}
+.square .main-col{padding:30px 34px}
+.kicker{font-size:13px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:#D9481F;margin-bottom:6px}
+h1{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:44px;line-height:1.02;margin:0;color:#1B3A6B}
+.square h1{font-size:52px}
+.meta{margin-top:14px;display:flex;flex-direction:column;gap:5px}
+.meta-when{font-size:21px;font-weight:700;color:#14233F}
+.meta-where{font-size:17px;font-weight:500;color:#5A6882}
+.square .meta-when{font-size:24px}
+.square .meta-where{font-size:19px}
+.details-box{margin-top:14px;padding:12px 16px;background:#F5F8FC;border-left:5px solid #0E8FB0;border-radius:8px}
+.square .details-box{margin-top:18px;padding:16px 20px}
+.detail-row{font-size:17px;line-height:1.35;margin:3px 0;color:#14233F}
+.square .detail-row{font-size:20px;margin:5px 0}
+.detail-row b{color:#1B3A6B;font-weight:700}
+.sponsors{margin-top:14px;padding-top:12px;border-top:1px solid #D5DCE8;display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
+.sponsors-label{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#D9481F;margin-right:4px}
+.sponsor-chip{display:inline-flex;align-items:center;background:#F5F8FC;border:1px solid #D5DCE8;border-radius:8px;padding:5px 12px;font-size:15px;font-weight:600;color:#1B3A6B}
+.sponsor-logo{height:34px;max-width:140px;object-fit:contain;display:block}
+.side-col{width:290px;background:#1B3A6B;color:#fff;border-radius:18px;padding:24px 22px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex-shrink:0;box-shadow:0 8px 24px rgba(27,58,107,.14)}
+.square .side-col{width:100%;flex-direction:row;justify-content:space-between;padding:22px 32px;text-align:left;gap:24px}
+.qr-wrap{background:#fff;border-radius:14px;padding:12px;width:210px;height:210px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.square .qr-wrap{width:190px;height:190px;padding:10px;flex-shrink:0}
+.qr-wrap img{width:100%;height:100%;display:block;object-fit:contain}
+.side-copy{display:flex;flex-direction:column;align-items:center}
+.square .side-copy{align-items:flex-start;flex:1}
+.cta-title{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:30px;line-height:1.05;margin:16px 0 6px;color:#fff}
+.square .cta-title{font-size:36px;margin:0 0 8px}
+.cta-sub{font-size:15px;color:#CFE6F0;line-height:1.35}
+.square .cta-sub{font-size:18px}
+.cta-url{margin-top:10px;font-size:13px;font-weight:600;color:#7CD6EE;word-break:break-all}
+.square .cta-url{font-size:15px;margin-top:12px}
+.count-badge{display:inline-block;margin-top:10px;background:#0E8FB0;color:#fff;font-size:14px;font-weight:700;padding:5px 12px;border-radius:999px}
+.square .count-badge{font-size:16px;padding:6px 14px}
+.jobs-list{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.square .jobs-list{gap:14px;margin-top:18px}
+.job-row{padding:10px 14px;background:#F7F9FC;border:1px solid #D5DCE8;border-left:4px solid #0E8FB0;border-radius:10px}
+.square .job-row{padding:14px 18px}
+.job-title{font-size:18px;font-weight:700;color:#1B3A6B;line-height:1.2}
+.square .job-title{font-size:21px}
+.job-meta{font-size:14px;font-weight:500;color:#5A6882;margin-top:3px}
+.square .job-meta{font-size:16px;margin-top:4px}
+.empty-note{font-size:18px;color:#5A6882;margin-top:18px}
+</style></head><body>
+<div id="root"></div>
+<script>
+const DATA = /*PROMO_DATA*/{};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const safeImg = u => (typeof u === 'string' && /^(https:\/\/|data:image\/|\.\.\/)/.test(u.trim())) ? u.trim() : '';
+
+function renderSponsor(s) {
+  if (s && typeof s === 'object') {
+    const name = String(s.name || '').trim();
+    const logo = safeImg(s.logoUrl || s.logo);
+    if (logo) {
+      return '<span class="sponsor-chip"><img class="sponsor-logo" src="' + esc(logo) + '" alt="' + esc(name) + '" onerror="this.replaceWith(document.createTextNode(this.alt))"></span>';
+    }
+    return name ? '<span class="sponsor-chip">' + esc(name) + '</span>' : '';
+  }
+  const str = String(s || '').trim();
+  return str ? '<span class="sponsor-chip">' + esc(str) + '</span>' : '';
+}
+
+function renderLuncheon(d) {
+  const ev = d.event || {};
+  const det = d.details || {};
+  const topic = det.topic || d.topic || '';
+  const speaker = det.speaker || d.speaker || '';
+  const sponsors = Array.isArray(d.sponsors) ? d.sponsors : [];
+  const regShort = d.registerLabel || 'apwann-chair.github.io/northern-cards/register/';
+  const detailLines = [];
+  if (topic) detailLines.push('<div class="detail-row"><b>Topic:</b> ' + esc(topic) + '</div>');
+  if (speaker) detailLines.push('<div class="detail-row"><b>Speaker:</b> ' + esc(speaker) + '</div>');
+
+  return {
+    pill: '<div class="pill">Monthly Luncheon</div>',
+    main:
+      '<div>' +
+        '<div class="kicker">Upcoming Branch Event</div>' +
+        '<h1>' + esc(ev.name || 'APWA Northern Nevada Luncheon') + '</h1>' +
+        '<div class="meta">' +
+          (ev.when ? '<div class="meta-when">' + esc(ev.when) + '</div>' : '') +
+          ((ev.where || det.where) ? '<div class="meta-where">' + esc(ev.where || det.where) + '</div>' : '') +
+        '</div>' +
+        (detailLines.length ? '<div class="details-box">' + detailLines.join('') + '</div>' : '') +
+      '</div>' +
+      (sponsors.length
+        ? '<div class="sponsors"><span class="sponsors-label">Thank you to our sponsors</span>' + sponsors.map(renderSponsor).join('') + '</div>'
+        : ''),
+    side:
+      '<div class="qr-wrap"><img src="../Register_QR_NorthernBranch.png" alt="Register QR Code"></div>' +
+      '<div class="side-copy">' +
+        '<div class="cta-title">Register Now</div>' +
+        '<div class="cta-sub">Scan the QR code to reserve your seat and earn PDH credit.</div>' +
+        '<div class="cta-url">' + esc(regShort) + '</div>' +
+      '</div>',
+  };
+}
+
+function formatSalary(s) {
+  if (!s) return '';
+  if (typeof s === 'string' || typeof s === 'number') return String(s).trim();
+  if (typeof s === 'object') {
+    const raw = s.display || s.text || s.range || '';
+    if (raw) return String(raw).trim();
+    if (s.min != null && s.max != null) return '$' + s.min + '–$' + s.max;
+  }
+  return '';
+}
+
+function renderJobs(d) {
+  const all = Array.isArray(d.jobs) ? d.jobs : [];
+  const total = Number.isFinite(d.totalCount) ? d.totalCount : all.length;
+  const featured = all.slice(0, 5);
+  const qr = safeImg(d.jobsQrDataUrl);
+  const urlText = d.jobsBoardLabel || 'apwann-chair.github.io/apwa-nn-jobs-board/';
+
+  const rows = featured.map(j => {
+    const sal = formatSalary(j && j.salary);
+    const meta = [j && j.agency, j && j.location, sal].filter(Boolean).join(' · ');
+    return '<div class="job-row"><div class="job-title">' + esc(j && j.title || '') + '</div>' +
+      (meta ? '<div class="job-meta">' + esc(meta) + '</div>' : '') + '</div>';
+  }).join('');
+
+  return {
+    pill: '<div class="pill teal">' + esc(total) + ' Active Opening' + (total === 1 ? '' : 's') + '</div>',
+    main:
+      '<div>' +
+        '<div class="kicker">Northern Nevada Careers</div>' +
+        '<h1>Public Works &amp; Engineering Jobs in Northern Nevada</h1>' +
+        (featured.length
+          ? '<div class="jobs-list">' + rows + '</div>'
+          : '<div class="empty-note">Check the jobs board for the latest municipal and engineering openings.</div>') +
+      '</div>',
+    side:
+      (qr ? '<div class="qr-wrap"><img src="' + esc(qr) + '" alt="Jobs Board QR Code"></div>' : '') +
+      '<div class="side-copy">' +
+        '<div class="cta-title">View All Openings</div>' +
+        '<div class="cta-sub">Scan to browse all ' + esc(total) + ' active public works &amp; engineering roles.</div>' +
+        '<div class="count-badge">' + esc(total) + ' Active Jobs</div>' +
+        '<div class="cta-url">' + esc(urlText) + '</div>' +
+      '</div>',
+  };
+}
+
+const aspect = DATA.aspect === 'square' ? 'square' : 'wide';
+const kind = DATA.kind === 'jobs' ? 'jobs' : 'luncheon';
+const view = kind === 'jobs' ? renderJobs(DATA) : renderLuncheon(DATA);
+
+document.getElementById('root').innerHTML =
+  '<div class="canvas ' + aspect + ' kind-' + kind + '">' +
+    '<div class="top-bar"></div>' +
+    '<header class="mast">' +
+      '<div class="mast-left">' +
+        '<img src="../assets/logo.png" alt="APWA Northern Nevada">' +
+        '<div><div class="brand-kicker">APWA Nevada Chapter</div><div class="brand-sub">Northern Nevada Branch</div></div>' +
+      '</div>' +
+      view.pill +
+    '</header>' +
+    '<main class="body">' +
+      '<section class="main-col">' + view.main + '</section>' +
+      '<aside class="side-col">' + view.side + '</aside>' +
+    '</main>' +
+  '</div>';
+</script></body></html>

@@ -176,6 +176,34 @@ test('draft-email op: validates base64 PNG attachments (filename, mimeType, base
   assert.equal(Buffer.from(att[0].getBytes()).toString('utf8'), 'fake-png-payload');
 });
 
+test('draft-email op: falls back to CHAPTER_SOCIAL_EMAIL Script Property when b.to is empty', () => {
+  const props = { DRAFT_API_KEY: 'api-key-1', CHAPTER_SOCIAL_EMAIL: 'Chapter.Social@apwa-nv.org' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  const gs = loadGs(['checkin.gs'], s.g);
+
+  const fallbackRes = post(gs, {
+    op: 'draft-email',
+    key: 'api-key-1',
+    eventKey: 'promo-fallback',
+    subject: 'Promo Fallback',
+    body: 'Hello',
+    to: '',
+  });
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(s.log.drafts[0].to, 'chapter.social@apwa-nv.org');
+
+  const overrideRes = post(gs, {
+    op: 'draft-email',
+    key: 'api-key-1',
+    eventKey: 'promo-override',
+    subject: 'Promo Override',
+    body: 'Hello',
+    to: 'custom@apwa-nv.org',
+  });
+  assert.equal(overrideRes.ok, true);
+  assert.equal(s.log.drafts[1].to, 'custom@apwa-nv.org');
+});
+
 test('Sheet ID Script Properties override defaults and fall back when unset across checkin, certificates, and newsletter', () => {
   const defaultCheckinId = gsConst('checkin.gs', 'SHEET_ID');
   const defaultMembersId = gsConst('checkin.gs', 'MEMBERS_SHEET_ID');

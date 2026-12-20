@@ -9,9 +9,18 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
+import {
+  buildVenueEmail,
+  getHeadcount,
+  markHeadcountSent,
+  saveHeadcount,
+} from './headcount.js';
 import { callRosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
-import { jsonResponse } from './utils.js';
+import { resolveEventsAndVariations } from './square.js';
+import { base64Encode, jsonResponse } from './utils.js';
+
+const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
 const BOARD_HEADERS = {
   'Cache-Control': 'private, no-store',
@@ -278,6 +287,225 @@ async function handleGetFeedback(env, deps) {
   return boardJson({ ok: true, luncheons });
 }
 
+async function handleGetHeadcount(url, env, deps) {
+  let eventId = String(url.searchParams.get('eventId') || '').trim();
+  if (!eventId) {
+    const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
+    eventId = String(events?.[0]?.id || '').trim();
+  }
+  if (!eventId) {
+    return boardJson({ ok: false, error: 'Missing eventId' }, 400);
+  }
+  const bypassCache = url.searchParams.get('fresh') === '1' || Boolean(deps.bypassCache);
+  const hc = await getHeadcount(eventId, env, { ...deps, bypassCache });
+  const email = buildVenueEmail(hc, env);
+  return boardJson({ ...hc, email });
+}
+
+async function handlePostHeadcount(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const eventId = String(body?.eventId || '').trim();
+  if (!eventId) {
+    return boardJson({ ok: false, error: 'Missing eventId' }, 400);
+  }
+
+  const res = await saveHeadcount(eventId, body, auth.email, env, deps);
+  if (res.ok === false) {
+    return boardJson(res, res.status || 400);
+  }
+
+  const hc = await getHeadcount(eventId, env, { ...deps, bypassCache: true });
+  const email = buildVenueEmail(hc, env);
+  return boardJson({ ...hc, email });
+}
+
+async function handlePostHeadcountSent(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const eventId = String(body?.eventId || '').trim();
+  if (!eventId) {
+    return boardJson({ ok: false, error: 'Missing eventId' }, 400);
+  }
+
+  const res = await markHeadcountSent(eventId, auth.email, env, {
+    ...deps,
+    expectedRevision: body.expectedRevision,
+    eventName: body.eventName,
+    eventDate: body.eventDate,
+    headcountDueAt: body.headcountDueAt,
+  });
+  return boardJson(res, res.ok === false ? (res.status || 400) : 200);
+}
+
+async function handleGetPromo(env, deps) {
+  if (env?.APWA_R2) {
+    const obj = await env.APWA_R2.get('promo.json').catch(() => null);
+    if (obj) {
+      try {
+        const promo = typeof obj.json === 'function' ? await obj.json() : JSON.parse(await obj.text());
+        return boardJson({ ok: true, promo });
+      } catch {
+        return boardJson({ ok: false, error: 'Invalid promo.json in R2' }, 502);
+      }
+    }
+  }
+
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  const promoUrl = env?.PROMO_JSON_URL || DEFAULT_PROMO_JSON_URL;
+  if (typeof fetchImpl === 'function') {
+    const res = await fetchImpl(promoUrl, { headers: { Accept: 'application/json' } }).catch(() => null);
+    if (res && res.ok) {
+      const promo = await res.json().catch(() => null);
+      if (promo) return boardJson({ ok: true, promo });
+    }
+  }
+
+  return boardJson({ ok: true, promo: null });
+}
+
+function extractR2KeyFromUrl(rawUrl, r2PublicBase = '') {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  const base = String(r2PublicBase || '').trim().replace(/\/+$/, '');
+  let rest = s;
+  if (base && rest.startsWith(base)) {
+    rest = rest.slice(base.length);
+  } else if (/^https?:\/\//i.test(rest)) {
+    try {
+      rest = new URL(rest).pathname;
+    } catch {
+      return '';
+    }
+  }
+  return rest.split(/[?#]/)[0].replace(/^\/+/, '').trim();
+}
+
+async function resolveDraftAttachments(body, env) {
+  const attachments = [];
+  const rawList = [];
+  if (Array.isArray(body.r2Keys) && body.r2Keys.length > 0) {
+    rawList.push(...body.r2Keys);
+  } else {
+    const derived = [body.linkedinUrl, body.squareUrl]
+      .map((u) => extractR2KeyFromUrl(u, env?.R2_PUBLIC_BASE))
+      .filter(Boolean);
+    for (const k of new Set(derived)) rawList.push(k);
+  }
+  if (Array.isArray(body.attachmentKeys)) rawList.push(...body.attachmentKeys);
+  if (Array.isArray(body.attachments)) rawList.push(...body.attachments);
+
+  for (const item of rawList) {
+    if (typeof item === 'string') {
+      const key = extractR2KeyFromUrl(item, env?.R2_PUBLIC_BASE);
+      if (!key || !env?.APWA_R2) continue;
+      const obj = await env.APWA_R2.get(key).catch(() => null);
+      if (!obj) continue;
+      const buf = await obj.arrayBuffer();
+      const baseName = key.split('/').pop() || 'promo.png';
+      const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
+      attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
+      continue;
+    }
+
+    if (item && typeof item === 'object') {
+      const r2Key = String(item.r2Key || item.key || '').trim();
+      if (r2Key && env?.APWA_R2) {
+        const obj = await env.APWA_R2.get(r2Key).catch(() => null);
+        if (!obj) continue;
+        const buf = await obj.arrayBuffer();
+        const baseName = String(item.filename || r2Key.split('/').pop() || 'promo.png').trim();
+        const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
+        attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
+      } else if (item.data && item.filename) {
+        attachments.push({
+          filename: String(item.filename),
+          mimeType: String(item.mimeType || 'image/png'),
+          data: String(item.data),
+        });
+      }
+    }
+  }
+  return attachments;
+}
+
+async function handlePostPromoDraft(request, auth, env, deps) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const checkinUrl = String(env?.CHECKIN_URL || env?.GAS_CHECKIN_URL || env?.checkin_url || '').trim();
+  if (!checkinUrl) {
+    return boardJson({ ok: false, error: 'checkin_url_unconfigured' }, 503);
+  }
+  const draftApiKey = String(env?.DRAFT_API_KEY || '').trim();
+  if (!draftApiKey) {
+    return boardJson({ ok: false, error: 'draft_key_unconfigured' }, 503);
+  }
+  const to = String(env?.CHAPTER_SOCIAL_EMAIL || body?.to || '').trim();
+  if (!to) {
+    return boardJson({ ok: false, error: 'social_email_unconfigured' }, 503);
+  }
+
+  const subject = String(
+    body?.subject || (body?.eventName ? `APWA NN Social Promo: ${body.eventName}` : ''),
+  ).trim();
+  if (!subject) {
+    return boardJson({ ok: false, error: 'Missing subject' }, 400);
+  }
+
+  const textBody = String(body?.body ?? body?.text ?? body?.caption ?? '');
+  const htmlBody = body?.htmlBody != null ? String(body.htmlBody) : undefined;
+  const eventKey = String(body?.eventKey || body?.eventId || '').trim();
+  const attachments = await resolveDraftAttachments(body || {}, env);
+
+  const gasPayload = {
+    op: 'draft-email',
+    key: draftApiKey,
+    to,
+    subject,
+    body: textBody,
+    ...(htmlBody ? { htmlBody } : {}),
+    ...(eventKey ? { eventKey } : {}),
+    ...(attachments.length ? { attachments } : {}),
+    replyTo: String(body?.replyTo || auth.email || '').trim(),
+  };
+
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  const upstream = await fetchImpl(checkinUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gasPayload),
+  });
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok || data?.ok === false) {
+    return boardJson(
+      { ok: false, error: data?.error || `GAS draft-email failed (${upstream.status})` },
+      upstream.ok ? 400 : 502,
+    );
+  }
+
+  return boardJson({
+    ok: true,
+    draftId: data.draftId || '',
+    updated: Boolean(data.updated),
+    ...(data.eventKey ? { eventKey: data.eventKey } : {}),
+  });
+}
+
 export async function handleBoardApi(request, env, ctx, deps = {}) {
   const auth = await verifyAccessJwt(request, env, {
     fetchImpl: deps.fetchImpl,
@@ -304,6 +532,21 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/feedback' && request.method === 'GET') {
     return handleGetFeedback(env, deps);
+  }
+  if (path === '/api/board/headcount' && request.method === 'GET') {
+    return handleGetHeadcount(url, env, deps);
+  }
+  if (path === '/api/board/headcount' && request.method === 'POST') {
+    return handlePostHeadcount(request, auth, env, deps);
+  }
+  if (path === '/api/board/headcount/sent' && request.method === 'POST') {
+    return handlePostHeadcountSent(request, auth, env, deps);
+  }
+  if (path === '/api/board/promo' && request.method === 'GET') {
+    return handleGetPromo(env, deps);
+  }
+  if (path === '/api/board/promo/draft' && request.method === 'POST') {
+    return handlePostPromoDraft(request, auth, env, deps);
   }
 
   return boardJson({ ok: false, error: 'Not found' }, 404);

@@ -1,6 +1,7 @@
 import { handleBoardApi } from './board-api.js';
 import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
+import { runRunbookCrons } from './runbook.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { jsonResponse } from './utils.js';
 
@@ -66,10 +67,28 @@ export function createHandler(deps = {}) {
     },
 
     async scheduled(event, env, ctx) {
-      const work = reconcileSquare(env, deps).catch((err) => {
-        console.error('Scheduled Square reconciliation failed:', err?.message || err);
-        throw err;
-      });
+      const now = event?.scheduledTime ? new Date(event.scheduledTime) : new Date();
+      const cron = String(event?.cron || '');
+      const tasks = [];
+
+      if (cron.startsWith('15 ') || (!cron && env?.SQUARE_TOKEN)) {
+        tasks.push(
+          reconcileSquare(env, deps).catch((err) => {
+            console.error('Scheduled Square reconciliation failed:', err?.message || err);
+            throw err;
+          }),
+        );
+      }
+      if (!cron.startsWith('15 ')) {
+        tasks.push(
+          runRunbookCrons(now, env, deps).catch((err) => {
+            console.error('Scheduled runbook crons failed:', err?.message || err);
+            throw err;
+          }),
+        );
+      }
+
+      const work = Promise.all(tasks);
       if (ctx && typeof ctx.waitUntil === 'function') {
         ctx.waitUntil(work);
       } else {

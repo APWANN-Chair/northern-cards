@@ -14,6 +14,7 @@ export function sheetIds(env = {}) {
 
 export const SHEET_CHECKINS = 'Check-ins';
 export const SHEET_ROSTER = 'Attendees';
+export const SHEET_HEADCOUNT = 'Headcount';
 export const SHEET_FEEDBACK = 'Feedback';
 export const SHEET_MEMBERS = 'Members';
 export const SHEET_SIGNUPS = 'Sign-ups';
@@ -24,6 +25,10 @@ export const RO_HEAD = [
   'Reg #', 'Event', 'Date', 'Attendee', 'Additional attendees', 'Seats',
   'Ticket', 'Dietary', 'Bought by', 'Email', 'Phone', 'Registered',
   'Checked in', 'By', 'At', 'Attendee ID', 'Event ID',
+];
+export const HC_HEAD = [
+  'Event ID', 'Event Name', 'Event Date', 'Headcount Due At',
+  'Revision', 'Adjustments JSON', 'Notes', 'Sent At', 'Sent By',
 ];
 export const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
 export const MB_HEAD = ['Name', 'E-mail Address'];
@@ -41,6 +46,7 @@ export function colIndexMap(head) {
   return map;
 }
 
+export const HC_C = colIndexMap(HC_HEAD);
 export const SP_C = colIndexMap(SP_HEAD);
 export const SU_C = colIndexMap(SU_HEAD);
 

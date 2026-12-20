@@ -1,5 +1,5 @@
-// Checks whether render.mjs or tents.mjs need to run (and launch Chrome).
-// Uses the exact same inputs, SHA-256 hashes, and output file checks as render.mjs and tents.mjs,
+// Checks whether render.mjs, tents.mjs, or social.mjs need to run (and launch Chrome).
+// Uses the exact same inputs, SHA-256 hashes, and output file checks as render.mjs, tents.mjs, and social.mjs,
 // without importing Puppeteer or launching a browser. Use --force to report needed=true anyway,
 // and --root <dir> to inspect an alternate directory.
 import fs from 'node:fs';
@@ -34,9 +34,19 @@ export const TENT_INPUTS = [
   'Register_QR_NorthernBranch.png',
   'Feedback_QR_NorthernBranch.png',
 ];
+export const SOCIAL_INPUTS = [
+  'events.json',
+  'event-details.json',
+  'sponsors.json',
+  'build/social.html',
+  'build/social.mjs',
+  'assets/logo.png',
+  'Register_QR_NorthernBranch.png',
+];
 
 export const CARD_STAMP = 'build/render.hash';
 export const TENT_STAMP = 'build/tents.hash';
+export const SOCIAL_STAMP = 'build/social.hash';
 
 export const CARD_TARGET = {
   manifest: 'build/officers.out.json',
@@ -52,6 +62,15 @@ export const TENT_TARGET = {
   stamp: TENT_STAMP,
   outPath: e => 'table-tents/' + pdfName(e),
   extraOutputs: ['table-tents/index.html'],
+  allowMissingInputs: true,
+};
+
+export const SOCIAL_TARGET = {
+  manifest: 'events.json',
+  inputs: SOCIAL_INPUTS,
+  stamp: SOCIAL_STAMP,
+  outPath: null,
+  extraOutputs: ['promo.json'],
   allowMissingInputs: true,
 };
 
@@ -90,7 +109,7 @@ export function targetNeedsRun(root, { manifest, inputs, stamp, outPath, extraOu
   const have = fs.existsSync(stampPath) ? fs.readFileSync(stampPath, 'utf8').trim() : '';
   if (have !== digest) return true;
   try {
-    const missingItem = items.some(item => !fs.existsSync(P(outPath(item))));
+    const missingItem = outPath ? items.some(item => !fs.existsSync(P(outPath(item)))) : false;
     const missingExtra = extraOutputs.some(out => !fs.existsSync(P(out)));
     return missingItem || missingExtra;
   } catch {
@@ -101,7 +120,8 @@ export function targetNeedsRun(root, { manifest, inputs, stamp, outPath, extraOu
 export function checkChrome(root = ROOT, { force = false } = {}) {
   const cards = targetNeedsRun(root, { ...CARD_TARGET, force });
   const tents = targetNeedsRun(root, { ...TENT_TARGET, force });
-  return { needed: cards || tents, cards, tents };
+  const social = targetNeedsRun(root, { ...SOCIAL_TARGET, force });
+  return { needed: cards || tents || social, cards, tents, social };
 }
 
 function parseArgs(argv) {
@@ -124,7 +144,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { root, force } = parseArgs(process.argv.slice(2));
   const res = checkChrome(root, { force });
   if (process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `needed=${res.needed}\ncards=${res.cards}\ntents=${res.tents}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `needed=${res.needed}\ncards=${res.cards}\ntents=${res.tents}\nsocial=${res.social}\n`);
   }
-  console.log(`needs-chrome: needed=${res.needed} cards=${res.cards} tents=${res.tents}${force ? ' (forced)' : ''}`);
+  console.log(`needs-chrome: needed=${res.needed} cards=${res.cards} tents=${res.tents} social=${res.social}${force ? ' (forced)' : ''}`);
 }

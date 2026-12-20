@@ -73,3 +73,33 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Cloudflare Access:** `/board/` and `/api/board/*` are gated by Cloudflare Access for officers in `officers.yml` plus `APWANN.Chair@gmail.com` (and optional per-officer `access_email` overrides). Sync policy updates after officer changes with `worker/scripts/sync-access-policy.mjs`.
 - **Square token & webhooks:** `SQUARE_TOKEN` requires expanded scopes (`ORDERS_READ`, `PAYMENTS_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_WRITE`, `PAYOUTS_READ`), and `SQUARE_WEBHOOK_SIGNATURE_KEY` is required to verify Square webhook signatures.
 - **`clasp` & Actions secrets:** Keep the Google Cloud OAuth consent screen used by `clasp` in **Production** mode (so refresh tokens do not expire every 7 days). Required GitHub Actions secrets: `CLASPRC_JSON`, `GAS_*_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `CLOUDFLARE_API_TOKEN`, and `GOOGLE_SA_KEY`.
+
+## 8. Phase 3 operations (Headcount workflow & Chapter social promos)
+
+### Config & secrets
+
+| Name | Where it lives | What it configures |
+|---|---|---|
+| `CHAIR_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Chair email address for T-14 audits, T+1 wrap-ups, headcount CC, and nudges (defaults to `apwann.chair@gmail.com`) |
+| `TREASURER_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Treasurer email address for Monday 3:00 PM / 4:30 PM PT headcount emails and safety nudges |
+| `VENUE_NAME` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Fixed luncheon venue & caterer name shown on `/board/#headcount` and in the headcount email |
+| `VENUE_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars or secret) | Venue/caterer contact address pre-filled in `To:` for **Open Venue Email (Treasurer)** |
+| `VENUE_NOTES` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default AV/setup notes (podium, lavalier mic, projector screen) pre-filled for new events |
+| `CHAPTER_SOCIAL_EMAIL` | Cloudflare Worker vars & `APWA Check-In` Script Properties | Nevada Chapter social media contact address pre-filled in `To:` on Promo Gmail drafts |
+| `DRAFT_API_KEY` | Cloudflare Worker Secret (`wrangler secret put DRAFT_API_KEY`) & `APWA Check-In` Script Properties | Shared secret authenticating Worker `POST` calls to `APWA Check-In` (`op: 'draft-email'`) to create/update Gmail drafts in `APWANN.Chair@gmail.com` |
+| `R2_PUBLIC_BASE` | Cloudflare Worker vars & GitHub Actions vars/secrets | Public HTTPS base URL for the `apwa-nn-assets` Cloudflare R2 bucket serving generated social promo PNGs |
+
+### Monday 3:00 PM PT Treasurer headcount workflow & 4:30 PM safety nudge
+
+- **Deadline & holiday shift:** Thursday luncheons require a final guaranteed headcount by **Monday 5:00 PM PT** (COB). When that Monday is a federal holiday (for example MLK Day), the deadline and automated nudges shift to **Tuesday** via the event's `Headcount Due At` (`headcountDueAt`) field—editable on `/board/#headcount` or in the `Headcount` tab of **Luncheon Registration**.
+- **3:00 PM PT headcount email:** Two hours before the 5:00 PM PT deadline, the Worker cron emails both the **Branch Treasurer** (`role: "Branch Treasurer"` in `officers.yml`) and the **Branch Chair** with live Square paid seats (excluding `OPEN` carts and sponsorship invoices), `Headcount` Sheet adjustments, combined dietary notes, and a direct link to `/board/#headcount`.
+- **Treasurer review & send (`/board/#headcount`):**
+  1. Review live Square seats (by ticket type) and edit **Comps & Adjustments** (speakers, sponsor comps, board/guests, walk-in buffer; comp emails matching a paid Square order are automatically flagged and excluded so they are not double-counted), Venue/AV Notes, or `Headcount Due At`, then click **Save adjustments**.
+  2. Click **Open Venue Email (Treasurer)** for a concise `mailto:` link (< 1800 chars, pre-filled `To:` `VENUE_EMAIL`, `Cc:` Chair) or **Copy Full Email** for the complete itemized dietary list and AV notes.
+  3. Click **Mark Sent to Venue** once sent. This records `Sent by <email> at <time>` on the authoritative `Headcount` Sheet row and immediately disarms the 4:30 PM safety nudge.
+- **4:30 PM PT safety nudge:** Thirty minutes before the 5:00 PM PT deadline, the Worker checks `sentAt` on the `Headcount` tab. If `sentAt` is still empty, it sends a short reminder to the Treasurer (CC Chair); if already marked sent, it stays silent.
+
+### Nevada Chapter social draft handoff (`/board/#promo`)
+
+- **Card generation:** `build/social.mjs` (hash-gated) renders `1200×628` (LinkedIn/Facebook) and `1080×1080` (Square/Instagram) PNG cards for the upcoming Luncheon and weekly Jobs highlights, uploads them to R2 under `R2_PUBLIC_BASE`, and writes `promo.json` with image links and ready-to-paste captions.
+- **Gmail draft creation (never auto-sent):** On `/board/#promo`, officers can preview images, copy captions, or click **Create Chapter Email Draft** (`POST /api/board/promo/draft` in Worker mode, or `op: 'draft-email'` in legacy GAS mode). This creates or updates a Gmail draft in `APWANN.Chair@gmail.com` addressed to `CHAPTER_SOCIAL_EMAIL` with the caption and PNGs attached; the Chair reviews the draft in Gmail and clicks Send manually.

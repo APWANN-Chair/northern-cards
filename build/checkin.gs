@@ -537,9 +537,13 @@ function fbSend_(b) {
 function draftEmail_(b) {
   const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim();
   if (!subject) return { ok: false, error: 'subject' };
+  const props = PropertiesService.getScriptProperties();
+  const rawTo = (b.to != null && String(b.to).trim() !== '')
+    ? String(b.to)
+    : (props.getProperty('CHAPTER_SOCIAL_EMAIL') || '');
   let to = '';
-  if (b.to != null && String(b.to).trim() !== '') {
-    const parts = String(b.to).split(',').map(lsEmail_);
+  if (String(rawTo).trim() !== '') {
+    const parts = String(rawTo).split(',').map(lsEmail_);
     if (parts.some(function (x) { return !x; })) return { ok: false, error: 'to' };
     to = parts.join(',');
   }
@@ -575,7 +579,6 @@ function draftEmail_(b) {
     if (!rt) return { ok: false, error: 'replyTo' };
     opts.replyTo = rt;
   }
-  const props = PropertiesService.getScriptProperties();
   const propKey = eventKey ? 'DRAFT_ID_' + eventKey : '';
   const savedId = propKey ? (props.getProperty(propKey) || '') : '';
   let draft = null, updated = false;
