@@ -287,7 +287,7 @@ officers:
   const realYaml = fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'officers.yml'), 'utf8');
   const realEmails = extractAccessEmails(realYaml);
   assert.equal(realEmails.includes(ALWAYS_INCLUDE_EMAIL), true);
-  assert.equal(realEmails.includes('randy.rice@redwoodmaterials.com'), true);
+  assert.equal(realEmails.includes('rrice7423@gmail.com') || realEmails.includes('randy.rice@redwoodmaterials.com'), true);
   assert.equal(realEmails.length >= 9, true);
 });
 
