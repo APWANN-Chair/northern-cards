@@ -3,23 +3,18 @@
 // Run after build.mjs. Locally, set CHROME_PATH to a Chrome or Edge executable.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 import { decode } from './qr.mjs';
+import { CARD_INPUTS, CARD_STAMP, CARD_TARGET, computeHash, outName, targetNeedsRun } from './needs-chrome.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const P = p => path.join(ROOT, p);
-const officers = JSON.parse(fs.readFileSync(P('build/officers.out.json'), 'utf8'));
-const inputs = ['build/card-image.out.html', 'build/render.mjs', 'assets/logo.png', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png'];
-const outName = o => 'APWA_Card_' + o.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.png';
-const hash = crypto.createHash('sha256');
-for (const f of inputs) hash.update(fs.readFileSync(P(f)));
-const digest = hash.digest('hex');
-const stamp = P('build/render.hash');
-const have = fs.existsSync(stamp) ? fs.readFileSync(stamp, 'utf8').trim() : '';
-const missing = officers.some(o => !fs.existsSync(P(outName(o))));
-if (have === digest && !missing && !process.argv.includes('--force')) { console.log('card images are up to date'); process.exit(0); }
+const force = process.argv.includes('--force');
+if (!targetNeedsRun(ROOT, { ...CARD_TARGET, force })) { console.log('card images are up to date'); process.exit(0); }
+const officers = JSON.parse(fs.readFileSync(P(CARD_TARGET.manifest), 'utf8'));
+const digest = computeHash(ROOT, CARD_INPUTS);
+const stamp = P(CARD_STAMP);
 
 const listserv = decode(fs.readFileSync(P('APWA_Northern_Nevada_QR.png')));
 const sponsor = decode(fs.readFileSync(P('Sponsor_QR_NorthernBranch.png')));

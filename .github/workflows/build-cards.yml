@@ -43,17 +43,11 @@ jobs:
       - name: Install
         run: npm ci
         working-directory: build
-      - name: Test the Google Apps Script files (check-in and PDH certificates)
+      - name: Test build scripts and Google Apps Script files
         run: node --test
-        working-directory: build
-      - name: Install Chrome for the card images
-        run: npx puppeteer browsers install chrome
         working-directory: build
       - name: Build page and events
         run: node build.mjs
-        working-directory: build
-      - name: Build card images
-        run: node render.mjs ${{ inputs.force && '--force' || '' }}
         working-directory: build
       - name: Sponsors for the table tents (from the Sponsors tab)
         continue-on-error: true   # keeps the last sponsors.json if the Sheet can't be read
@@ -61,7 +55,26 @@ jobs:
         working-directory: build
         env:
           ATTENDEES_PASSPHRASE: ${{ secrets.ATTENDEES_PASSPHRASE }}
+      - name: Check whether Chrome is needed for card images or table tents
+        id: chrome_check
+        run: node needs-chrome.mjs ${{ inputs.force && '--force' || '' }}
+        working-directory: build
+      - name: Cache Chrome for Puppeteer
+        if: ${{ steps.chrome_check.outputs.needed == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/puppeteer
+          key: ${{ runner.os }}-puppeteer-${{ hashFiles('build/package-lock.json') }}
+      - name: Install Chrome for the card images
+        if: ${{ steps.chrome_check.outputs.needed == 'true' }}
+        run: npx puppeteer browsers install chrome
+        working-directory: build
+      - name: Build card images
+        if: ${{ steps.chrome_check.outputs.cards == 'true' }}
+        run: node render.mjs ${{ inputs.force && '--force' || '' }}
+        working-directory: build
       - name: Build table tents
+        if: ${{ steps.chrome_check.outputs.tents == 'true' }}
         run: node tents.mjs ${{ inputs.force && '--force' || '' }}
         working-directory: build
       - name: Save changes

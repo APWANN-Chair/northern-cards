@@ -3,26 +3,19 @@
 // Skips the work when events and the design haven't changed. Use --force to rebuild anyway.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 import { decode } from './qr.mjs';
+import { TENT_INPUTS, TENT_STAMP, TENT_TARGET, computeHash, pdfName, targetNeedsRun } from './needs-chrome.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const P = p => path.join(ROOT, p);
-const events = JSON.parse(fs.readFileSync(P('events.json'), 'utf8'));
+const force = process.argv.includes('--force');
+if (!targetNeedsRun(ROOT, { ...TENT_TARGET, force })) { console.log('table tents are up to date'); process.exit(0); }
+const events = JSON.parse(fs.readFileSync(P(TENT_TARGET.manifest), 'utf8'));
 const SPONSORS = fs.existsSync(P('sponsors.json')) ? JSON.parse(fs.readFileSync(P('sponsors.json'), 'utf8')) : {};   // from sponsors.mjs
-const inputs = ['events.json', 'sponsors.json', 'build/tent.html', 'build/tents.mjs', 'build/qr.mjs', 'assets/logo.png', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'Feedback_QR_NorthernBranch.png'];
-const day = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(iso));
-const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-const pdfName = e => day(e.start) + '-' + slug(e.name) + '.pdf';
-const hash = crypto.createHash('sha256');
-for (const f of inputs) if (fs.existsSync(P(f))) hash.update(fs.readFileSync(P(f)));
-const digest = hash.digest('hex');
-const stamp = P('build/tents.hash');
-const have = fs.existsSync(stamp) ? fs.readFileSync(stamp, 'utf8').trim() : '';
-const missing = events.some(e => !fs.existsSync(P('table-tents/' + pdfName(e))));
-if (have === digest && !missing && !process.argv.includes('--force')) { console.log('table tents are up to date'); process.exit(0); }
+const digest = computeHash(ROOT, TENT_INPUTS, { allowMissing: true });
+const stamp = P(TENT_STAMP);
 
 fs.mkdirSync(P('table-tents'), { recursive: true });
 const want = [
