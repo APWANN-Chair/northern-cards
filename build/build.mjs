@@ -146,6 +146,8 @@ const analytics = gc
 const json = v => JSON.stringify(v).replace(/</g, '\\x3c');
 const checkin = str(cfg.checkin_url);
 if (checkin && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec or /api/board');
+const boardApi = str(cfg.board_api_url) || checkin;
+if (boardApi && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(boardApi)) throw new Error('officers.yml: board_api_url should look like https://script.google.com/macros/s/.../exec or /api/board');
 const ts = tsSitekey(cfg.turnstile_sitekey);   // Cloudflare Turnstile site key for the public forms; "" = off
 const pub = officers.map(({ vcard, ...o }) => o);
 const page = read('build/template.html')
@@ -177,8 +179,8 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
-// ---- board/ : board-only Sponsors, Feedback and Attendees tabs (live through checkin.gs; attendees.enc.json) with the board passphrase ----
-const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(checkin));
+// ---- board/ : board-only Sponsors, Feedback and Attendees tabs (uses board_api_url when set, e.g. /api/board behind Cloudflare Access) ----
+const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi));
 writeIfChanged('board/index.html', boardPage);
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----

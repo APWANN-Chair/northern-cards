@@ -22,9 +22,11 @@ goatcounter: "apwann-chair"
 fiscal_year_end: "2027-06-30"
 no_luncheon_months: [4, 8, 9]
 
-# Google Apps Script web app that shares check-ins between phones in the Attendees tab
-# (the chapter's check-in Google Sheet). Leave as "" for check-ins saved on each phone only.
+# Google Apps Script web app for public forms (join/sponsor/feedback) and legacy fallback.
 checkin_url: "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
+
+# Board API endpoint (Cloudflare Worker behind Cloudflare Access on apwann.org — removes shared passphrase).
+board_api_url: "/api/board"
 
 # Cloudflare Turnstile site key: a spam check on the join, sponsor and feedback forms (README: Spam check).
 # Public, safe to keep here. Leave as "" to turn the check off. The secret key never goes in this file.
@@ -38,6 +40,7 @@ officers:
     address: "2800 Lockheed Way, Carson City, NV 89706"
     phone: "(775) 200-3912"
     email: "Randy.Rice@RedwoodMaterials.com"
+    access_email: "rrice7423@gmail.com"
 
   - name: "Kelly Dustin"
     credentials: "PG, CEM"
