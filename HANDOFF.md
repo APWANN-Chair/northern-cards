@@ -140,3 +140,32 @@ Bulk member newsletters, ad-hoc announcements, and optional direct-to-venue head
   2. **Send Test to Myself** (`POST /api/board/email/test`) unlocks after Preview and sends a single test copy only to the signed-in officer's Cloudflare Access email.
   3. **Confirm & Send Batch** (`POST /api/board/email/send` with `{ confirmed: true, expectedCount }`) remains disabled until the officer checks *"I reviewed the preview and confirm sending to N recipients"* (which resets automatically whenever any form input changes).
 - In legacy GAS passphrase mode (before Worker `/api/board` is connected), `#email` displays a notice pointing to the **APWA Newsletter** menu in the **APWA Members** Google Sheet.
+
+## 10. Phase 5: PDH lookup, Speaker portal, and Sponsor invoicing/logos
+
+Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh/`), speaker & topic proposals (`/speak/` + `/board/#speakers`), and sponsor invoicing & self-service logo uploads (`/sponsor/logo/` + `/board/#sponsors`).
+
+### Google Drive & Sheets sharing
+
+- **Share `APWA PDH Certificates` Drive folder (Viewer):** In Google Drive (`APWANN.Chair@gmail.com`), share the **`APWA PDH Certificates`** folder with the Google Service Account email from `GOOGLE_SA_KEY` using **Viewer** access. The Worker needs read access to this folder to stream PDH certificate PDFs privately through `/api/public/pdh/pdf` (with per-recipient email ownership checks and R2 caching keyed by `drive_file_id`).
+- **Share the `Speakers` Google Sheet (Editor):** Share the branch's Speakers Sheet (`SPEAKERS_SHEET_ID`) with the Google Service Account email as **Editor** so `/speak/` submissions, `/board/#speakers` status/luncheon updates, and approved public topic allowlisting persist cleanly.
+
+### Config & secrets (`wrangler.toml` / Worker Secrets / GAS Script Properties)
+
+| Name | Where it lives | What it configures |
+|---|---|---|
+| `SPEAKERS_SHEET_ID` | Cloudflare Worker (`wrangler.toml` / Worker vars) & GAS Script Properties | Google Sheet ID holding speaker proposals (`Speakers` tab) and the strict opt-in Board-approved public topics allowlist |
+| `SPONSOR_FLAT_FEE` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default flat sponsorship fee in USD (overridable per sponsor on `/board/#sponsors`) used when confirming inquiries |
+| `CHECK_MAILING_ADDRESS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Chapter mailing address included in check-payment confirmation emails when confirming a sponsor via **Confirm (Check)** |
+| `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
+| `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | HMAC-SHA256 signing secret for per-sponsor `/sponsor/logo/?token=...` upload links (valid through 30 days after the sponsored luncheon) |
+
+### Preserving history before archiving (`PDH Index` and `Event Snapshots`)
+
+- **`PDH Index`:** Running **APWA PDH > Archive a past event...** (`certArchiveEvent_`) moves a past luncheon out of the active tabs in **Luncheon Registration** into its own Sheet in the **Luncheon Archive** Drive folder. To ensure archived luncheons never disappear from member PDH lookups, `certificates.gs` appends/syncs each issued certificate (`cert_id`, `email_lower`, `name`, `event`, `date`, `topic`, `pdh`, `drive_file_id`, `issued_at`) into a master **`PDH Index`** tab whenever certificates are generated (and via backfill before archiving).
+- **`Event Snapshots`:** Before `certArchiveEvent_` removes a past luncheon's rows from **Luncheon Registration**, it writes an immutable per-event summary row into the **`Event Snapshots`** tab (registered count, checked-in count, member/non-member split, walk-ins, and event metadata) so historical attendance and annual/PACE metrics remain intact after archiving.
+
+### Board workflows (`/board/#sponsors` and `/board/#speakers`)
+
+- **Sponsors (`/board/#sponsors`):** Displays each sponsor's `Amount`, `Invoice ID` badge (when invoiced), and `Logo` status (`Logo uploaded` with thumbnail preview, or `Logo pending`). On `Inquiry` (or uninvoiced `Confirmed`) rows in Worker mode, board members can edit the `$` amount and click **Confirm & Send Square Invoice** (`paymentMethod: 'square'`) or **Confirm (Check)** (`paymentMethod: 'check'`), revealing the Square Invoice link and copyable Logo Upload link while keeping the manual Status dropdown for checks and overrides. Square `invoice.payment_made` webhooks automatically mark invoiced sponsors `Paid` by matching immutable `Sponsor ID` / `Invoice ID`.
+- **Speakers (`/board/#speakers`):** Manage speaker proposals (`Proposed`, `Reviewing`, `Confirmed`, `Scheduled`, `Completed`, `Declined`), assigned Luncheon, headshot approval, and notes. Confirmed/Scheduled speakers gain **1-Click Speaker Kit** (copyable Square Online `Topic: / Speaker: / PDH:` block, pre-filled logistics `mailto:` + copyable body, downloadable `.ics` invite, and `#headcount` comp auto-sync confirmation with paid-order dedup). The **Approved Public Topics** panel enforces a strict opt-in allowlist so only explicitly approved `/feedback/` topics appear publicly on `/speak/`.

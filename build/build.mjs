@@ -190,6 +190,18 @@ writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'),
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(feedbackEvents)));
 
+// ---- pdh/ : self-service PDH certificate lookup and printable attendance summary ----
+writeIfChanged('pdh/index.html', withTurnstile(read('build/pdh.html'), ts)
+  .replace('/*GC*/""', () => json(gc)));
+
+// ---- speak/ : speaker proposals and requested topics ----
+writeIfChanged('speak/index.html', withTurnstile(read('build/speak.html'), ts)
+  .replace('/*GC*/""', () => json(gc)));
+
+// ---- sponsor/logo/ : tokenized sponsor logo upload ----
+writeIfChanged('sponsor/logo/index.html', withTurnstile(read('build/sponsor-logo.html'), ts)
+  .replace('/*GC*/""', () => json(gc)));
+
 // ---- offline service worker ----
 // board/ is cached non-fatally on install when reachable (so public visitors behind Cloudflare Access never fail SW install).
 const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png'];

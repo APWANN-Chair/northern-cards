@@ -5,7 +5,7 @@ import { FakeSpreadsheet, makeServices, loadGs, gsConst } from './fakes.mjs';
 
 // The Sponsors tab lives in its own Google Sheet (Sponsors List), apart from Luncheon Registration, so it can be
 // shared with the sponsor contact on its own. These tests give each Sheet ID its own fake Sheet.
-const SP = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked'];
+const SP = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID'];
 const C = Object.fromEntries(SP.map((h, i) => [h, i]));
 const SP_ID = gsConst('checkin.gs', 'SPONSORS_SHEET_ID');
 const REG_ID = gsConst('checkin.gs', 'SHEET_ID');

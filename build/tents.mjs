@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 import { decode } from './qr.mjs';
+import { normalizeSponsorItem } from './sponsors.mjs';
 import { TENT_INPUTS, TENT_STAMP, TENT_TARGET, computeHash, pdfName, targetNeedsRun } from './needs-chrome.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -32,7 +33,8 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 816, height: 1056, deviceScaleFactor: 2 });
   for (const e of events) {
-    fs.writeFileSync(P('build/tent.out.html'), fs.readFileSync(P('build/tent.html'), 'utf8').replace('/*EVENT*/{}', () => json({ ...e, sponsors: SPONSORS[e.id] || [] })));
+    const eventSponsors = (Array.isArray(SPONSORS[e.id]) ? SPONSORS[e.id] : []).map(normalizeSponsorItem).filter(Boolean);
+    fs.writeFileSync(P('build/tent.out.html'), fs.readFileSync(P('build/tent.html'), 'utf8').replace('/*EVENT*/{}', () => json({ ...e, sponsors: eventSponsors })));
     await page.goto('about:blank');
     await page.goto(pathToFileURL(P('build/tent.out.html')).href, { waitUntil: 'networkidle0' });
     await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); });

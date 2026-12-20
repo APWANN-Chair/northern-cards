@@ -100,7 +100,7 @@ export async function checkRateLimit(kv, key, limit, windowMs = DEFAULT_WINDOW_M
   return { allowed: true, remaining: limit - recent.length };
 }
 
-async function enforcePublicGuards(request, body, env, deps, routeTag) {
+export async function enforcePublicGuards(request, body, env, deps, routeTag) {
   if (!isHuman(body)) {
     return { shortCircuit: jsonResponse({ ok: true }, 200) };
   }
@@ -120,7 +120,7 @@ async function enforcePublicGuards(request, body, env, deps, routeTag) {
   return { nowMs, windowMs };
 }
 
-async function enforceEmailRateLimit(email, env, deps, routeTag, nowMs, windowMs) {
+export async function enforceEmailRateLimit(email, env, deps, routeTag, nowMs, windowMs) {
   if (!email) return null;
   const emailLimit = deps.emailLimit || DEFAULT_EMAIL_LIMIT;
   const check = await checkRateLimit(env?.APWA_KV, `rl:email:${routeTag}:${email}`, emailLimit, windowMs, nowMs);
@@ -134,7 +134,7 @@ function makeHexToken() {
   return crypto.randomUUID().replace(/-/g, '').toLowerCase();
 }
 
-function resolveSendEmail(env, deps) {
+export function resolveSendEmail(env, deps) {
   if (typeof deps?.sendEmail === 'function') return deps.sendEmail;
   if (typeof env?.sendEmail === 'function') return env.sendEmail;
   return createSesEmailer(env, deps);
@@ -287,7 +287,7 @@ async function handleSponsorInquiry(request, body, env, deps) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const existing = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, opts).catch(() => []);
+  const existing = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
 
   for (let i = existing.length - 1; i >= 1; i--) {
     if (normalizeEmail(existing[i][SP_C.Email]) === email) {
@@ -314,7 +314,7 @@ async function handleSponsorInquiry(request, body, env, deps) {
     return row;
   });
 
-  await sheets.appendValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, newRows, opts);
+  await sheets.appendValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, newRows, opts);
   return jsonResponse({ ok: true }, 200);
 }
 

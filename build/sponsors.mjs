@@ -17,15 +17,41 @@ export function checkinUrl(yml) {
 }
 export const keyFor = pass => crypto.createHash('sha256').update('apwa-checkin:' + pass, 'utf8').digest('hex');
 
-// Only short, plain company names per event ID; anything odd is dropped.
+const cleanStr = (s, max = 80) => String(s == null ? '' : s).replace(/[\x00-\x1f<>]/g, '').trim().slice(0, max);
+const cleanUrl = u => {
+  if (typeof u !== 'string') return '';
+  const s = u.replace(/[\x00-\x1f<>"']/g, '').trim();
+  return /^https:\/\//i.test(s) ? s.slice(0, 2000) : '';
+};
+
+export function normalizeSponsorItem(item) {
+  if (item && typeof item === 'object') {
+    const name = cleanStr(item.name, 80);
+    const logoUrl = cleanUrl(item.logoUrl || item.logo);
+    if (!name && !logoUrl) return null;
+    return logoUrl ? { name, logoUrl } : name;
+  }
+  const name = cleanStr(item, 80);
+  return name || null;
+}
+
+// Only short, plain company names (or { name, logoUrl } objects) per event ID; anything odd is dropped.
 // alias: { eventId: 'm202705' }, the id a sponsor signed up under before the Square event existed (months.mjs).
 export function clean(sponsors, eventIds, alias = {}) {
   const out = {};
   for (const id of eventIds) {
     const get = k => (Array.isArray(sponsors?.[k]) ? sponsors[k] : []);
     const list = get(id).concat(alias[id] ? get(alias[id]) : []);
-    const names = [...new Set(list.map(s => String(s).replace(/[\x00-\x1f<>]/g, '').trim().slice(0, 80)).filter(Boolean))];
-    if (names.length) out[id] = names;
+    const byKey = new Map();
+    for (const raw of list) {
+      const norm = normalizeSponsorItem(raw);
+      if (!norm) continue;
+      const key = typeof norm === 'string' ? norm : (norm.name || norm.logoUrl);
+      const prev = byKey.get(key);
+      if (!prev || (typeof prev === 'string' && typeof norm === 'object')) byKey.set(key, norm);
+    }
+    const items = [...byKey.values()];
+    if (items.length) out[id] = items;
   }
   return out;
 }

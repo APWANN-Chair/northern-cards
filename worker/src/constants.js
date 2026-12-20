@@ -9,6 +9,7 @@ export function sheetIds(env = {}) {
     checkin: env.CHECKIN_SHEET_ID || DEFAULT_SHEET_IDS.checkin,
     members: env.MEMBERS_SHEET_ID || DEFAULT_SHEET_IDS.members,
     sponsors: env.SPONSORS_SHEET_ID || DEFAULT_SHEET_IDS.sponsors,
+    speakers: env.SPEAKERS_SHEET_ID || '',
   };
 }
 
@@ -16,10 +17,13 @@ export const SHEET_CHECKINS = 'Check-ins';
 export const SHEET_ROSTER = 'Attendees';
 export const SHEET_HEADCOUNT = 'Headcount';
 export const SHEET_FEEDBACK = 'Feedback';
+export const SHEET_PDH_INDEX = 'PDH Index';
 export const SHEET_MEMBERS = 'Members';
 export const SHEET_SIGNUPS = 'Sign-ups';
 export const SHEET_BOUNCED = 'Bounced';
 export const SHEET_SPONSORS = 'Sponsors';
+export const SHEET_SPEAKERS = 'Speakers';
+export const SHEET_APPROVED_TOPICS = 'Approved Topics';
 
 export const CK_HEAD = ['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'];
 export const RO_HEAD = [
@@ -32,15 +36,23 @@ export const HC_HEAD = [
   'Revision', 'Adjustments JSON', 'Notes', 'Sent At', 'Sent By',
 ];
 export const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
+export const PDH_HEAD = ['Cert ID', 'Email', 'Name', 'Event', 'Date', 'Topic', 'PDH', 'Drive File ID', 'Issued At'];
 export const MB_HEAD = ['Name', 'E-mail Address'];
 export const BOUNCED_HEAD = ['Email', 'Name', 'Reason', 'Type', 'Date'];
 export const SU_HEAD = ['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token'];
 export const SP_HEAD = [
   'Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon',
-  'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID',
+  'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID',
 ];
+export const SPK_HEAD = [
+  'Speaker ID', 'Received', 'Name', 'Credentials', 'Organization', 'Email', 'Phone',
+  'Title', 'Abstract', 'Objectives', 'Preferred Months', 'AV Needs',
+  'Status', 'Event ID', 'Event Name', 'PDH', 'Headshot Key', 'Headshot Approved', 'Notes',
+];
+export const APPROVED_TOPICS_HEAD = ['Topic', 'Approved By', 'Approved At'];
 
 export const SP_STATUSES = ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'];
+export const SPK_STATUSES = ['Proposed', 'Reviewing', 'Scheduled', 'Completed', 'Declined'];
 
 export function colIndexMap(head) {
   const map = {};
@@ -49,7 +61,9 @@ export function colIndexMap(head) {
 }
 
 export const HC_C = colIndexMap(HC_HEAD);
+export const PDH_C = colIndexMap(PDH_HEAD);
 export const SP_C = colIndexMap(SP_HEAD);
+export const SPK_C = colIndexMap(SPK_HEAD);
 export const SU_C = colIndexMap(SU_HEAD);
 
 export function sponsorRowKey(row) {

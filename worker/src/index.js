@@ -1,9 +1,12 @@
 import { handleBoardApi } from './board-api.js';
+import { handlePdhLookup, handlePdhPdf, handlePdhRequest } from './pdh.js';
 import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons } from './runbook.js';
 import { createSesEmailer } from './ses.js';
 import { handleSesWebhook } from './sns-webhook.js';
+import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
+import { handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { handleUnsubscribe } from './unsubscribe.js';
 import { jsonResponse } from './utils.js';
@@ -66,6 +69,36 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/public/unsubscribe') {
         return handleUnsubscribe(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/pdh') {
+        return handlePdhRequest(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/pdh/lookup') {
+        return handlePdhLookup(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/pdh/pdf') {
+        return handlePdhPdf(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/speak/topics') {
+        return handlePublicSpeakTopics(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/speak') {
+        return handlePublicSpeak(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/sponsor/logo') {
+        if (request.method === 'GET') {
+          return handlePublicSponsorLogoGet(request, env, effectiveDeps);
+        }
+        if (request.method === 'POST') {
+          return handlePublicSponsorLogoPost(request, env, effectiveDeps);
+        }
+        return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
       }
 
       if (path.startsWith('/api/public/')) {

@@ -1,0 +1,402 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { clearJwksCache } from '../src/auth.js';
+import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
+import { createHandler } from '../src/index.js';
+import { RosterLock } from '../src/roster-lock.js';
+import { signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { isPaidTicketOrder } from '../src/square.js';
+import { base64Encode, utf8Encode } from '../src/utils.js';
+import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
+
+const TEAM_DOMAIN = 'apwann.cloudflareaccess.com';
+const AUD = 'board-aud-sponsors';
+
+function createMemoryR2() {
+  const objects = new Map();
+  return {
+    objects,
+    async get(key) {
+      if (!objects.has(key)) return null;
+      const entry = objects.get(key);
+      return {
+        key,
+        httpMetadata: entry.httpMetadata,
+        async arrayBuffer() {
+          return entry.bytes.buffer.slice(entry.bytes.byteOffset, entry.bytes.byteOffset + entry.bytes.byteLength);
+        },
+      };
+    },
+    async put(key, value, opts = {}) {
+      const bytes = value instanceof Uint8Array ? new Uint8Array(value) : new Uint8Array(value);
+      objects.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
+    },
+  };
+}
+
+const VALID_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+]);
+const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+
+test('SP_HEAD preserves first 12 columns and appends Sponsor ID & Invoice ID at end', () => {
+  assert.deepEqual(SP_HEAD.slice(0, 12), [
+    'Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon',
+    'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked',
+  ]);
+  assert.equal(SP_C['Sponsor ID'], 12);
+  assert.equal(SP_C['Invoice ID'], 13);
+});
+
+test('signLogoToken and verifyLogoToken verify HMAC signatures and 30-day post-luncheon expiry', async () => {
+  const secret = 'logo-secret-123';
+  const expMs = 1_780_000_000_000 + 30 * 86400 * 1000;
+  const tok = await signLogoToken('SP-a1b2c3d4', 'Acme Civil', 'EVT_1', secret, expMs);
+
+  const ok = await verifyLogoToken(tok, secret, expMs - 1000);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.sponsorId, 'SP-a1b2c3d4');
+  assert.equal(ok.company, 'Acme Civil');
+  assert.equal(ok.eventId, 'EVT_1');
+
+  const expired = await verifyLogoToken(tok, secret, expMs);
+  assert.equal(expired.ok, false);
+  assert.equal(expired.error, 'expired');
+
+  const badSecret = await verifyLogoToken(tok, 'wrong-secret', expMs - 1000);
+  assert.equal(badSecret.ok, false);
+});
+
+test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ticket P&L) and Check flows', async () => {
+  clearJwksCache();
+  const { privateKey, publicJwk } = await generateRsaKeyPair('sp-board-1');
+  const nowSec = 1_780_000_000;
+  const nowMs = nowSec * 1000;
+
+  const acmeRow = [
+    '2027-02-01T10:00:00Z', 'Acme Civil', 'Pat Lee', 'pat@acme.com', '+17755550100',
+    'Mar Luncheon', 'EVT_MAR', 'Inquiry', '', '', '', '', '', '',
+  ];
+  const betaRow = [
+    '2027-02-02T10:00:00Z', 'Beta Geo', 'Sam Kim', 'sam@beta.com', '',
+    'Mar Luncheon', 'EVT_MAR', 'Inquiry', '', '', '', '', 'SP-existing1', '',
+  ];
+
+  const sheets = createMockSheets({
+    [`sponsors!${SHEET_SPONSORS}`]: [SP_HEAD, acmeRow, betaRow],
+  });
+  const env = {
+    APWA_KV: createMemoryKV(),
+    ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+    ACCESS_AUD: AUD,
+    SPONSORS_SHEET_ID: 'sponsors',
+    SQUARE_TOKEN: 'sq-tok-test',
+    SQUARE_ENV: 'sandbox',
+    SPONSOR_FLAT_FEE: '250',
+    CHECK_MAILING_ADDRESS: 'APWA NN, PO Box 1234, Reno, NV 89501',
+    LOGO_TOKEN_SECRET: 'logo-secret-xyz',
+    TREASURER_EMAIL: 'treasurer@apwann.org',
+  };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const events = [
+    { id: 'EVT_MAR', name: 'Mar Luncheon', start: '2027-03-18T11:30:00-07:00' },
+  ];
+
+  const squareCalls = [];
+  let createdOrder = null;
+  const sentEmails = [];
+  const fetchImpl = async (url, init) => {
+    if (url === `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`) {
+      return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
+    }
+    if (url.startsWith('https://connect.squareupsandbox.com/v2/')) {
+      const path = url.replace('https://connect.squareupsandbox.com/v2', '');
+      const body = init?.body ? JSON.parse(init.body) : null;
+      squareCalls.push({ path, method: init?.method || 'GET', body });
+
+      if (path === '/locations') {
+        return new Response(JSON.stringify({ locations: [{ id: 'LOC_MAIN' }] }), { status: 200 });
+      }
+      if (path === '/customers/search') {
+        return new Response(JSON.stringify({ customers: [] }), { status: 200 });
+      }
+      if (path === '/customers') {
+        return new Response(JSON.stringify({ customer: { id: 'CUST_1' } }), { status: 200 });
+      }
+      if (path === '/orders') {
+        createdOrder = body.order;
+        return new Response(JSON.stringify({
+          order: { id: 'ORD_SP_1', ...body.order, state: 'OPEN' },
+        }), { status: 200 });
+      }
+      if (path === '/invoices') {
+        return new Response(JSON.stringify({
+          invoice: { id: 'INV_SP_1', version: 0, ...body.invoice },
+        }), { status: 200 });
+      }
+      if (path === '/invoices/INV_SP_1/publish') {
+        return new Response(JSON.stringify({
+          invoice: {
+            id: 'INV_SP_1',
+            version: 1,
+            status: 'UNPAID',
+            public_url: 'https://squareup.com/pay-invoice/INV_SP_1',
+          },
+        }), { status: 200 });
+      }
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const handler = createHandler({
+    sheets,
+    rosterLock,
+    fetchImpl,
+    events,
+    nowMs,
+    sendEmail: async (msg) => { sentEmails.push(msg); },
+  });
+
+  // Unauthenticated -> 401
+  const unauth = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  }), env);
+  assert.equal(unauth.status, 401);
+
+  const jwt = await signRs256Jwt({
+    aud: [AUD],
+    iss: `https://${TEAM_DOMAIN}`,
+    email: 'chair@apwann.org',
+    exp: nowSec + 3600,
+  }, privateKey, { alg: 'RS256', typ: 'JWT', kid: 'sp-board-1' });
+  const authHeaders = {
+    'Cf-Access-Jwt-Assertion': jwt,
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Square invoicing flow (assigns immutable SP-<8-hex> when missing)
+  const sqRes = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      rowKey: sponsorRowKey(acmeRow),
+      paymentMethod: 'square',
+      dueDate: '2027-03-01',
+    }),
+  }), env);
+  assert.equal(sqRes.status, 200);
+  const sqData = await sqRes.json();
+  assert.equal(sqData.ok, true);
+  assert.match(sqData.sponsorId, /^SP-[a-f0-9]{8}$/);
+  assert.equal(sqData.amount, 250);
+  assert.equal(sqData.status, 'Confirmed');
+  assert.equal(sqData.invoiceId, 'INV_SP_1');
+  assert.equal(sqData.publicUrl, 'https://squareup.com/pay-invoice/INV_SP_1');
+  assert.match(sqData.logoUploadUrl, /^https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+
+  // Verify Square Order carries apwa_sponsor_id + apwa_kind metadata & is excluded from ticket P&L
+  assert.equal(createdOrder.metadata.apwa_sponsor_id, sqData.sponsorId);
+  assert.equal(createdOrder.metadata.apwa_kind, 'sponsor_invoice');
+  assert.equal(createdOrder.line_items[0].base_price_money.amount, 25000);
+  assert.equal(isPaidTicketOrder({ ...createdOrder, state: 'COMPLETED' }, new Map()), false);
+
+  // Verify Sheet updated via RosterLock
+  const updatedAcme = sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1];
+  assert.equal(updatedAcme[SP_C.Status], 'Confirmed');
+  assert.equal(updatedAcme[SP_C.Amount], 250);
+  assert.equal(updatedAcme[SP_C['Sponsor ID']], sqData.sponsorId);
+  assert.equal(updatedAcme[SP_C['Invoice ID']], 'INV_SP_1');
+
+  // Verify sponsor confirmation email contains Square Invoice link + Logo Upload link
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].to, 'pat@acme.com');
+  assert.equal(sentEmails[0].replyTo, 'treasurer@apwann.org');
+  assert.match(sentEmails[0].text, /https:\/\/squareup\.com\/pay-invoice\/INV_SP_1/);
+  assert.match(sentEmails[0].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+
+  // 2. Check flow (preserves existing Sponsor ID, emails CHECK_MAILING_ADDRESS + Logo Upload link)
+  const chkRes = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      sponsorId: 'SP-existing1',
+      paymentMethod: 'check',
+      amount: 300,
+    }),
+  }), env);
+  assert.equal(chkRes.status, 200);
+  const chkData = await chkRes.json();
+  assert.equal(chkData.sponsorId, 'SP-existing1');
+  assert.equal(chkData.amount, 300);
+  assert.equal(chkData.status, 'Confirmed');
+
+  const updatedBeta = sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2];
+  assert.equal(updatedBeta[SP_C.Status], 'Confirmed');
+  assert.equal(updatedBeta[SP_C.Amount], 300);
+  assert.match(updatedBeta[SP_C.Notes], /PO Box 1234/);
+  assert.equal(sentEmails.length, 2);
+  assert.match(sentEmails[1].text, /PO Box 1234, Reno, NV 89501/);
+  assert.match(sentEmails[1].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+});
+
+test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200KB, store solely in R2, and update Sheet via RosterLock', async () => {
+  const r2 = createMemoryR2();
+  const sheets = createMockSheets({
+    [`sponsors!${SHEET_SPONSORS}`]: [
+      SP_HEAD,
+      [
+        '2027-02-01T10:00:00Z', 'Acme Civil & Eng', 'Pat Lee', 'pat@acme.com', '',
+        'Mar Luncheon', 'EVT_MAR', 'Confirmed', 250, '', '', '', 'SP-logo99', 'INV_1',
+      ],
+    ],
+  });
+  const env = {
+    APWA_R2: r2,
+    SPONSORS_SHEET_ID: 'sponsors',
+    LOGO_TOKEN_SECRET: 'logo-secret-upload',
+    R2_PUBLIC_BASE: 'https://assets.apwann.org',
+  };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const nowMs = 1_780_000_000_000;
+  const handler = createHandler({ sheets, rosterLock, nowMs });
+
+  const token = await signLogoToken('SP-logo99', 'Acme Civil & Eng', 'EVT_MAR', env.LOGO_TOKEN_SECRET, nowMs + 86400_000);
+
+  // GET returns sponsor metadata
+  const getRes = await handler.fetch(
+    new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`),
+    env,
+  );
+  assert.equal(getRes.status, 200);
+  assert.deepEqual(await getRes.json(), {
+    ok: true,
+    company: 'Acme Civil & Eng',
+    eventId: 'EVT_MAR',
+    sponsorId: 'SP-logo99',
+  });
+
+  // Reject SVG payload with 400
+  const svgRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/svg+xml' },
+    body: utf8Encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+  }), env);
+  assert.equal(svgRes.status, 400);
+  assert.equal(r2.objects.size, 0);
+
+  // Reject JPEG payload with 400 (strictly PNG only!)
+  const jpgRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: VALID_JPEG,
+  }), env);
+  assert.equal(jpgRes.status, 400);
+  assert.equal(r2.objects.size, 0);
+
+  // Reject > 200 KB PNG with 400
+  const bigPng = new Uint8Array(200 * 1024 + 1);
+  bigPng.set(VALID_PNG, 0);
+  const bigRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: bigPng,
+  }), env);
+  assert.equal(bigRes.status, 400);
+  assert.equal(r2.objects.size, 0);
+
+  // Valid raw ArrayBuffer PNG <= 200 KB -> stored solely in R2 (`logos/${slug}.png`), Sheet Logo column updated
+  const okRawRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/png' },
+    body: VALID_PNG,
+  }), env);
+  assert.equal(okRawRes.status, 200);
+  const okRaw = await okRawRes.json();
+  assert.equal(okRaw.ok, true);
+  assert.equal(okRaw.logoKey, 'logos/acme-civil-eng-sp-logo99.png');
+  assert.equal(okRaw.logoUrl, 'https://assets.apwann.org/logos/acme-civil-eng-sp-logo99.png');
+  assert.equal(r2.objects.get(okRaw.logoKey).httpMetadata.contentType, 'image/png');
+  assert.deepEqual(Array.from(r2.objects.get(okRaw.logoKey).bytes), Array.from(VALID_PNG));
+
+  const row = sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1];
+  assert.equal(row[SP_C.Logo], okRaw.logoKey);
+
+  // Valid base64 JSON PNG also accepted
+  const okJsonRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pngBase64: `data:image/png;base64,${base64Encode(VALID_PNG)}` }),
+  }), env);
+  assert.equal(okJsonRes.status, 200);
+
+  // Expired token -> 401
+  const expiredHandler = createHandler({ sheets, rosterLock, nowMs: nowMs + 86400_000 });
+  const expRes = await expiredHandler.fetch(
+    new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`),
+    env,
+  );
+  assert.equal(expRes.status, 401);
+});
+
+test('GET /api/board/sponsors includes r2PublicBase and flatFee with defaults', async () => {
+  clearJwksCache();
+  const { privateKey, publicJwk } = await generateRsaKeyPair('sp-get-1');
+  const nowSec = 1_780_000_000;
+  const sheets = createMockSheets({
+    [`sponsors!${SHEET_SPONSORS}`]: [
+      SP_HEAD,
+      [
+        '2027-02-01T10:00:00Z', 'Acme Civil', 'Pat Lee', 'pat@acme.com', '',
+        'Mar Luncheon', 'EVT_MAR', 'Confirmed', 500, 'logos/acme-sp-1.png', '', '', 'SP-1', 'INV-1',
+      ],
+    ],
+  });
+  const fetchImpl = async (url) => {
+    if (url === `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`) {
+      return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const handler = createHandler({ sheets, fetchImpl, nowMs: nowSec * 1000 });
+  const jwt = await signRs256Jwt({
+    aud: [AUD],
+    iss: `https://${TEAM_DOMAIN}`,
+    email: 'chair@apwann.org',
+    exp: nowSec + 3600,
+  }, privateKey, { alg: 'RS256', typ: 'JWT', kid: 'sp-get-1' });
+
+  const configuredRes = await handler.fetch(
+    new Request('https://apwann.org/api/board/sponsors', {
+      headers: { 'Cf-Access-Jwt-Assertion': jwt },
+    }),
+    {
+      ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+      ACCESS_AUD: AUD,
+      SPONSORS_SHEET_ID: 'sponsors',
+      R2_PUBLIC_BASE: ' https://assets.apwann.org ',
+      SPONSOR_FLAT_FEE: '500',
+    },
+  );
+  assert.equal(configuredRes.status, 200);
+  const configured = await configuredRes.json();
+  assert.equal(configured.r2PublicBase, 'https://assets.apwann.org');
+  assert.equal(configured.flatFee, 500);
+  assert.equal(configured.sponsors.length, 1);
+
+  const defaultRes = await handler.fetch(
+    new Request('https://apwann.org/api/board/sponsors', {
+      headers: { 'Cf-Access-Jwt-Assertion': jwt },
+    }),
+    {
+      ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+      ACCESS_AUD: AUD,
+      SPONSORS_SHEET_ID: 'sponsors',
+    },
+  );
+  assert.equal(defaultRes.status, 200);
+  const defaults = await defaultRes.json();
+  assert.equal(defaults.r2PublicBase, '');
+  assert.equal(defaults.flatFee, 250);
+});

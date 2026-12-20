@@ -3,7 +3,10 @@ import { base64UrlEncode, sheetText, utf8Encode } from './utils.js';
 export { sheetText };
 
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_FILES_BASE = 'https://www.googleapis.com/drive/v3/files';
 const DEFAULT_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+export const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+export const SHEETS_DRIVE_SCOPE = `${DEFAULT_SCOPE} ${DRIVE_READONLY_SCOPE}`;
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 
 const tokenCache = new Map();
@@ -225,4 +228,31 @@ export async function ensureSheetExists(spreadsheetId, sheetName, headerRow, env
   }
 
   return { ok: true, created };
+}
+
+/**
+ * Streams a private Google Drive file's raw bytes via Drive v3 `?alt=media`
+ * using a Service Account Bearer token scoped with `drive.readonly`.
+ */
+export async function fetchDriveFileBytes(fileId, env, deps = {}) {
+  const id = String(fileId || '').trim();
+  if (!id) throw new Error('Missing Drive fileId');
+  const fetchImpl = deps?.fetchImpl || globalThis.fetch;
+  const scope = deps?.scope || SHEETS_DRIVE_SCOPE;
+  const token = await getGoogleAccessToken(env, {
+    fetchImpl,
+    nowMs: deps?.nowMs,
+    scope,
+  });
+  const url = `${DRIVE_FILES_BASE}/${encodeURIComponent(id)}?alt=media`;
+  const res = await fetchImpl(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Drive API error (${res.status}) fetching file ${id}`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
 }

@@ -19,6 +19,13 @@ import {
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
+import {
+  handleGetBoardSpeakers,
+  handlePostBoardSpeakerKit,
+  handlePostBoardSpeakerStatus,
+  handlePostBoardSpeakerTopics,
+} from './speakers.js';
+import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { signUnsubToken } from './unsubscribe.js';
 import { base64Encode, jsonResponse } from './utils.js';
@@ -174,7 +181,7 @@ async function handleGetSponsors(env, deps) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, opts).catch(() => []);
+  const rows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
 
   const sponsors = [];
   for (let i = 1; i < rows.length; i++) {
@@ -184,6 +191,7 @@ async function handleGetSponsors(env, deps) {
     sponsors.push({
       key: sponsorRowKey(r),
       sponsorId: stripQuote(r[SP_C['Sponsor ID']]),
+      invoiceId: stripQuote(r[SP_C['Invoice ID']]),
       company,
       contact: stripQuote(r[SP_C.Contact]),
       email: stripQuote(r[SP_C.Email]),
@@ -198,7 +206,13 @@ async function handleGetSponsors(env, deps) {
     });
   }
 
-  return boardJson({ ok: true, sponsors, statuses: SP_STATUSES });
+  return boardJson({
+    ok: true,
+    sponsors,
+    statuses: SP_STATUSES,
+    r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
+    flatFee: Number(env?.SPONSOR_FLAT_FEE || 250),
+  });
 }
 
 async function handlePostSponsorStatus(request, auth, env, deps) {
@@ -788,6 +802,21 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/sponsors/status' && request.method === 'POST') {
     return handlePostSponsorStatus(request, auth, env, deps);
+  }
+  if (path === '/api/board/sponsors/confirm' && request.method === 'POST') {
+    return handlePostBoardSponsorConfirm(request, auth, env, deps);
+  }
+  if (path === '/api/board/speakers' && request.method === 'GET') {
+    return handleGetBoardSpeakers(env, deps);
+  }
+  if (path === '/api/board/speakers/status' && request.method === 'POST') {
+    return handlePostBoardSpeakerStatus(request, auth, env, deps);
+  }
+  if (path === '/api/board/speakers/topics' && request.method === 'POST') {
+    return handlePostBoardSpeakerTopics(request, auth, env, deps);
+  }
+  if (path === '/api/board/speakers/kit' && request.method === 'POST') {
+    return handlePostBoardSpeakerKit(request, env, deps);
   }
   if (path === '/api/board/feedback' && request.method === 'GET') {
     return handleGetFeedback(env, deps);

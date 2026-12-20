@@ -370,7 +370,7 @@ export async function assembleNewsletter(
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl };
   const ids = sheetIds(env);
-  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, opts).catch(() => []);
+  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
 
   const paidSponsors = [];
   for (let i = 1; i < spRows.length; i++) {

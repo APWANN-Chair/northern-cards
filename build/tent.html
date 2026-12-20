@@ -23,16 +23,32 @@ h1{font-family:'Barlow Condensed',sans-serif;font-style:italic;font-weight:800;f
 .q p{font-size:9pt;margin:.01in 0 0;color:#5A6882}
 .spons{text-align:center;font-size:11pt;color:#14233F;border-top:1px solid #D5DCE8;padding-top:.08in;margin-top:.06in}
 .spons b{color:#D9481F;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:9.5pt;margin-right:.08in}
+.spons-list{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.06in .18in;vertical-align:middle}
+.sp-item{display:inline-flex;align-items:center;gap:.05in}
+.sp-item img{max-height:.38in;max-width:1.45in;width:auto;height:auto;object-fit:contain;display:block}
 </style></head><body>
 <div id="r"></div>
 <script>
 const E=/*EVENT*/{};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const normSp=s=>typeof s==='string'?{name:s,logoUrl:''}:{name:String(s&&s.name||''),logoUrl:String(s&&(s.logoUrl||s.logo)||'')};
+const safeLogo=u=>/^(?:https:\/\/|data:image\/(?:png|jpeg|webp);base64,)/i.test(String(u||'').trim())?String(u).trim():'';
+const renderSpons=list=>{
+ const items=(list||[]).map(normSp).filter(s=>s.name||safeLogo(s.logoUrl));
+ if(!items.length)return '';
+ const hasLogos=items.some(s=>!!safeLogo(s.logoUrl));
+ if(!hasLogos)return '<div class="spons"><b>Thank you to our sponsors</b>'+items.map(s=>esc(s.name)).join(' · ')+'</div>';
+ return '<div class="spons"><b>Thank you to our sponsors</b><span class="spons-list">'+items.map(s=>{
+  const u=safeLogo(s.logoUrl);
+  if(u)return '<span class="sp-item"><img src="'+esc(u)+'" alt="'+esc(s.name)+'" onerror="this.replaceWith(document.createTextNode(this.alt))"></span>';
+  return '<span class="sp-item">'+esc(s.name)+'</span>';
+ }).join('')+'</span></div>';
+};
 const panel=cls=>'<section class="panel '+cls+'"><div class="head"><img src="../assets/logo.png" alt=""><div><div class="k">Welcome · APWA Northern Branch</div><h1>'+esc(E.name)+'</h1><div class="when">'+esc(E.when)+'</div>'+(E.where?'<div class="where">'+esc(E.where)+'</div>':'')+'</div></div>'+
  '<div class="qrs"><div class="q"><div class="tile"><img src="../Register_QR_NorthernBranch.png"></div><h2>Register for next month</h2><p>Scan to sign up</p></div>'+
  '<div class="q"><div class="tile"><img src="../APWA_Northern_Nevada_QR.png"></div><h2>Join the listserv</h2><p>Scan to sign up for branch emails</p></div>'+
  '<div class="q"><div class="tile"><img src="../Sponsor_QR_NorthernBranch.png"></div><h2>Sponsor a luncheon</h2><p>Scan to ask about sponsoring</p></div>'+
  '<div class="q"><div class="tile"><img src="../Feedback_QR_NorthernBranch.png"></div><h2>How was lunch?</h2><p>Scan for 1-minute feedback</p></div></div>'+
- ((E.sponsors||[]).length?'<div class="spons"><b>Thank you to our sponsors</b>'+E.sponsors.map(esc).join(' · ')+'</div>':'')+'</section>';
+ renderSpons(E.sponsors)+'</section>';
 document.getElementById('r').innerHTML=panel('top')+'<div class="fold"></div><div class="foldnote">fold here</div>'+panel('bottom');
 </script></body></html>

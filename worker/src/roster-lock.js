@@ -1,20 +1,26 @@
 import {
+  APPROVED_TOPICS_HEAD,
   BOUNCED_HEAD,
   CK_HEAD,
   HC_C,
   HC_HEAD,
   MB_HEAD,
   RO_HEAD,
+  SHEET_APPROVED_TOPICS,
   SHEET_BOUNCED,
   SHEET_CHECKINS,
   SHEET_HEADCOUNT,
   SHEET_MEMBERS,
   SHEET_ROSTER,
   SHEET_SIGNUPS,
+  SHEET_SPEAKERS,
   SHEET_SPONSORS,
   SP_C,
   SP_HEAD,
   SP_STATUSES,
+  SPK_C,
+  SPK_HEAD,
+  SPK_STATUSES,
   SU_C,
   SU_HEAD,
   sheetIds,
@@ -33,6 +39,10 @@ function padRow(row, width) {
 
 function parseBool(v) {
   return v === true || String(v).trim().toLowerCase() === 'true' || String(v).trim().toLowerCase() === 'yes';
+}
+
+function normalizeYesNo(v) {
+  return v === true || /^(true|yes|1)$/i.test(String(v ?? '').trim()) ? 'Yes' : 'No';
 }
 
 function parseChecksMap(rows, eventId) {
@@ -118,6 +128,15 @@ export class RosterLock {
     }
     if (op === 'member-confirm') {
       return this.handleMemberConfirm(payload, sheets, opts);
+    }
+    if (op === 'speaker-submit') {
+      return this.handleSpeakerSubmit(payload, sheets, opts);
+    }
+    if (op === 'speaker-status') {
+      return this.handleSpeakerStatus(payload, sheets, opts);
+    }
+    if (op === 'speaker-topics') {
+      return this.handleSpeakerTopics(payload, sheets, opts);
     }
     return { ok: false, status: 400, error: `Unknown RosterLock op: ${op}` };
   }
@@ -329,7 +348,7 @@ export class RosterLock {
       return { ok: false, status: 400, error: 'status' };
     }
 
-    const rows = await sheets.getValues(this.env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, opts).catch(() => []);
+    const rows = await sheets.getValues(this.env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
     if (rows.length <= 1) {
       return { ok: false, status: 404, error: 'missing' };
     }
@@ -342,11 +361,12 @@ export class RosterLock {
     for (let i = 1; i < rows.length; i++) {
       const r = padRow(rows[i], SP_HEAD.length);
       const colId = String(r[SP_C['Sponsor ID']] || '').trim();
+      const colInv = String(r[SP_C['Invoice ID']] || '').trim();
       if (sponsorId && colId && (colId === sponsorId || colId.split('|').includes(sponsorId))) {
         matchIdx = i;
         break;
       }
-      if (invoiceId && colId && (colId === invoiceId || colId.split('|').includes(invoiceId))) {
+      if (invoiceId && ((colInv && colInv === invoiceId) || (colId && (colId === invoiceId || colId.split('|').includes(invoiceId))))) {
         matchIdx = i;
         break;
       }
@@ -371,21 +391,33 @@ export class RosterLock {
       const prev = String(target[SP_C.Notes] || '').replace(/^'/, '').trim();
       target[SP_C.Notes] = prev ? `${prev}; ${payload.noteAppend}` : payload.noteAppend;
     }
-    if (invoiceId && !String(target[SP_C['Sponsor ID']] || '').includes(invoiceId)) {
-      const prevId = String(target[SP_C['Sponsor ID']] || '').trim();
-      target[SP_C['Sponsor ID']] = prevId ? `${prevId}|${invoiceId}` : invoiceId;
+    if (payload.logo !== undefined) {
+      target[SP_C.Logo] = String(payload.logo || '');
+    }
+    if (sponsorId && !String(target[SP_C['Sponsor ID']] || '').trim()) {
+      target[SP_C['Sponsor ID']] = sponsorId;
+    }
+    if (invoiceId) {
+      target[SP_C['Invoice ID']] = invoiceId;
     }
 
     const rowNumber = matchIdx + 1;
     await sheets.updateValues(
       this.env,
       ids.sponsors,
-      `${SHEET_SPONSORS}!A${rowNumber}:M${rowNumber}`,
+      `${SHEET_SPONSORS}!A${rowNumber}:N${rowNumber}`,
       [target],
       opts,
     );
 
-    return { ok: true, rowNumber, status: target[SP_C.Status], sponsorId: target[SP_C['Sponsor ID']] };
+    return {
+      ok: true,
+      rowNumber,
+      status: target[SP_C.Status],
+      sponsorId: target[SP_C['Sponsor ID']],
+      invoiceId: target[SP_C['Invoice ID']],
+      logo: target[SP_C.Logo],
+    };
   }
 
   async writeHeadcountRow(eventId, buildRow, expectedRevision, sheets, opts) {
@@ -765,6 +797,236 @@ export class RosterLock {
     );
 
     return { ok: true, status: kind === 'Join' ? 'subscribed' : 'left' };
+  }
+
+  async handleSpeakerSubmit(payload, sheets, opts) {
+    const ids = sheetIds(this.env);
+    if (!ids.speakers) {
+      return { ok: false, status: 503, error: 'speakers_unconfigured' };
+    }
+
+    await this.ensureTab(sheets, ids.speakers, SHEET_SPEAKERS, SPK_HEAD);
+    const speakerId = String(payload.speakerId || '').trim();
+    if (!speakerId) {
+      return { ok: false, status: 400, error: 'Missing speakerId' };
+    }
+
+    const row = SPK_HEAD.map(() => '');
+    row[SPK_C['Speaker ID']] = speakerId;
+    row[SPK_C.Received] = String(payload.received || new Date().toISOString());
+    row[SPK_C.Name] = String(payload.name || '');
+    row[SPK_C.Credentials] = String(payload.credentials || '');
+    row[SPK_C.Organization] = String(payload.organization || '');
+    row[SPK_C.Email] = String(payload.email || '');
+    row[SPK_C.Phone] = String(payload.phone || '');
+    row[SPK_C.Title] = String(payload.title || '');
+    row[SPK_C.Abstract] = String(payload.abstract || '');
+    row[SPK_C.Objectives] = String(payload.objectives || '');
+    row[SPK_C['Preferred Months']] = String(payload.preferredMonths || '');
+    row[SPK_C['AV Needs']] = String(payload.avNeeds || '');
+    row[SPK_C.Status] = 'Proposed';
+    row[SPK_C['Event ID']] = '';
+    row[SPK_C['Event Name']] = '';
+    row[SPK_C.PDH] = '';
+    row[SPK_C['Headshot Key']] = String(payload.headshotKey || '');
+    row[SPK_C['Headshot Approved']] = String(payload.headshotApproved || 'No');
+    row[SPK_C.Notes] = String(payload.notes || '');
+
+    await sheets.appendValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, [row], opts);
+    return { ok: true, speakerId, status: 'Proposed' };
+  }
+
+  async syncSpeakerHeadcountComp(eventId, eventName, compEntry, removeOnly, sheets, opts) {
+    const id = String(eventId || '').trim();
+    if (!id) return;
+    const compId = compEntry.id;
+    const ids = sheetIds(this.env);
+    if (removeOnly) {
+      const hcRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts).catch(() => []);
+      const hasRow = hcRows.some((r) => String(r[HC_C['Event ID']] || '').trim() === id);
+      if (!hasRow) return;
+    }
+
+    await this.writeHeadcountRow(
+      id,
+      (existing, nextRevision, strip) => {
+        let existingAdj = [];
+        try {
+          const raw = strip(existing?.[HC_C['Adjustments JSON']]).trim();
+          const parsed = raw ? JSON.parse(raw) : [];
+          if (Array.isArray(parsed)) existingAdj = parsed;
+        } catch {
+          existingAdj = [];
+        }
+        const filtered = existingAdj.filter((a) => String(a?.id || '') !== compId);
+        if (!removeOnly) {
+          filtered.push(compEntry);
+        }
+
+        const row = HC_HEAD.map(() => '');
+        row[HC_C['Event ID']] = id;
+        row[HC_C['Event Name']] = strip(existing?.[HC_C['Event Name']]) || String(eventName || '');
+        row[HC_C['Event Date']] = strip(existing?.[HC_C['Event Date']]);
+        row[HC_C['Headcount Due At']] = strip(existing?.[HC_C['Headcount Due At']]);
+        row[HC_C.Revision] = nextRevision;
+        row[HC_C['Adjustments JSON']] = JSON.stringify(filtered);
+        row[HC_C.Notes] = strip(existing?.[HC_C.Notes]);
+        row[HC_C['Sent At']] = strip(existing?.[HC_C['Sent At']]);
+        row[HC_C['Sent By']] = strip(existing?.[HC_C['Sent By']]);
+        return row;
+      },
+      undefined,
+      sheets,
+      opts,
+    );
+  }
+
+  async handleSpeakerStatus(payload, sheets, opts) {
+    const ids = sheetIds(this.env);
+    if (!ids.speakers) {
+      return { ok: false, status: 503, error: 'speakers_unconfigured' };
+    }
+
+    const speakerId = String(payload.speakerId || '').trim();
+    if (!speakerId) {
+      return { ok: false, status: 400, error: 'Missing speakerId' };
+    }
+    if (payload.status !== undefined && payload.status !== null && !SPK_STATUSES.includes(payload.status)) {
+      return { ok: false, status: 400, error: 'Invalid speaker status' };
+    }
+
+    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, opts).catch(() => []);
+    if (rows.length <= 1) {
+      return { ok: false, status: 404, error: 'missing' };
+    }
+
+    const strip = (v) => String(v ?? '').replace(/^'/, '');
+    let matchIdx = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (strip(rows[i][SPK_C['Speaker ID']]).trim() === speakerId) {
+        matchIdx = i;
+        break;
+      }
+    }
+    if (matchIdx < 1) {
+      return { ok: false, status: 404, error: 'missing' };
+    }
+
+    const target = padRow(rows[matchIdx], SPK_HEAD.length);
+    const oldStatus = strip(target[SPK_C.Status]).trim();
+    const oldEventId = strip(target[SPK_C['Event ID']]).trim();
+
+    if (payload.status !== undefined && payload.status !== null) target[SPK_C.Status] = String(payload.status);
+    if (payload.eventId !== undefined) {
+      const nextEventId = String(payload.eventId || '');
+      target[SPK_C['Event ID']] = nextEventId;
+      if (payload.eventName === undefined && (!nextEventId.trim() || nextEventId.trim() !== oldEventId)) {
+        target[SPK_C['Event Name']] = '';
+      }
+    }
+    if (payload.eventName !== undefined) target[SPK_C['Event Name']] = String(payload.eventName || '');
+    if (payload.pdh !== undefined) target[SPK_C.PDH] = payload.pdh === '' || payload.pdh === null ? '' : String(payload.pdh);
+    if (payload.headshotApproved !== undefined) {
+      target[SPK_C['Headshot Approved']] = normalizeYesNo(payload.headshotApproved);
+    }
+    if (payload.notes !== undefined) target[SPK_C.Notes] = String(payload.notes || '');
+
+    const rowNumber = matchIdx + 1;
+    await sheets.updateValues(
+      this.env,
+      ids.speakers,
+      `${SHEET_SPEAKERS}!A${rowNumber}:S${rowNumber}`,
+      [target],
+      opts,
+    );
+
+    const newStatus = strip(target[SPK_C.Status]).trim();
+    const newEventId = strip(target[SPK_C['Event ID']]).trim();
+    const newEventName = strip(target[SPK_C['Event Name']]).trim();
+    const speakerName = strip(target[SPK_C.Name]).trim();
+    const speakerEmail = normalizeEmail(strip(target[SPK_C.Email]));
+
+    const compEntry = {
+      id: `speaker:${speakerId}`,
+      speakerId,
+      label: `Speaker: ${speakerName || speakerId}`,
+      count: 1,
+      email: speakerEmail,
+    };
+
+    if (oldEventId && oldStatus === 'Scheduled' && (newStatus !== 'Scheduled' || newEventId !== oldEventId)) {
+      await this.syncSpeakerHeadcountComp(oldEventId, '', compEntry, true, sheets, opts);
+    }
+
+    let headcountSynced = false;
+    if (newStatus === 'Scheduled' && newEventId) {
+      await this.syncSpeakerHeadcountComp(newEventId, newEventName, compEntry, false, sheets, opts);
+      headcountSynced = true;
+    }
+
+    return {
+      ok: true,
+      speakerId,
+      status: newStatus,
+      eventId: newEventId,
+      eventName: newEventName,
+      pdh: strip(target[SPK_C.PDH]),
+      headshotApproved: strip(target[SPK_C['Headshot Approved']]),
+      notes: strip(target[SPK_C.Notes]),
+      headcountSynced,
+    };
+  }
+
+  async handleSpeakerTopics(payload, sheets, opts) {
+    const ids = sheetIds(this.env);
+    if (!ids.speakers) {
+      return { ok: false, status: 503, error: 'speakers_unconfigured' };
+    }
+
+    const action = String(payload.action || '').trim().toLowerCase();
+    const topic = cleanText(payload.topic, 200);
+    const topicPlain = String(topic || '').replace(/^'/, '').trim();
+    if ((action !== 'approve' && action !== 'remove') || !topicPlain) {
+      return { ok: false, status: 400, error: 'Invalid topic action' };
+    }
+
+    await this.ensureTab(sheets, ids.speakers, SHEET_APPROVED_TOPICS, APPROVED_TOPICS_HEAD);
+    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_APPROVED_TOPICS}!A:C`, opts).catch(() => []);
+    const startIdx = rows.length > 0 && String(rows[0][0] || '').trim() === APPROVED_TOPICS_HEAD[0] ? 1 : 0;
+    const topicKey = topicPlain.toLowerCase();
+
+    if (action === 'approve') {
+      const exists = rows.slice(startIdx).some(
+        (r) => String(r[0] || '').replace(/^'/, '').trim().toLowerCase() === topicKey,
+      );
+      if (!exists) {
+        await sheets.appendValues(
+          this.env,
+          ids.speakers,
+          `${SHEET_APPROVED_TOPICS}!A:C`,
+          [[topic, String(payload.approvedBy || ''), String(payload.approvedAt || new Date().toISOString())]],
+          opts,
+        );
+      }
+      return { ok: true, action, topic: topicPlain };
+    }
+
+    const kept = [APPROVED_TOPICS_HEAD];
+    for (let i = startIdx; i < rows.length; i++) {
+      const r = rows[i];
+      const existingTopic = String(r[0] || '').replace(/^'/, '').trim();
+      if (!existingTopic || existingTopic.toLowerCase() === topicKey) continue;
+      kept.push(padRow(r, APPROVED_TOPICS_HEAD.length));
+    }
+    await sheets.batchClearAndWrite(
+      this.env,
+      ids.speakers,
+      `${SHEET_APPROVED_TOPICS}!A:C`,
+      `${SHEET_APPROVED_TOPICS}!A1`,
+      kept,
+      opts,
+    );
+    return { ok: true, action, topic: topicPlain };
   }
 }
 

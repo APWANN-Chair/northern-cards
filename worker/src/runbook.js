@@ -183,7 +183,7 @@ async function runT14Audit(ev, env, deps, sheets, opts, chairEmail, sendEmail) {
   if (det.pdh === null || det.pdh === undefined || det.pdh === '') missing.push('pdh');
 
   const ids = sheetIds(env);
-  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:M`, opts).catch(() => []);
+  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
   const hasConfirmedSponsor = spRows.slice(1).some((r) => (
     String(r[SP_C['Event ID']] || '').trim() === ev.id
     && CONFIRMED_SPONSOR_STATUSES.has(String(r[SP_C.Status] || '').trim().toLowerCase())

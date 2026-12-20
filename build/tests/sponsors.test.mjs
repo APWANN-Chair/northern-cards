@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FakeSpreadsheet, makeServices, loadGs } from './fakes.mjs';
 import crypto from 'node:crypto';
 
-const SP = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked'];
+const SP = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID'];
 const C = Object.fromEntries(SP.map((h, i) => [h, i]));
 export function world(tabs = {}, opts = {}) {
   const ss = new FakeSpreadsheet(tabs);

@@ -176,7 +176,7 @@ const SHEET_SIGNUPS = 'Sign-ups';
 const MB_HEAD = ['Name', 'E-mail Address'];
 const SU_HEAD = ['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token'];
 const SU_C = {}; SU_HEAD.forEach(function (h, i) { SU_C[h] = i; });
-const LS_PAGE = 'https://apwann-chair.github.io/northern-cards/join/';
+const LS_PAGE = 'https://apwann.org/join/';
 const LS_FROM = 'APWA Northern Nevada Branch';
 const LS_LINK_DAYS = 7;       // a confirmation link works this long
 const LS_RESEND_MIN = 10;     // at most one email per address in this many minutes
@@ -351,7 +351,7 @@ function lsConfirm_(token, kind) {
 // Registration. The same ID is in certificates.gs (thank-you drafts) and newsletter.gs; change all three together.
 const SPONSORS_SHEET_ID = '1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA';   // the "Sponsors List" Google Sheet
 const SHEET_SPONSORS = 'Sponsors';
-const SP_HEAD = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked'];
+const SP_HEAD = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID'];
 const SP_C = {}; SP_HEAD.forEach(function (h, i) { SP_C[h] = i; });
 const SP_STATUSES = ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'];
 const SP_CONTACT_DEFAULT = 'frankie.vigil@wilson-engineers.com';
@@ -414,7 +414,9 @@ function spBoard_() {
     if (!t(r[SP_C.Company])) continue;
     const rec = lsDate_(r[SP_C.Received]);
     out.push({ key: spRowKey_(r), company: t(r[SP_C.Company]), contact: t(r[SP_C.Contact]), email: t(r[SP_C.Email]), phone: t(r[SP_C.Phone]),
-      luncheon: t(r[SP_C.Luncheon]), eventId: t(r[SP_C['Event ID']]), status: t(r[SP_C.Status]), amount: t(r[SP_C.Amount]), notes: t(r[SP_C.Notes]),
+      luncheon: t(r[SP_C.Luncheon]), eventId: t(r[SP_C['Event ID']]), status: t(r[SP_C.Status]), amount: t(r[SP_C.Amount]),
+      logo: t(r[SP_C.Logo]), notes: t(r[SP_C.Notes]),
+      sponsorId: t(r[SP_C['Sponsor ID']]), invoiceId: t(r[SP_C['Invoice ID']]),
       received: rec ? rec.toISOString() : '' });
   }
   return out;

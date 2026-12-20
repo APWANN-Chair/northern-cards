@@ -17,9 +17,12 @@ JOBS_ORIGIN = "https://apwann-chair.github.io/apwa-nn-jobs-board"
 CHECKIN_SHEET_ID = "1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY"
 MEMBERS_SHEET_ID = "1Ha6D1zCwZEp1rypwvt-6jpFk8ejrT2jIsUtbneHSN6c"
 SPONSORS_SHEET_ID = "1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA"
-# Phase 3 officer, venue, and social handoff vars (set here or override in Cloudflare Worker dashboard):
+SPEAKERS_SHEET_ID = ""
+# Phase 3 & Phase 5 officer, venue, sponsor, and social handoff vars (set here or override in Cloudflare Worker dashboard):
 CHAIR_EMAIL = "Randy.Rice@RedwoodMaterials.com"
 TREASURER_EMAIL = "kelly.dustin@ges-west.com"
+SPONSOR_FLAT_FEE = "250"
+CHECK_MAILING_ADDRESS = ""
 VENUE_NAME = ""
 VENUE_EMAIL = ""
 VENUE_NOTES = ""
@@ -38,6 +41,8 @@ SNS_TOPIC_ARN = ""
 # - SES_ACCESS_KEY
 # - SES_SECRET_KEY
 # - UNSUB_SECRET
+# - PDH_TOKEN_SECRET
+# - LOGO_TOKEN_SECRET
 
 [[kv_namespaces]]
 binding = "APWA_KV"

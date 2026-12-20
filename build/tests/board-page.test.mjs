@@ -13,7 +13,7 @@ const swTemplate = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
 
 test('board page: tabs, passphrase from the cards, no data embedded, not indexed', () => {
   assert.match(src, /<meta name="robots" content="noindex">/);
-  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Headcount', 'Promo', 'Email', 'Lock']) assert.ok(src.includes(t), t);
+  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Headcount', 'Promo', 'Email', 'Speakers', 'Lock']) assert.ok(src.includes(t), t);
   assert.match(src, /const PASS='apwa-att-pass'/, 'shares the passphrase the Attendees tab remembers');
   for (const op of ["'sp-board'", "'sp-status'", "'fb-board'"]) assert.ok(src.includes(op), op);
   assert.doesNotMatch(src, /@[a-z0-9-]+\.(com|org|net)/i, 'no addresses in the page');
@@ -28,7 +28,7 @@ test('board page: the script parses cleanly and the check-in address is filled i
 
 test('board page: Attendees tab lives here, with the same storage keys and check-in ops as before', () => {
   assert.doesNotMatch(src, /\.\.\/#attendees/, 'no longer links to the cards');
-  assert.match(src, /TABS=\['sponsors','feedback','attendees','headcount','promo','email'\]/);
+  assert.match(src, /TABS=\['sponsors','feedback','attendees','headcount','promo','email','speakers'\]/);
   assert.match(src, /fetch\('\.\.\/attendees\.enc\.json'/, 'reads the encrypted list from the site root');
   assert.match(src, /name:'PBKDF2'[\s\S]*name:'AES-GCM'/);
   // Keys kept from the cards so saved ticks, unsent offline ticks and settings survive the move.
@@ -56,7 +56,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, hcCalc, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, setKey: k => { KEY = k; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -195,8 +195,9 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
       };
     },
   });
-  assert.deepEqual([...b.TABS], ['sponsors', 'feedback', 'attendees', 'headcount', 'promo', 'email']);
+  assert.deepEqual([...b.TABS], ['sponsors', 'feedback', 'attendees', 'headcount', 'promo', 'email', 'speakers']);
   assert.ok(b.nav().includes('href="#email" data-t="email"'), 'nav includes #email link');
+  assert.ok(b.nav().includes('href="#speakers" data-t="speakers"'), 'nav includes #speakers link');
   await b.call('hc-get', { eventId: 'EV1' });
   await b.call('hc-save', { eventId: 'EV1', adjustments: [], notes: 'Lav mic' });
   await b.call('hc-sent', { eventId: 'EV1', revision: 2 });
@@ -775,4 +776,552 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
     subject: 'Last chance to register',
     bodyText: 'Plain text reminder.',
   });
+});
+
+test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor confirmation', async () => {
+  const calls = [];
+  const b = loadBoardHelpers('/api/board', {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        redirected: false,
+        async json() { return { ok: true }; },
+      };
+    },
+  });
+
+  await b.call('speakers-list');
+  await b.call('speakers-status', { id: 'spk-1', status: 'Scheduled', eventId: 'EV1', headshotApproved: true, notes: 'Confirmed' });
+  await b.call('speakers-topics', { topic: 'Stormwater BMPs', approved: true, action: 'approve' });
+  await b.call('speakers-kit', { id: 'spk-1', eventId: 'EV1' });
+  await b.call('sponsors-confirm', { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
+
+  assert.equal(calls[0].url, '/api/board/speakers');
+  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[1].url, '/api/board/speakers/status');
+  assert.equal(calls[1].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].init.body), { id: 'spk-1', status: 'Scheduled', eventId: 'EV1', headshotApproved: true, notes: 'Confirmed' });
+  assert.equal(calls[2].url, '/api/board/speakers/topics');
+  assert.equal(calls[2].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].init.body), { topic: 'Stormwater BMPs', approved: true, action: 'approve' });
+  assert.equal(calls[3].url, '/api/board/speakers/kit');
+  assert.equal(calls[3].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[3].init.body), { id: 'spk-1', eventId: 'EV1' });
+  assert.equal(calls[4].url, '/api/board/sponsors/confirm');
+  assert.equal(calls[4].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[4].init.body), { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
+});
+
+test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview, and ACCESS_MODE Square/Check confirm bar', async () => {
+  const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
+  const elements = new Map();
+  const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
+  let confirmBtns = [];
+  let copyLogoBtns = [];
+  const calls = [];
+
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+    .replace('/*CHECKIN*/""', '"/api/board"')
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSponsors, sponsors, spLogoInfo, setSP: x => { SP = x; } };');
+
+  function syncBtnMocks(html) {
+    confirmBtns = [];
+    copyLogoBtns = [];
+    const reC = /data-sp-confirm="(\d+)"[^>]*data-pm="([^"]+)"/g;
+    let m;
+    while ((m = reC.exec(html)) !== null) {
+      confirmBtns.push({ dataset: { spConfirm: m[1], pm: m[2] }, disabled: false, onclick: null });
+    }
+    const reL = /data-sp-copy-logo="(\d+)"/g;
+    while ((m = reL.exec(html)) !== null) {
+      copyLogoBtns.push({ dataset: { spCopyLogo: m[1] }, onclick: null });
+    }
+  }
+
+  const slEl = mkEl();
+  Object.defineProperty(slEl, 'innerHTML', {
+    get() { return this._html || ''; },
+    set(v) { this._html = v; syncBtnMocks(v); },
+  });
+  elements.set('#sl', slEl);
+
+  let copiedText = '';
+  const ctx = vm.createContext({
+    location: { hostname: 'apwann.org', hash: '#sponsors', protocol: 'https:', assign() {} },
+    history: { replaceState() {} },
+    document: {
+      querySelector: (s) => getEl(s),
+      getElementById: (id) => getEl('#' + id),
+      querySelectorAll: (s) => {
+        if (s === 'button[data-sp-confirm]') return confirmBtns;
+        if (s === 'button[data-sp-copy-logo]') return copyLogoBtns;
+        if (s.startsWith('button[data-sp-confirm="')) {
+          const idx = s.match(/"(\d+)"/)[1];
+          return confirmBtns.filter(b => b.dataset.spConfirm === idx);
+        }
+        return [];
+      },
+      visibilityState: 'visible',
+      createElement: () => ({ style: {}, setAttribute() {}, select() {}, click() {} }),
+      body: { appendChild() {}, removeChild() {} },
+      execCommand: () => true,
+    },
+    navigator: { clipboard: { writeText: async (t) => { copiedText = t; } } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      const body = init && init.body ? JSON.parse(init.body) : {};
+      if (url === '/api/board/sponsors/confirm' && body.paymentMethod === 'square') {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          async json() {
+            return {
+              ok: true,
+              status: 'Confirmed',
+              amount: body.amount || 500,
+              invoiceId: 'INV-9001',
+              publicUrl: 'https://squareup.com/pay-invoice/INV-9001',
+              logoUploadUrl: 'https://apwann.org/sponsor/logo?token=tok1',
+            };
+          },
+        };
+      }
+      if (url === '/api/board/sponsors/confirm' && body.paymentMethod === 'check') {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          async json() {
+            return {
+              ok: true,
+              status: 'Confirmed',
+              amount: body.amount || 500,
+              logoUploadUrl: 'https://apwann.org/sponsor/logo?token=tok2',
+            };
+          },
+        };
+      }
+      return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    URL,
+    encodeURIComponent,
+  });
+  vm.runInContext(js, ctx);
+  const b = ctx.__test;
+
+  assert.equal(b.spLogoInfo({ logo: 'javascript:alert(1)' }).url, '', 'strips unsafe logo URLs');
+  assert.equal(b.spLogoInfo({ logo: 'logos/delta-sp-4.png' }).uploaded, true, 'recognizes R2 logo key as uploaded');
+  assert.equal(b.spLogoInfo({ logoUrl: 'https://cdn.apwann.org/logos/acme.png' }).uploaded, true);
+
+  b.setSP({
+    r2PublicBase: 'https://assets.apwann.org',
+    flatFee: 500,
+    statuses: ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'],
+    sponsors: [
+      { key: '1|a@acme.test|EV1', sponsorId: 'SP-1', company: 'Acme <Eng>', contact: 'Alice', email: 'a@acme.test', luncheon: 'Jan Luncheon', status: 'Inquiry', amount: '', logo: 'logos/acme-sp-1.png', received: '2027-01-01T00:00:00Z' },
+      { key: '2|b@beta.test|EV1', sponsorId: 'SP-2', company: 'Beta Co', contact: 'Bob', email: 'b@beta.test', luncheon: 'Jan Luncheon', status: 'Confirmed', amount: '500', logo: '', received: '2027-01-02T00:00:00Z' },
+      { key: '3|c@gamma.test|EV1', sponsorId: 'SP-3', company: 'Gamma Inc', contact: 'Cara', email: 'c@gamma.test', luncheon: 'Jan Luncheon', status: 'Paid', amount: '500', invoiceId: 'INV-55', logo: 'Uploaded', logoUrl: 'https://cdn.apwann.org/logos/gamma.png', received: '2027-01-03T00:00:00Z' },
+    ],
+  });
+
+  b.showSponsors();
+  const initialHtml = slEl.innerHTML;
+  assert.match(initialHtml, /Acme &lt;Eng&gt;/, 'escapes company name');
+  assert.match(initialHtml, /https:\/\/assets\.apwann\.org\/logos\/acme-sp-1\.png/, 'resolves R2 logo key via SP.r2PublicBase');
+  assert.match(initialHtml, /id="sp-amt-0"[^>]*value="500"/, 'prefills amount input from SP.flatFee');
+  assert.match(initialHtml, /Logo pending/);
+  assert.match(initialHtml, /Logo uploaded/);
+  assert.match(initialHtml, /Invoice: INV-55/);
+  assert.match(initialHtml, /https:\/\/cdn\.apwann\.org\/logos\/gamma\.png/);
+  assert.equal(confirmBtns.length, 4, 'Inquiry and uninvoiced Confirmed rows each have Square + Check confirm buttons');
+  assert.doesNotMatch(initialHtml, /data-sp-confirm="2"/, 'Paid invoiced row has no confirm bar');
+
+  // Confirm row 0 via Square Invoice with custom amount
+  getEl('#sp-amt-0').value = '650';
+  const sqBtn = confirmBtns.find(x => x.dataset.spConfirm === '0' && x.dataset.pm === 'square');
+  await sqBtn.onclick();
+  const sqCall = calls.find(c => c.url === '/api/board/sponsors/confirm');
+  assert.deepEqual(JSON.parse(sqCall.init.body), { row: '1|a@acme.test|EV1', sponsorId: 'SP-1', paymentMethod: 'square', amount: 650 });
+  assert.match(slEl.innerHTML, /Invoice: INV-9001/);
+  assert.match(slEl.innerHTML, /https:\/\/squareup\.com\/pay-invoice\/INV-9001/);
+  assert.match(slEl.innerHTML, /https:\/\/apwann\.org\/sponsor\/logo\?token=tok1/);
+
+  // Copy Logo Upload link works
+  const copyBtn = copyLogoBtns.find(x => x.dataset.spCopyLogo === '0');
+  await copyBtn.onclick();
+  assert.equal(copiedText, 'https://apwann.org/sponsor/logo?token=tok1');
+
+  // Confirm row 1 via Check
+  getEl('#sp-amt-1').value = '500';
+  const chkBtn = confirmBtns.find(x => x.dataset.spConfirm === '1' && x.dataset.pm === 'check');
+  await chkBtn.onclick();
+  const chkCall = calls[1];
+  assert.deepEqual(JSON.parse(chkCall.init.body), { row: '2|b@beta.test|EV1', sponsorId: 'SP-2', paymentMethod: 'check', amount: 500 });
+  assert.match(slEl.innerHTML, /https:\/\/apwann\.org\/sponsor\/logo\?token=tok2/);
+
+  // Legacy GAS mode hides confirmation bar
+  const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', { fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }) });
+  assert.equal(legacy.ACCESS_MODE, false);
+});
+
+test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public topic moderation, and legacy notice', async () => {
+  const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
+
+  // 1. Legacy GAS mode notice
+  {
+    const legacyEls = new Map();
+    const gEl = (k) => { if (!legacyEls.has(k)) legacyEls.set(k, mkEl()); return legacyEls.get(k); };
+    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+      .replace('/*CHECKIN*/""', '"https://script.google.com/macros/s/AKfycb123/exec"')
+      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers };');
+    const lctx = vm.createContext({
+      location: { hostname: 'apwann.org', hash: '#speakers', protocol: 'https:', assign() {} },
+      history: { replaceState() {} },
+      document: { querySelector: (s) => gEl(s), getElementById: (id) => gEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
+      navigator: {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+      crypto: globalThis.crypto,
+      TextEncoder,
+      TextDecoder,
+      fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
+      addEventListener() {},
+      removeEventListener() {},
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+      URL,
+      encodeURIComponent,
+    });
+    vm.runInContext(js, lctx);
+    await lctx.__test.showSpeakers();
+    assert.match(gEl('#v').innerHTML, /\/api\/board/);
+    assert.match(gEl('#v').innerHTML, /Speakers/);
+  }
+
+  // 2. Worker ACCESS_MODE full flow
+  const elements = new Map();
+  const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
+  const calls = [];
+  let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], kitBtns = [], copySqBtns = [], copyEmBtns = [], icsBtns = [], topicBtns = [];
+
+  function syncSpeakerDom(html) {
+    stSelects = []; evSelects = []; hsChecks = []; saveBtns = []; kitBtns = []; copySqBtns = []; copyEmBtns = []; icsBtns = [];
+    const scan = (re, arr, extra) => {
+      let m;
+      while ((m = re.exec(html)) !== null) arr.push(Object.assign({ dataset: { si: m[1] }, value: '', checked: false, disabled: false }, extra));
+    };
+    scan(/class="st spk-st"[^>]*data-si="(\d+)"/g, stSelects);
+    scan(/class="spk-ev"[^>]*data-si="(\d+)"/g, evSelects);
+    scan(/class="spk-hs"[^>]*data-si="(\d+)"/g, hsChecks);
+    let m;
+    const reSave = /data-spk-save="(\d+)"/g;
+    while ((m = reSave.exec(html)) !== null) saveBtns.push({ dataset: { spkSave: m[1] }, disabled: false });
+    const reKit = /data-spk-kit="(\d+)"/g;
+    while ((m = reKit.exec(html)) !== null) kitBtns.push({ dataset: { spkKit: m[1] }, disabled: false });
+    const reSq = /data-spk-copy-sq="(\d+)"/g;
+    while ((m = reSq.exec(html)) !== null) copySqBtns.push({ dataset: { spkCopySq: m[1] } });
+    const reEm = /data-spk-copy-em="(\d+)"/g;
+    while ((m = reEm.exec(html)) !== null) copyEmBtns.push({ dataset: { spkCopyEm: m[1] } });
+    const reIcs = /data-spk-ics="(\d+)"/g;
+    while ((m = reIcs.exec(html)) !== null) icsBtns.push({ dataset: { spkIcs: m[1] } });
+  }
+  function syncTopicDom(html) {
+    topicBtns = [];
+    const re = /data-spk-topic="(\d+)" data-approve="(0|1)"/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      topicBtns.push({ dataset: { spkTopic: m[1], approve: m[2] }, disabled: false });
+    }
+  }
+
+  const spkListEl = mkEl();
+  Object.defineProperty(spkListEl, 'innerHTML', {
+    get() { return this._html || ''; },
+    set(v) { this._html = v; syncSpeakerDom(v); },
+  });
+  elements.set('#spk-list', spkListEl);
+
+  const spkTopicsEl = mkEl();
+  Object.defineProperty(spkTopicsEl, 'innerHTML', {
+    get() { return this._html || ''; },
+    set(v) { this._html = v; syncTopicDom(v); },
+  });
+  elements.set('#spk-topics', spkTopicsEl);
+
+  let copiedText = '';
+  let downloadedHref = '';
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+    .replace('/*CHECKIN*/""', '"/api/board"')
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText };');
+
+  const ctx = vm.createContext({
+    location: { hostname: 'apwann.org', hash: '#speakers', protocol: 'https:', assign() {} },
+    history: { replaceState() {} },
+    document: {
+      querySelector: (s) => getEl(s),
+      getElementById: (id) => getEl('#' + id),
+      querySelectorAll: (s) => {
+        if (s === 'select.spk-st') return stSelects;
+        if (s === 'select.spk-ev') return evSelects;
+        if (s === 'input.spk-hs') return hsChecks;
+        if (s === 'button[data-spk-save]') return saveBtns;
+        if (s === 'button[data-spk-kit]') return kitBtns;
+        if (s === 'button[data-spk-copy-sq]') return copySqBtns;
+        if (s === 'button[data-spk-copy-em]') return copyEmBtns;
+        if (s === 'button[data-spk-ics]') return icsBtns;
+        if (s === 'button[data-spk-topic]') return topicBtns;
+        return [];
+      },
+      visibilityState: 'visible',
+      createElement: () => ({ style: {}, setAttribute() {}, select() {}, set href(v) { downloadedHref = v; }, click() {} }),
+      body: { appendChild() {}, removeChild() {} },
+      execCommand: () => true,
+    },
+    navigator: { clipboard: { writeText: async (t) => { copiedText = t; } } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    Blob,
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      if (url === '../events.json') {
+        return { ok: true, status: 200, async json() { return [{ id: 'EV1', name: 'March Luncheon', when: 'Thu, Mar 18 · 11:30 AM', start: '2027-03-18T18:30:00Z', end: '2027-03-18T20:00:00Z', where: 'Atlantis Casino' }]; } };
+      }
+      if (url === '/api/board/feedback') {
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, luncheons: [{ id: 'EV0', name: 'Feb', responses: 5, overall: 4.8, speaker: 4.9, comments: [], topics: ['Stormwater BMPs', 'AI in Traffic <Ops>'] }] }; } };
+      }
+      if (url === '/api/board/speakers') {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          async json() {
+            return {
+              ok: true,
+              approvedTopics: [{ topic: 'Stormwater BMPs', approvedBy: 'chair@apwa.test', approvedAt: '2027-01-01T00:00:00Z' }],
+              feedbackTopics: [
+                { topic: 'Stormwater BMPs', count: 3, approved: true },
+                { topic: 'AI in Traffic <Ops>', count: 2, approved: false },
+              ],
+              speakers: [
+                {
+                  speakerId: 'spk-1',
+                  name: 'Jane Doe',
+                  credentials: 'PE',
+                  organization: 'City of Reno',
+                  email: 'jane@reno.test',
+                  title: 'Modern Pavement <Design>',
+                  abstract: 'Lessons learned.',
+                  avNeeds: 'Wireless lavalier mic',
+                  headshotUrl: 'https://cdn.apwann.org/speakers/jane.png',
+                  headshotApproved: 'No',
+                  status: 'Proposed',
+                  eventId: 'EV1',
+                  notes: '',
+                },
+              ],
+            };
+          },
+        };
+      }
+      if (url === '/api/board/speakers/status') {
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
+      }
+      if (url === '/api/board/speakers/kit') {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          async json() {
+            return {
+              ok: true,
+              speakerId: 'spk-1',
+              squareDescription: 'Topic: Modern Pavement <Design>\nSpeaker: Jane Doe, PE (City of Reno)\nPDH: 1.0',
+              logisticsEmail: {
+                to: 'jane@reno.test',
+                subject: 'Speaker Logistics: Modern Pavement',
+                body: 'Hello Jane,\nSee you at Atlantis Casino.',
+              },
+              ics: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:APWA NN Speaker\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',
+            };
+          },
+        };
+      }
+      if (url === '/api/board/speakers/topics') {
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
+      }
+      return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    URL: Object.assign(URL, { createObjectURL: () => 'blob:mock-ics' }),
+    encodeURIComponent,
+  });
+  vm.runInContext(js, ctx);
+  const b = ctx.__test;
+
+  await b.showSpeakers();
+  assert.match(spkListEl.innerHTML, /Modern Pavement &lt;Design&gt;/, 'escapes speaker title');
+  assert.doesNotMatch(spkListEl.innerHTML, /class="spk-hs"[^>]*checked/, 'headshotApproved "No" renders unchecked');
+  assert.equal(b.spkNormalize({ speakers: [{ headshotApproved: 'No' }, { headshotApproved: 'Yes' }] }).speakers.map(s => s.headshotApproved).join(','), 'false,true');
+  assert.equal(kitBtns.length, 0, 'Proposed speaker does not show 1-Click Speaker Kit yet');
+  assert.match(spkTopicsEl.innerHTML, /Stormwater BMPs/);
+  assert.match(spkTopicsEl.innerHTML, /AI in Traffic &lt;Ops&gt;/, 'escapes candidate feedback topic');
+  assert.equal(topicBtns[0].dataset.approve, '0', 'already-approved topic shows Remove button');
+  assert.equal(topicBtns[1].dataset.approve, '1', 'candidate topic shows Approve for /speak/ button');
+
+  // Approve candidate topic
+  await topicBtns[1].onclick();
+  const topicCall = calls.find(c => c.url === '/api/board/speakers/topics');
+  assert.deepEqual(JSON.parse(topicCall.init.body), { topic: 'AI in Traffic <Ops>', approved: true, action: 'approve' });
+  assert.equal(topicBtns[1].dataset.approve, '0', 'topic switches to Remove after approval');
+
+  // Update speaker status to Scheduled -> reveals 1-Click Speaker Kit & sends resolved eventName
+  stSelects[0].value = 'Scheduled';
+  await stSelects[0].onchange();
+  const statusCall = calls.find(c => c.url === '/api/board/speakers/status');
+  assert.equal(JSON.parse(statusCall.init.body).status, 'Scheduled');
+  assert.equal(JSON.parse(statusCall.init.body).eventName, 'March Luncheon');
+  assert.equal(kitBtns.length, 1, 'Scheduled speaker reveals 1-Click Speaker Kit button');
+
+  // Changing assigned event sends eventName from selected event, and clearing sends ''
+  evSelects[0].value = '';
+  await evSelects[0].onchange();
+  const clearEvCall = calls.filter(c => c.url === '/api/board/speakers/status').pop();
+  assert.equal(JSON.parse(clearEvCall.init.body).eventId, '');
+  assert.equal(JSON.parse(clearEvCall.init.body).eventName, '');
+
+  evSelects[0].value = 'EV1';
+  await evSelects[0].onchange();
+  const setEvCall = calls.filter(c => c.url === '/api/board/speakers/status').pop();
+  assert.equal(JSON.parse(setEvCall.init.body).eventId, 'EV1');
+  assert.equal(JSON.parse(setEvCall.init.body).eventName, 'March Luncheon');
+
+  // Generate 1-Click Speaker Kit
+  await kitBtns[0].onclick();
+  assert.ok(calls.some(c => c.url === '/api/board/speakers/kit'));
+  assert.match(spkListEl.innerHTML, /Copy Square Block/);
+  assert.match(spkListEl.innerHTML, /Open Logistics Email/);
+  assert.match(spkListEl.innerHTML, /mailto:jane%40reno\.test\?subject=Speaker%20Logistics/);
+  assert.match(spkListEl.innerHTML, /Copy Logistics Email/);
+  assert.match(spkListEl.innerHTML, /Download \.ics Calendar Invite/);
+  assert.match(spkListEl.innerHTML, /auto-synced to #headcount comps/);
+
+  await copyEmBtns[0].onclick();
+  assert.equal(copiedText, 'Hello Jane,\nSee you at Atlantis Casino.');
+
+  // Test copy Square block and .ics generation
+  await copySqBtns[0].onclick();
+  assert.match(copiedText, /Topic: Modern Pavement <Design>/);
+  assert.match(copiedText, /PDH: 1\.0/);
+  icsBtns[0].onclick();
+  assert.equal(downloadedHref, 'blob:mock-ics');
+
+  const icsStr = b.spkIcsText({ id: 'spk-1', name: 'Jane Doe', title: 'Pavement', avNeeds: 'Lav mic' }, { start: '2027-03-18T18:30:00Z', end: '2027-03-18T20:00:00Z', where: 'Atlantis Casino' });
+  assert.match(icsStr, /BEGIN:VCALENDAR/);
+  assert.match(icsStr, /SUMMARY:APWA Speaker: Pavement/);
+  assert.match(icsStr, /LOCATION:Atlantis Casino/);
+});
+
+test('board.html: ACCESS_MODE Attendees loads directly from /api/board/attendees without passphrase and caches offline', async () => {
+  assert.doesNotMatch(src, /ACCESS_MODE&&TAB!=='attendees'/);
+  const storeMap = new Map();
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+    .replace('/*CHECKIN*/""', JSON.stringify('/api/board'))
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, loadAttendeesWorker, mergeAttendeeEvents };');
+  let mode = 'online';
+  const ctx = vm.createContext({
+    location: { hostname: 'apwann.org', hash: '#attendees', protocol: 'https:', assign() {} },
+    history: { replaceState() {} },
+    document: { querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' },
+    navigator: {},
+    localStorage: {
+      getItem: k => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => { storeMap.set(k, String(v)); },
+      removeItem: k => { storeMap.delete(k); },
+      get length() { return storeMap.size; },
+    },
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    fetch: async (url) => {
+      if (mode === '401' && String(url).startsWith('/api/board/attendees')) {
+        return { ok: false, status: 401, redirected: false, async text() { return ''; } };
+      }
+      if (mode === 'offline') throw new Error('network down');
+      if (String(url).startsWith('/api/board/attendees')) {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              eventId: 'EV1',
+              now: '2027-01-10T18:00:00.000Z',
+              events: [{ id: 'EV1', name: 'Jan Luncheon', when: 'Thu, Jan 21 · 11:30 AM', rows: [{ id: 'a1', name: 'Alice', qty: 1 }] }],
+              checks: { a1: { in: true, by: 'chair@apwann.org', at: '2027-01-21T19:00:00Z' } },
+            });
+          },
+        };
+      }
+      if (url === '../events.json') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return [
+              { id: 'EV1', name: 'Jan Luncheon', when: 'Thu, Jan 21 · 11:30 AM', start: '2027-01-21T19:30:00Z', end: '2027-01-21T21:15:00Z' },
+              { id: 'EV2', name: 'Feb Luncheon', when: 'Thu, Feb 18 · 11:30 AM', start: '2027-02-18T19:30:00Z', end: '2027-02-18T21:15:00Z' },
+            ];
+          },
+        };
+      }
+      throw new Error('Unexpected fetch: ' + url);
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    URL,
+    encodeURIComponent,
+  });
+  vm.runInContext(js, ctx);
+  assert.equal(ctx.__test.ACCESS_MODE, true);
+
+  const loaded = await ctx.__test.loadAttendeesWorker();
+  assert.equal(loaded.events.length, 2);
+  assert.equal(loaded.events[0].start, '2027-01-21T19:30:00Z');
+  assert.equal(loaded.events[0].rows[0].name, 'Alice');
+  assert.equal(loaded.events[1].id, 'EV2');
+  assert.equal(loaded.events[1].rows.length, 0);
+  assert.ok(storeMap.has('apwa-att-cache'), 'saves offline fallback cache');
+
+  mode = 'offline';
+  const fromCache = await ctx.__test.loadAttendeesWorker();
+  assert.equal(fromCache.events[0].rows[0].name, 'Alice');
+
+  mode = '401';
+  await assert.rejects(() => ctx.__test.loadAttendeesWorker(), /auth/);
 });

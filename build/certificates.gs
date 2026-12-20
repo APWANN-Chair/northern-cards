@@ -17,13 +17,21 @@
 
 const CERT_SHEET_ID = '1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY';   // the chapter's check-in Google Sheet
 const CERT_TZ = 'America/Los_Angeles';
-const CERT_LOGO = 'https://apwann-chair.github.io/northern-cards/assets/logo.png';
-const CERT_BORDER = 'https://apwann-chair.github.io/northern-cards/assets/certificate-border.png';   // decoration only
+const CERT_LOGO = 'https://apwann.org/assets/logo.png';
+const CERT_BORDER = 'https://apwann.org/assets/certificate-border.png';   // decoration only
 const CERT_LINE_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWOIymj6DwAEqAJEAXCNrgAAAABJRU5ErkJggg==';   // 1x1 PNG in the line color, stretched into the signature line
 // Topic, speaker, date and place of each event, read from the Square Online descriptions by the cards build.
-const CERT_DETAILS_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
+const CERT_DETAILS_URL = 'https://apwann.org/event-details.json';
 const CERT_TAB = 'Certificates';
 const CERT_SETTINGS_TAB = 'PDH Settings';
+const CERT_PDH_INDEX_TAB = 'PDH Index';
+const CERT_PDH_INDEX_HEAD = ['Cert ID', 'Email', 'Name', 'Event', 'Date', 'Topic', 'PDH', 'Drive File ID', 'Issued At'];
+const CERT_PDH_C = {};
+CERT_PDH_INDEX_HEAD.forEach(function (h, i) { CERT_PDH_C[h] = i; });
+const CERT_SNAPSHOTS_TAB = 'Event Snapshots';
+const CERT_SNAPSHOTS_HEAD = ['Event ID', 'Event', 'Date', 'Registered', 'Checked In', 'No Show', 'PDH Issued', 'Archived At'];
+const CERT_SNAP_C = {};
+CERT_SNAPSHOTS_HEAD.forEach(function (h, i) { CERT_SNAP_C[h] = i; });
 const CERT_HEAD = ['Cert ID', 'Event ID', 'Event', 'Date', 'Name', 'Email', 'PDH', 'Topic', 'Speaker', 'Location', 'Attendee ID', 'Note', 'Status', 'PDF', 'Issued'];
 const CERT_C = {};
 CERT_HEAD.forEach(function (h, i) { CERT_C[h] = i; });
@@ -42,7 +50,7 @@ const CERT_DEFAULTS = [
   ['Sponsor thank-you subject', 'Thank you for sponsoring the APWA Northern Branch luncheon'],
   ['Sponsor thank-you message', 'Hi {{CONTACT_FIRST}},\n\nOn behalf of the APWA Nevada Chapter, Northern Branch, thank you to {{COMPANY}} for sponsoring {{LUNCHEON}}. Sponsors like you keep our monthly luncheons affordable and help local public works professionals learn and connect.\n\nWe hope to see you at a luncheon soon.\n\n{{SIGNER}}\n{{SIGNER_TITLE}}, {{PROVIDER}}'],
 ];
-const CERT_FEEDBACK_URL = 'https://apwann-chair.github.io/northern-cards/feedback/';   // the luncheon feedback page
+const CERT_FEEDBACK_URL = 'https://apwann.org/feedback/';   // the luncheon feedback page
 const CERT_TIME_LIMIT_MS = 270000;   // Apps Script stops a run at 6 minutes; leave room to save progress
 
 // ---------- menu ----------
@@ -56,6 +64,7 @@ function onOpen() {
     .addSeparator()
     // After each luncheon: certificates
     .addItem('Prepare certificates for an event...', 'certShowPrepare')
+    .addItem('Add presenter PDH row...', 'certAddPresenterRow')
     .addItem('Make certificates + Gmail drafts', 'certMakeWithDrafts')
     .addItem('Make certificates only (no email)', 'certMakePdfOnly')
     .addSeparator()
@@ -507,6 +516,159 @@ function certPrepare(f) {
     'Delete anyone who should not get one. Then choose APWA PDH > Make certificates + Gmail drafts.';
 }
 
+// ---------- Presenter PDH & PDH Index ----------
+
+function certDriveFileId_(s) {
+  const str = String(s || '').trim();
+  if (!str) return '';
+  const mPath = /\/d\/([-\w]+)/.exec(str);
+  if (mPath) return mPath[1];
+  const mParam = /[?&]id=([-\w]+)/.exec(str);
+  if (mParam) return mParam[1];
+  return certIdOf_(str) || (/^[-\w]+$/.test(str) ? str : '');
+}
+
+// Upserts issued certificate rows (keyed by Cert ID) into the PDH Index tab.
+// Accepts objects ({ certId, email, name, event, date, topic, pdh, driveFileId/drive_file_id/pdfUrl, issuedAt })
+// or raw Certificates-tab row arrays.
+function certSyncPdhIndex_(rows) {
+  if (!rows || !rows.length) return 0;
+  const sh = certTab_(CERT_PDH_INDEX_TAB, CERT_PDH_INDEX_HEAD);
+  const v = sh.getDataRange().getValues();
+  const byId = {};
+  for (let i = 1; i < v.length; i++) {
+    const id = String(v[i][CERT_PDH_C['Cert ID']] || '').trim();
+    if (id) byId[id] = i;
+  }
+  const toAppend = [], pendingIdx = {};
+  let count = 0;
+  rows.forEach(function (item) {
+    if (!item) return;
+    let certId, email, name, event, rawDate, topic, rawPdh, rawDrive, rawIssued;
+    if (Array.isArray(item)) {
+      certId = String(item[CERT_C['Cert ID']] || '').trim();
+      email = String(item[CERT_C['Email']] || '').trim();
+      name = String(item[CERT_C['Name']] || '').trim();
+      event = String(item[CERT_C['Event']] || '').trim();
+      rawDate = item[CERT_C['Date']];
+      topic = String(item[CERT_C['Topic']] || '').trim();
+      rawPdh = item[CERT_C['PDH']];
+      rawDrive = item[CERT_C['PDF']];
+      rawIssued = item[CERT_C['Issued']];
+    } else {
+      certId = String(item.certId || item.id || item['Cert ID'] || '').trim();
+      email = String(item.email || item.Email || '').trim();
+      name = String(item.name || item.Name || '').trim();
+      event = String(item.event || item.Event || item.eventName || '').trim();
+      rawDate = item.date !== undefined ? item.date : item.Date;
+      topic = String(item.topic || item.Topic || '').trim();
+      rawPdh = item.pdh !== undefined ? item.pdh : item.PDH;
+      rawDrive = item.drive_file_id || item.driveFileId || item['Drive File ID'] || item.pdfUrl || item.pdf || item.PDF || '';
+      rawIssued = item.issuedAt || item.issued || item['Issued At'];
+    }
+    if (!certId) return;
+    const driveFileId = certDriveFileId_(rawDrive);
+    const dateStr = certIsDate_(rawDate) || /^\d{4}-\d{2}-\d{2}$/.test(String(rawDate || '').trim())
+      ? certDay_(rawDate)
+      : String(rawDate || '').trim();
+    const pdhVal = (rawPdh === '' || rawPdh == null) ? '' : (isFinite(Number(rawPdh)) ? Number(rawPdh) : String(rawPdh));
+    let issuedAt = new Date();
+    if (Object.prototype.toString.call(rawIssued) === '[object Date]' && !isNaN(rawIssued.getTime())) issuedAt = rawIssued;
+    else {
+      const iso = certIso_(rawIssued);
+      if (iso) issuedAt = iso;
+    }
+    const record = [
+      certText_(certId),
+      certText_(email.toLowerCase()),
+      certText_(name),
+      certText_(event),
+      certText_(dateStr),
+      certText_(topic),
+      pdhVal,
+      certText_(driveFileId),
+      issuedAt,
+    ];
+    if (Object.prototype.hasOwnProperty.call(byId, certId)) {
+      sh.getRange(byId[certId] + 1, 1, 1, CERT_PDH_INDEX_HEAD.length).setValues([record]);
+    } else if (Object.prototype.hasOwnProperty.call(pendingIdx, certId)) {
+      toAppend[pendingIdx[certId]] = record;
+    } else {
+      pendingIdx[certId] = toAppend.length;
+      toAppend.push(record);
+    }
+    count++;
+  });
+  if (toAppend.length) sh.getRange(sh.getLastRow() + 1, 1, toAppend.length, CERT_PDH_INDEX_HEAD.length).setValues(toAppend);
+  return count;
+}
+
+// Appends a Presenter PDH row to the Certificates tab (with a form object), or opens the dialog from the Sheet menu.
+function certAddPresenterRow(f) {
+  if (!f || typeof f !== 'object') {
+    const ui = SpreadsheetApp.getUi();
+    const s = certSettings_();
+    const details = certDetails_();
+    const events = Object.keys(details).map(function (id) { return details[id]; })
+      .sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); })
+      .slice(0, 12);
+    const data = { events: events, pdh: s['Default PDH'] || 1, location: s['Default location'] || '', today: certDay_(new Date()) };
+    const html = '<!doctype html><html><head><base target="_top"><style>' +
+      'body{font-family:Arial,sans-serif;font-size:13px;color:#14233F;margin:0 4px}label{display:block;margin:9px 0 3px;font-weight:bold}' +
+      'input,select{width:100%;box-sizing:border-box;padding:6px;font-size:13px}.row{display:flex;gap:10px}.row>div{flex:1}' +
+      'p{color:#5A6882;margin:6px 0}button{margin-top:14px;padding:8px 16px;font-size:13px;background:#1B3A6B;color:#fff;border:0;border-radius:4px;cursor:pointer}' +
+      '#msg{margin-top:10px;white-space:pre-wrap}.err{color:#B00020}</style></head><body>' +
+      '<p>Adds a Presenter PDH row to the Certificates tab. Run Make certificates afterwards to generate the PDF.</p>' +
+      '<label for="ev">Event (optional preset)</label><select id="ev"><option value="">Custom event...</option></select>' +
+      '<label for="ename">Event name</label><input id="ename" value="APWA Northern Branch Luncheon">' +
+      '<label for="name">Presenter name</label><input id="name">' +
+      '<label for="email">Presenter email (optional)</label><input id="email" type="email">' +
+      '<label for="topic">Presentation topic</label><input id="topic">' +
+      '<div class="row"><div><label for="pdh">PDH hours</label><input id="pdh" type="number" step="0.25" min="0.25" max="8"></div>' +
+      '<div><label for="date">Date</label><input id="date" type="date"></div></div>' +
+      '<label for="loc">Location</label><input id="loc">' +
+      '<button id="go">Add presenter row</button><div id="msg"></div>' +
+      '<script>const D=' + JSON.stringify(data).replace(/</g, '\\x3c') + ';const $=id=>document.getElementById(id);' +
+      'D.events.forEach((e,i)=>{const o=document.createElement("option");o.value=i;o.textContent=(e.date||"?")+"  "+(e.name||e.id);$("ev").appendChild(o);});' +
+      '$("pdh").value=D.pdh;$("date").value=D.today;$("loc").value=D.location;' +
+      '$("ev").onchange=()=>{const idx=$("ev").value;if(idx==="")return;const e=D.events[idx];$("ename").value=e.name||"";$("name").value=e.speaker||$("name").value;$("topic").value=e.topic||$("topic").value;$("pdh").value=e.pdh||D.pdh;$("date").value=e.date||D.today;$("loc").value=e.where||D.location;};' +
+      '$("go").onclick=()=>{const idx=$("ev").value;const e=idx!==""?D.events[idx]:null;$("go").disabled=true;$("msg").className="";$("msg").textContent="Working...";' +
+      'google.script.run.withSuccessHandler(m=>{$("msg").textContent=m;$("go").disabled=false;}).withFailureHandler(x=>{$("msg").className="err";$("msg").textContent=x.message;$("go").disabled=false;})' +
+      '.certAddPresenterRow({eventId:e?e.id:"",eventName:$("ename").value,name:$("name").value,email:$("email").value,topic:$("topic").value,pdh:$("pdh").value,date:$("date").value,location:$("loc").value});};' +
+      '</script></body></html>';
+    ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(480).setHeight(540), 'Add presenter PDH row');
+    return;
+  }
+  const s = certSettings_();
+  const name = String(f.name || '').trim();
+  const email = String(f.email || '').trim();
+  const topic = String(f.topic || '').trim();
+  const eventName = String(f.eventName || f.event || 'Presenter PDH').trim();
+  const speaker = String(f.speaker || name).trim();
+  const location = String(f.location != null && f.location !== '' ? f.location : (s['Default location'] || '')).trim();
+  const rawPdh = (f.pdh !== undefined && f.pdh !== '') ? f.pdh : (s['Default PDH'] || 1);
+  const pdh = Number(rawPdh);
+  if (!name) throw new Error('Enter the presenter name.');
+  if (email && !certEmailOk_(email)) throw new Error('Presenter email looks wrong.');
+  if (!topic) throw new Error('Enter the presentation topic.');
+  if (!(pdh > 0 && pdh <= 8)) throw new Error('PDH hours should be between 0.25 and 8.');
+  let dateObj;
+  if (Object.prototype.toString.call(f.date) === '[object Date]' && !isNaN(f.date.getTime())) {
+    dateObj = f.date;
+  } else {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f.date || '').trim());
+    if (!m) throw new Error('Enter the event date (YYYY-MM-DD).');
+    dateObj = new Date(+m[1], +m[2] - 1, +m[3], 12);
+  }
+  const eventId = String(f.eventId || ('PRES-' + certDay_(dateObj, 'yyyyMMdd'))).trim();
+  const note = String(f.note || 'Presenter PDH').trim();
+  const sh = certTab_(CERT_TAB, CERT_HEAD);
+  const attendeeId = String(f.attendeeId || ('PRES-' + certDay_(dateObj, 'yyyyMMdd') + '-' + sh.getLastRow())).trim();
+  const row = ['', eventId, eventName, dateObj, name, email, pdh, topic, speaker, location, attendeeId, note, '', '', ''].map(certText_);
+  sh.appendRow(row);
+  return 'Added presenter PDH row for ' + name + ' (' + eventName + ').';
+}
+
 // ---------- Archive ----------
 // Moves one past event's rows off this Sheet into its own Google Sheet in the "Luncheon Archive" folder.
 // Rows are deleted here only after they have been read back from the archive Sheet.
@@ -595,6 +757,13 @@ function certArchiveEvent_(ev) {
     if (!mine.every(function (r) { return back[t.key(r)]; })) throw new Error('The copy of the ' + t.name + ' tab is incomplete. Nothing was removed.');
     moved.push({ tab: t, count: mine.length });
   });
+  // Before deleting rows: (a) backfill issued certs into PDH Index, and (b) write/update Event Snapshots.
+  const roMine = certValues_('Attendees').slice(1).filter(function (r) { return String(r[16]) === ev.id; });
+  const ckMine = certValues_('Check-ins').slice(1).filter(function (r) { return String(r[0]) === ev.id; });
+  const certMine = certValues_(CERT_TAB).slice(1).filter(function (r) { return String(r[CERT_C['Event ID']]) === ev.id; });
+  const issuedCertRows = certMine.filter(function (r) { return String(r[CERT_C['Cert ID']] || '').trim(); });
+  if (issuedCertRows.length) certSyncPdhIndex_(issuedCertRows);
+  certWriteSnapshot_(ev, roMine, ckMine, certMine);
   // Certificate numbers count up per date, so remember the last one used once its rows are gone.
   const prefix = 'NN-' + ev.date.replace(/-/g, '') + '-';
   const used = certUsedIds_().filter(function (id) { return id.indexOf(prefix) === 0; }).sort();
@@ -608,6 +777,59 @@ function certArchiveEvent_(ev) {
     }
   });
   return { url: book.getUrl(), counts: moved.map(function (m) { return m.tab.name + ' ' + m.count; }).join(', ') };
+}
+
+function certWriteSnapshot_(ev, roMine, ckMine, certMine) {
+  const registered = roMine.length;
+  const ckCheckedIds = {};
+  let checkedIn = 0;
+  ckMine.forEach(function (r) {
+    if (r[4] === true) {
+      checkedIn++;
+      const id = String(r[2] || '').trim();
+      if (id) ckCheckedIds[id] = true;
+    }
+  });
+  let noShow = 0;
+  if (roMine.length) {
+    const hasIds = roMine.some(function (r) { return String(r[15] || '').trim(); });
+    if (hasIds) {
+      roMine.forEach(function (r) {
+        const id = String(r[15] || '').trim();
+        const checked = (id && ckCheckedIds[id]) || String(r[12] || '').trim().toLowerCase() === 'yes';
+        if (!checked) noShow++;
+      });
+    } else {
+      noShow = Math.max(0, registered - checkedIn);
+    }
+  }
+  const pdhIssued = certMine.filter(function (r) {
+    return String(r[CERT_C['Status']] || '').trim() || String(r[CERT_C['Cert ID']] || '').trim();
+  }).length;
+  const sh = certTab_(CERT_SNAPSHOTS_TAB, CERT_SNAPSHOTS_HEAD);
+  const v = sh.getDataRange().getValues();
+  const now = new Date();
+  for (let i = 1; i < v.length; i++) {
+    if (String(v[i][CERT_SNAP_C['Event ID']] || '').trim() === String(ev.id)) {
+      const prevReg = Number(v[i][CERT_SNAP_C['Registered']]) || 0;
+      const prevChecked = Number(v[i][CERT_SNAP_C['Checked In']]) || 0;
+      const prevNoShow = Number(v[i][CERT_SNAP_C['No Show']]) || 0;
+      const prevPdh = Number(v[i][CERT_SNAP_C['PDH Issued']]) || 0;
+      const merged = [
+        certText_(ev.id),
+        certText_(ev.name || String(v[i][CERT_SNAP_C['Event']] || '')),
+        certText_(ev.date || String(v[i][CERT_SNAP_C['Date']] || '')),
+        prevReg + registered,
+        prevChecked + checkedIn,
+        Math.max(0, prevNoShow + noShow),
+        prevPdh + pdhIssued,
+        now,
+      ];
+      sh.getRange(i + 1, 1, 1, CERT_SNAPSHOTS_HEAD.length).setValues([merged]);
+      return;
+    }
+  }
+  sh.appendRow([certText_(ev.id), certText_(ev.name), certText_(ev.date), registered, checkedIn, noShow, pdhIssued, now]);
 }
 
 // Every certificate number in use: on the Certificates tab, plus the last one of each archived date.
@@ -739,7 +961,19 @@ function certMake_(drafts) {
           drafted++;
         } else status = row.email ? 'PDF only (email looks wrong)' : 'PDF only (no email)';
       }
-      sh.getRange(i + 1, CERT_C['Status'] + 1, 1, 3).setValues([[status, pdf.getUrl(), new Date()]]);
+      const issuedAt = new Date();
+      sh.getRange(i + 1, CERT_C['Status'] + 1, 1, 3).setValues([[status, pdf.getUrl(), issuedAt]]);
+      certSyncPdhIndex_([{
+        certId: row.id,
+        email: row.email,
+        name: row.name,
+        event: row.event,
+        date: row.date,
+        topic: row.topic,
+        pdh: row.pdh,
+        driveFileId: pdf.getId(),
+        issuedAt: issuedAt,
+      }]);
       made++;
     } catch (e) { problems.push('Row ' + (i + 1) + ' (' + row.name + '): ' + (e && e.message || e)); }
     SpreadsheetApp.flush();
