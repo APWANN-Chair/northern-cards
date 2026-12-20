@@ -1,0 +1,187 @@
+import { base64UrlEncode, sheetText, utf8Encode } from './utils.js';
+
+export { sheetText };
+
+const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DEFAULT_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
+
+const tokenCache = new Map();
+
+export function clearTokenCache() {
+  tokenCache.clear();
+}
+
+function parseServiceAccount(rawKey) {
+  if (!rawKey) throw new Error('GOOGLE_SA_KEY is not configured');
+  const sa = typeof rawKey === 'string' ? JSON.parse(rawKey) : rawKey;
+  if (!sa?.client_email || !sa?.private_key) {
+    throw new Error('GOOGLE_SA_KEY missing client_email or private_key');
+  }
+  return sa;
+}
+
+function pemToPkcs8Buffer(pem) {
+  const b64 = String(pem)
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/**
+ * Mints a Google OAuth2 access token using Service Account RS256 JWT assertion.
+ */
+export async function getGoogleAccessToken(env, opts = {}) {
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const nowMs = typeof opts.nowMs === 'number' ? opts.nowMs : Date.now();
+  const scope = opts.scope || DEFAULT_SCOPE;
+  const sa = parseServiceAccount(env?.GOOGLE_SA_KEY);
+  const tokenUri = sa.token_uri || DEFAULT_TOKEN_URI;
+  const cacheKey = `${sa.client_email}|${scope}`;
+
+  const cached = tokenCache.get(cacheKey);
+  if (cached && nowMs < cached.expiresAtMs - 60_000) {
+    return cached.accessToken;
+  }
+
+  const iat = Math.floor(nowMs / 1000);
+  const exp = iat + 3600;
+  const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claimB64 = base64UrlEncode(JSON.stringify({
+    iss: sa.client_email,
+    scope,
+    aud: tokenUri,
+    iat,
+    exp,
+  }));
+  const signingInput = `${headerB64}.${claimB64}`;
+
+  const privateKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToPkcs8Buffer(sa.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    privateKey,
+    utf8Encode(signingInput),
+  );
+  const assertion = `${signingInput}.${base64UrlEncode(signature)}`;
+
+  const body = new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    assertion,
+  });
+
+  const res = await fetchImpl(tokenUri, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.access_token) {
+    throw new Error(`Google OAuth token exchange failed (${res.status}): ${data?.error_description || data?.error || 'unknown'}`);
+  }
+
+  const ttlMs = (Number(data.expires_in) || 3600) * 1000;
+  tokenCache.set(cacheKey, {
+    accessToken: data.access_token,
+    expiresAtMs: nowMs + ttlMs,
+  });
+  return data.access_token;
+}
+
+function guardRows(rows) {
+  return (rows || []).map((row) => (row || []).map(sheetText));
+}
+
+async function sheetsFetch(env, spreadsheetId, pathSuffix, init = {}, opts = {}) {
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const token = await getGoogleAccessToken(env, opts);
+  const url = `${SHEETS_BASE}/${encodeURIComponent(spreadsheetId)}${pathSuffix}`;
+  const res = await fetchImpl(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(init.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    throw new Error(`Sheets API error: ${msg}`);
+  }
+  return data;
+}
+
+export async function getValues(env, spreadsheetId, range, opts = {}) {
+  const data = await sheetsFetch(
+    env,
+    spreadsheetId,
+    `/values/${encodeURIComponent(range)}`,
+    { method: 'GET' },
+    opts,
+  );
+  return data.values || [];
+}
+
+export async function updateValues(env, spreadsheetId, range, values, opts = {}) {
+  const valueInputOption = opts.valueInputOption || 'USER_ENTERED';
+  return sheetsFetch(
+    env,
+    spreadsheetId,
+    `/values/${encodeURIComponent(range)}?valueInputOption=${encodeURIComponent(valueInputOption)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ range, majorDimension: 'ROWS', values: guardRows(values) }),
+    },
+    opts,
+  );
+}
+
+export async function appendValues(env, spreadsheetId, range, values, opts = {}) {
+  const valueInputOption = opts.valueInputOption || 'USER_ENTERED';
+  return sheetsFetch(
+    env,
+    spreadsheetId,
+    `/values/${encodeURIComponent(range)}:append?valueInputOption=${encodeURIComponent(valueInputOption)}&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ majorDimension: 'ROWS', values: guardRows(values) }),
+    },
+    opts,
+  );
+}
+
+export async function batchClearAndWrite(env, spreadsheetId, clearRange, writeRange, values, opts = {}) {
+  await sheetsFetch(
+    env,
+    spreadsheetId,
+    `/values/${encodeURIComponent(clearRange)}:clear`,
+    { method: 'POST', body: '{}' },
+    opts,
+  );
+  if (!values || values.length === 0) return { clearedRange: clearRange, updatedRows: 0 };
+  return updateValues(env, spreadsheetId, writeRange, values, opts);
+}
+
+export async function getSpreadsheetMeta(env, spreadsheetId, opts = {}) {
+  return sheetsFetch(env, spreadsheetId, '?fields=sheets.properties', { method: 'GET' }, opts);
+}
+
+export async function batchUpdateSpreadsheet(env, spreadsheetId, requests, opts = {}) {
+  return sheetsFetch(
+    env,
+    spreadsheetId,
+    ':batchUpdate',
+    { method: 'POST', body: JSON.stringify({ requests }) },
+    opts,
+  );
+}

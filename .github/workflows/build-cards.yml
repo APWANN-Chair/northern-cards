@@ -46,6 +46,11 @@ jobs:
       - name: Test build scripts and Google Apps Script files
         run: node --test
         working-directory: build
+      - name: Test Cloudflare Worker
+        run: |
+          if [ -d worker/tests ]; then
+            cd worker && node --test tests/*.test.mjs
+          fi
       - name: Build page and events
         run: node build.mjs
         working-directory: build
@@ -102,7 +107,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site
-          git ls-files -z | grep -zv -E '^(build/|\.github/|\.git)' | xargs -0 cp --parents -t _site
+          git ls-files -z | grep -zv -E '^(build/|gas/|worker/|\.github/|\.git)' | xargs -0 cp --parents -t _site
           if [ -d "$RUNNER_TEMP/extra" ]; then cp -r "$RUNNER_TEMP/extra/." _site/; fi
           # No fresh attendee list (Square or passphrase problem): publish the live copy again, so the deploy does not drop it.
           if [ ! -f _site/attendees.enc.json ]; then

@@ -145,7 +145,7 @@ const analytics = gc
   : '';
 const json = v => JSON.stringify(v).replace(/</g, '\\x3c');
 const checkin = str(cfg.checkin_url);
-if (checkin && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec');
+if (checkin && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec or /api/board');
 const ts = tsSitekey(cfg.turnstile_sitekey);   // Cloudflare Turnstile site key for the public forms; "" = off
 const pub = officers.map(({ vcard, ...o }) => o);
 const page = read('build/template.html')
@@ -189,11 +189,11 @@ writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'),
   .replace('/*EVENTS*/[]', () => json(feedbackEvents)));
 
 // ---- offline service worker ----
-// board/ is saved too, so the board page (and old #attendees links, which forward to it) opens with no signal.
-const core = ['./', 'index.html', 'board/', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png'];
+// board/ is cached non-fatally on install when reachable (so public visitors behind Cloudflare Access never fail SW install).
+const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png'];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
 const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
-for (const f of core) if (f !== './' && f !== 'index.html' && f !== 'board/' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
+for (const f of core) if (f !== './' && f !== 'index.html' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
 const version = hash.digest('hex').slice(0, 12);
 writeIfChanged('sw.js', read('build/sw.template.js').replace('__VERSION__', version).replace('/*CORE*/[]', JSON.stringify(core)));
 console.log('build done:', officers.length, 'officers,', events.length, 'events');

@@ -1,0 +1,339 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { FakeSpreadsheet, makeServices, loadGs, gsConst } from './fakes.mjs';
+import { TARGETS, stage } from '../../gas/stage.mjs';
+
+const REPO = path.resolve(import.meta.dirname, '..', '..');
+const SP_HEAD = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked'];
+
+function post(gs, body) {
+  return JSON.parse(gs.doPost({ postData: { contents: JSON.stringify(body) } }).s);
+}
+
+test('gas manifests, clasp examples, .gitignore, and stage.mjs --check are valid', () => {
+  for (const name of ['checkin', 'certificates', 'newsletter']) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'gas', name, 'appsscript.json'), 'utf8'));
+    assert.equal(manifest.timeZone, 'America/Los_Angeles');
+    assert.equal(manifest.runtimeVersion, 'V8');
+    const services = manifest.dependencies?.enabledAdvancedServices || [];
+    assert.ok(services.some(s => s.serviceId === 'gmail' && s.version === 'v1'), `${name} has Gmail v1`);
+    if (name === 'checkin') {
+      assert.deepEqual(manifest.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
+    } else {
+      assert.equal(manifest.webapp, undefined, `${name} is container-bound, not a web app`);
+    }
+    const claspEx = JSON.parse(fs.readFileSync(path.join(REPO, 'gas', name, '.clasp.json.example'), 'utf8'));
+    assert.deepEqual(claspEx, { scriptId: 'REPLACE_WITH_SCRIPT_ID', rootDir: '.' });
+  }
+
+  const gitignore = fs.readFileSync(path.join(REPO, '.gitignore'), 'utf8');
+  assert.match(gitignore, /^gas\/\*\/Code\.gs$/m);
+  assert.match(gitignore, /^gas\/\*\/newsletter\.gs$/m);
+  assert.match(gitignore, /^gas\/\*\/\.clasp\.json$/m);
+
+  const checkOut = execFileSync(process.execPath, [path.join(REPO, 'gas', 'stage.mjs'), '--check'], { encoding: 'utf8' });
+  assert.match(checkOut, /build\/checkin\.gs -> gas\/checkin\/Code\.gs/);
+  assert.match(checkOut, /build\/certificates\.gs -> gas\/certificates\/Code\.gs/);
+  assert.match(checkOut, /build\/newsletter\.gs -> gas\/newsletter\/newsletter\.gs/);
+});
+
+test('gas/stage.mjs copies exact sources only when not in --check mode', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gas-stage-'));
+  try {
+    for (const t of TARGETS) {
+      fs.mkdirSync(path.dirname(path.join(tmp, t.src)), { recursive: true });
+      fs.mkdirSync(path.dirname(path.join(tmp, t.manifest)), { recursive: true });
+      fs.copyFileSync(path.join(REPO, t.src), path.join(tmp, t.src));
+      fs.copyFileSync(path.join(REPO, t.manifest), path.join(tmp, t.manifest));
+    }
+    const checked = stage({ check: true, root: tmp });
+    assert.equal(checked.length, 3);
+    for (const t of TARGETS) assert.equal(fs.existsSync(path.join(tmp, t.dest)), false, '--check does not write files');
+
+    const staged = stage({ check: false, root: tmp });
+    assert.equal(staged.length, 3);
+    for (const t of TARGETS) {
+      assert.equal(fs.readFileSync(path.join(tmp, t.dest), 'utf8'), fs.readFileSync(path.join(REPO, t.src), 'utf8'));
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('draft-email op: rejects missing or invalid keys and accepts board passphrase or DRAFT_API_KEY', () => {
+  const props = { ATTENDEES_PASSPHRASE: 'board-secret', DRAFT_API_KEY: 'draft-secret-token' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  const gs = loadGs(['checkin.gs'], s.g);
+
+  assert.deepEqual(post(gs, { op: 'draft-email', subject: 'Promo' }), { ok: false, error: 'key' });
+  assert.deepEqual(post(gs, { op: 'draft-email', key: 'wrong-secret-token', subject: 'Promo' }), { ok: false, error: 'key' });
+  assert.equal(s.log.drafts.length, 0);
+
+  const r1 = post(gs, { op: 'draft-email', key: 'draft-secret-token', eventKey: 'jan-2027', subject: 'Jan Promo', body: 'Hello' });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.updated, false);
+  assert.equal(s.log.drafts.length, 1);
+  assert.equal(s.log.sent.length, 0);
+
+  const passHash = crypto.createHash('sha256').update('apwa-checkin:board-secret').digest('hex');
+  const r2 = post(gs, { op: 'draft-email', key: passHash, eventKey: 'feb-2027', subject: 'Feb Promo', body: 'Hi' });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.updated, false);
+  assert.equal(s.log.drafts.length, 2);
+  assert.equal(s.log.sent.length, 0);
+});
+
+test('draft-email op: stores DRAFT_ID_<eventKey> and updates existing draft on repeat call without duplicating', () => {
+  const props = { DRAFT_API_KEY: 'api-key-1' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  const gs = loadGs(['checkin.gs'], s.g);
+
+  const first = post(gs, {
+    op: 'draft-email',
+    key: 'api-key-1',
+    eventKey: '2027-01-luncheon',
+    to: 'apwann.chair@gmail.com',
+    subject: 'January Luncheon Promo v1',
+    body: 'Plain text v1',
+    htmlBody: '<p>HTML v1</p>',
+  });
+  assert.deepEqual(first, { ok: true, draftId: 'd1', updated: false, eventKey: '2027-01-luncheon' });
+  assert.equal(props['DRAFT_ID_2027-01-luncheon'], 'd1');
+  assert.equal(s.log.drafts.length, 1);
+
+  const second = post(gs, {
+    op: 'draft-email',
+    key: 'api-key-1',
+    eventKey: '2027-01-luncheon',
+    to: 'apwann.chair@gmail.com',
+    subject: 'January Luncheon Promo v2',
+    body: 'Plain text v2',
+    htmlBody: '<p>HTML v2</p>',
+  });
+  assert.deepEqual(second, { ok: true, draftId: 'd1', updated: true, eventKey: '2027-01-luncheon' });
+  assert.equal(s.log.drafts.length, 1, 'does not create a duplicate draft');
+  assert.equal(s.log.draftUpdates.length, 1);
+  assert.equal(s.log.drafts[0].subject, 'January Luncheon Promo v2');
+  assert.equal(s.log.drafts[0].body, 'Plain text v2');
+  assert.equal(s.log.drafts[0].o.htmlBody, '<p>HTML v2</p>');
+  assert.equal(s.log.sent.length, 0, 'never sends email');
+
+  // If the draft was deleted in Gmail, regenerating creates a fresh draft and updates the stored ID.
+  s.g.GmailApp.getDraft = () => null;
+  const third = post(gs, {
+    op: 'draft-email',
+    key: 'api-key-1',
+    eventKey: '2027-01-luncheon',
+    subject: 'January Luncheon Promo v3',
+    body: 'Plain text v3',
+  });
+  assert.deepEqual(third, { ok: true, draftId: 'd2', updated: false, eventKey: '2027-01-luncheon' });
+  assert.equal(props['DRAFT_ID_2027-01-luncheon'], 'd2');
+  assert.equal(s.log.drafts.length, 2);
+});
+
+test('draft-email op: validates base64 PNG attachments (filename, mimeType, base64 data)', () => {
+  const props = { DRAFT_API_KEY: 'api-key-1' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  const gs = loadGs(['checkin.gs'], s.g);
+  const pngB64 = Buffer.from('fake-png-payload').toString('base64');
+
+  assert.deepEqual(post(gs, {
+    op: 'draft-email', key: 'api-key-1', subject: 'Promo',
+    attachments: [{ filename: '../evil.png', mimeType: 'image/png', data: pngB64 }],
+  }), { ok: false, error: 'attachment-filename' });
+
+  assert.deepEqual(post(gs, {
+    op: 'draft-email', key: 'api-key-1', subject: 'Promo',
+    attachments: [{ filename: 'promo.jpg', mimeType: 'image/png', data: pngB64 }],
+  }), { ok: false, error: 'attachment-filename' });
+
+  assert.deepEqual(post(gs, {
+    op: 'draft-email', key: 'api-key-1', subject: 'Promo',
+    attachments: [{ filename: 'promo.png', mimeType: 'image/jpeg', data: pngB64 }],
+  }), { ok: false, error: 'attachment-type' });
+
+  assert.deepEqual(post(gs, {
+    op: 'draft-email', key: 'api-key-1', subject: 'Promo',
+    attachments: [{ filename: 'promo.png', mimeType: 'image/png', data: 'not!valid!b64' }],
+  }), { ok: false, error: 'attachment-data' });
+
+  const ok = post(gs, {
+    op: 'draft-email', key: 'api-key-1', eventKey: 'jan-promo', subject: 'Promo', body: 'See attached',
+    attachments: [{ filename: 'January Promo Card.png', mimeType: 'image/png', data: pngB64 }],
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(s.log.drafts.length, 1);
+  const att = s.log.drafts[0].o.attachments;
+  assert.equal(att.length, 1);
+  assert.equal(att[0].getName(), 'January Promo Card.png');
+  assert.equal(att[0].getContentType(), 'image/png');
+  assert.equal(Buffer.from(att[0].getBytes()).toString('utf8'), 'fake-png-payload');
+});
+
+test('Sheet ID Script Properties override defaults and fall back when unset across checkin, certificates, and newsletter', () => {
+  const defaultCheckinId = gsConst('checkin.gs', 'SHEET_ID');
+  const defaultMembersId = gsConst('checkin.gs', 'MEMBERS_SHEET_ID');
+  const defaultSponsorsId = gsConst('checkin.gs', 'SPONSORS_SHEET_ID');
+
+  const spRow = (co, ev, st) => {
+    const r = SP_HEAD.map(() => '');
+    r[1] = co; r[3] = 'pat@example.com'; r[2] = 'Pat'; r[6] = ev; r[7] = st;
+    return r;
+  };
+  const customCheckin = new FakeSpreadsheet({
+    'Check-ins': [['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'], ['EV9', 'Sep', 'a9', 'Custom Name', true, 'Chair', new Date('2027-09-15T18:00:00Z'), new Date()]],
+  });
+  const defaultCheckin = new FakeSpreadsheet({
+    'Check-ins': [['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'], ['EV9', 'Sep', 'a1', 'Default Name', true, 'Chair', new Date('2027-09-15T18:00:00Z'), new Date()]],
+  });
+  const customMembers = new FakeSpreadsheet({ Members: [['Name', 'E-mail Address'], ['Custom Member', 'custom@example.com']] });
+  const defaultMembers = new FakeSpreadsheet({ Members: [['Name', 'E-mail Address'], ['Default Member', 'default@example.com']] });
+  const customSponsors = new FakeSpreadsheet({ Sponsors: [SP_HEAD, spRow('Custom Sponsor Co', 'EV9', 'Paid')] });
+  const defaultSponsors = new FakeSpreadsheet({ Sponsors: [SP_HEAD, spRow('Default Sponsor Co', 'EV9', 'Paid')] });
+
+  const byId = {
+    [defaultCheckinId]: defaultCheckin,
+    [defaultMembersId]: defaultMembers,
+    [defaultSponsorsId]: defaultSponsors,
+    'CUSTOM_CK_ID': customCheckin,
+    'CUSTOM_MB_ID': customMembers,
+    'CUSTOM_SP_ID': customSponsors,
+  };
+  const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
+
+  // 1. Default fallback when Script Properties are unset
+  const sDefault = makeServices(defaultCheckin, { props: { ATTENDEES_PASSPHRASE: 'pw' }, byId });
+  const gsDefault = loadGs(['checkin.gs'], sDefault.g);
+  assert.equal(gsDefault.propSheetId_('CHECKIN_SHEET_ID', defaultCheckinId), defaultCheckinId);
+  assert.ok(post(gsDefault, { op: 'get', key, event: 'EV9' }).checks.a1);
+  assert.deepEqual(post(gsDefault, { op: 'sp-list', key }).sponsors, { EV9: ['Default Sponsor Co'] });
+  assert.equal(gsDefault.lsMemberRows_(gsDefault.lsMembers_(), 'default@example.com').length, 1);
+
+  // 2. Overridden by Script Properties in checkin.gs
+  const overrideProps = {
+    ATTENDEES_PASSPHRASE: 'pw',
+    CHECKIN_SHEET_ID: 'CUSTOM_CK_ID',
+    MEMBERS_SHEET_ID: 'CUSTOM_MB_ID',
+    SPONSORS_SHEET_ID: 'CUSTOM_SP_ID',
+  };
+  const sCustom = makeServices(defaultCheckin, { props: overrideProps, byId });
+  const gsCustom = loadGs(['checkin.gs'], sCustom.g);
+  assert.ok(post(gsCustom, { op: 'get', key, event: 'EV9' }).checks.a9);
+  assert.deepEqual(post(gsCustom, { op: 'sp-list', key }).sponsors, { EV9: ['Custom Sponsor Co'] });
+  assert.match(gsCustom.spUrl_(), /CUSTOM_SP_ID/);
+  assert.equal(gsCustom.lsMemberRows_(gsCustom.lsMembers_(), 'custom@example.com').length, 1);
+
+  // 3. certificates.gs uses CHECKIN_SHEET_ID (when standalone/no active sheet) and SPONSORS_SHEET_ID
+  const certCustomSponsors = new FakeSpreadsheet({ Sponsors: [SP_HEAD, spRow('Custom Sponsor Co', 'EV9', 'Paid')] });
+  const sCert = makeServices(new FakeSpreadsheet({ 'PDH Settings': [] }), {
+    props: { CHECKIN_SHEET_ID: 'CUSTOM_CK_ID', SPONSORS_SHEET_ID: 'CUSTOM_SP_ID' },
+    byId: { ...byId, 'CUSTOM_SP_ID': certCustomSponsors },
+  });
+  sCert.g.SpreadsheetApp.getActiveSpreadsheet = () => null;
+  const gsCert = loadGs(['certificates.gs'], sCert.g);
+  assert.equal(gsCert.certSs_(), customCheckin);
+  gsCert.spThankDrafts();
+  assert.equal(sCert.log.drafts.length, 1);
+  assert.match(sCert.log.drafts[0].body, /Custom Sponsor Co/);
+
+  // 4. newsletter.gs uses SPONSORS_SHEET_ID with fallback
+  const sNl = makeServices(defaultMembers, {
+    props: { SPONSORS_SHEET_ID: 'CUSTOM_SP_ID' },
+    byId,
+  });
+  const gsNl = loadGs(['newsletter.gs'], sNl.g);
+  assert.deepEqual(Array.from(gsNl.nlSponsors_('EV9', '2027-09-15')), ['Custom Sponsor Co']);
+  const sNlFallback = makeServices(defaultMembers, { byId });
+  const gsNlFallback = loadGs(['newsletter.gs'], sNlFallback.g);
+  assert.deepEqual(Array.from(gsNlFallback.nlSponsors_('EV9', '2027-09-15')), ['Default Sponsor Co']);
+});
+
+test('ISO-8601 datetime strings written by Worker are handled identically to Date objects in checkin.gs and certificates.gs', () => {
+  const isoOld = '2026-12-20T04:00:00.000Z';
+  const isoNew = '2026-12-20T05:00:00.000Z';
+  const recentIso = new Date(Date.now() - 2 * 60000).toISOString();
+  const expiredIso = new Date(Date.now() - 10 * 86400000).toISOString();
+  const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
+
+  const ss = new FakeSpreadsheet({
+    'Check-ins': [
+      ['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'],
+      ['EV1', 'Dec Luncheon', 'a1', 'Ann', true, 'board@apwann.org', isoNew, isoNew],
+    ],
+    Sponsors: [
+      SP_HEAD,
+      [isoOld, 'Ray Eng', 'Pat', 'Pat@Ray.com', '', 'Dec Luncheon', 'EV1', 'Inquiry', '', '', '', ''],
+    ],
+    Feedback: [
+      ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'],
+      [isoOld, 'EV1', 'Dec Luncheon', 5, 4, 'Great', 'Water', '', ''],
+    ],
+    Members: [['Name', 'E-mail Address']],
+    'Sign-ups': [
+      ['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token'],
+      ['ann@x.com', 'Ann', '', 'Join', 'Pending', expiredIso, '', 'a'.repeat(32)],
+    ],
+  });
+  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw' } });
+  const gs = loadGs(['checkin.gs', 'certificates.gs'], s.g);
+
+  // lsIsDate_ & lsRecent_
+  assert.equal(gs.lsIsDate_(isoOld), true);
+  assert.equal(gs.lsIsDate_(new Date(isoOld)), true);
+  assert.equal(gs.lsIsDate_('2026-12-20'), false);
+  assert.equal(gs.lsIsDate_('not-a-date'), false);
+  assert.equal(gs.lsRecent_(recentIso, 10), true);
+  assert.equal(gs.lsRecent_(isoOld, 10), false);
+
+  // read_() and set_()
+  assert.equal(gs.read_('EV1').a1.at, isoNew);
+  gs.set_({ event: 'EV1', eventName: 'Dec Luncheon', id: 'a1', name: 'Ann', in: false, by: 'old', at: isoOld });
+  assert.equal(gs.read_('EV1').a1.in, true, 'older tap does not overwrite newer ISO-8601 check-in');
+  gs.set_({ event: 'EV1', eventName: 'Dec Luncheon', id: 'a1', name: 'Ann', in: false, by: 'new', at: '2026-12-20T06:00:00.000Z' });
+  assert.equal(gs.read_('EV1').a1.in, false, 'newer tap updates ISO-8601 check-in');
+
+  // spRowKey_(), sp-board, sp-status, fb-board
+  const expectedMs = Date.parse(isoOld);
+  assert.equal(gs.spRowKey_([isoOld, '', '', 'Pat@Ray.com', '', '', 'EV1']), `${expectedMs}|pat@ray.com|EV1`);
+  const sp = post(gs, { op: 'sp-board', key });
+  assert.equal(sp.sponsors[0].received, isoOld);
+  assert.equal(sp.sponsors[0].key, `${expectedMs}|pat@ray.com|EV1`);
+  assert.deepEqual(post(gs, { op: 'sp-status', key, row: sp.sponsors[0].key, status: 'Paid' }), { ok: true });
+  const fb = post(gs, { op: 'fb-board', key });
+  assert.equal(fb.luncheons[0].last, isoOld);
+  assert.equal(fb.luncheons[0].comments[0].at, isoOld);
+
+  // lsConfirm_ handles expired ISO-8601 Requested timestamp without throwing
+  assert.deepEqual(post(gs, { op: 'ls-confirm', token: 'a'.repeat(32) }), { ok: false, error: 'expired' });
+
+  // certificates.gs: certIsDate_, certDate_, certEventsFromChecks_
+  assert.equal(gs.certIsDate_(isoOld), true);
+  assert.equal(gs.certIsDate_(new Date(isoOld)), true);
+  assert.equal(gs.certIsDate_(''), false);
+  assert.equal(gs.certIsDate_('2026-12-20'), false);
+  assert.equal(gs.certDate_(isoOld).toISOString(), isoOld);
+  assert.equal(gs.certDay_('2026-12-20'), '2026-12-20');
+  assert.equal(gs.certDay_(isoOld), '2026-12-19', 'UTC 04:00 is previous evening in Pacific time, matching Date');
+  const ckIso = [
+    ['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'],
+    ['EV1', 'Dec Luncheon', 'a1', 'Ann', true, 'board@apwann.org', '2026-12-17T20:00:00.000Z', '2026-12-17T20:00:00.000Z'],
+  ];
+  assert.deepEqual(Array.from(gs.certEventsFromChecks_(ckIso), e => [e.id, e.date]), [['EV1', '2026-12-17']]);
+});
+
+test('setup() in checkin.gs requests Gmail scope via GmailApp.getAliases()', () => {
+  const ss = new FakeSpreadsheet({
+    'Check-ins': [['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated']],
+    Members: [['Name', 'E-mail Address']],
+  });
+  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw' } });
+  const gs = loadGs(['checkin.gs'], s.g);
+  gs.setup();
+  assert.equal(s.log.gmailAliasesChecked, 1);
+});

@@ -1,0 +1,82 @@
+import { handleBoardApi } from './board-api.js';
+import { handlePublicForm } from './public-forms.js';
+import { RosterLock } from './roster-lock.js';
+import { handleSquareWebhook, reconcileSquare } from './square.js';
+import { jsonResponse } from './utils.js';
+
+export { RosterLock };
+
+async function proxyJobs(request, env, deps = {}) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
+  }
+  const origin = String(env?.JOBS_ORIGIN || 'https://apwann-chair.github.io/apwa-nn-jobs-board').replace(/\/+$/, '');
+  const reqUrl = new URL(request.url);
+  const suffix = reqUrl.pathname.replace(/^\/jobs/, '') || '/';
+  const targetUrl = `${origin}${suffix}${reqUrl.search}`;
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+
+  const upstream = await fetchImpl(targetUrl, {
+    method: request.method,
+    headers: {
+      Accept: request.headers.get('Accept') || '*/*',
+    },
+  });
+
+  const headers = new Headers(upstream.headers);
+  headers.delete('set-cookie');
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers,
+  });
+}
+
+export function createHandler(deps = {}) {
+  return {
+    async fetch(request, env, ctx) {
+      const url = new URL(request.url);
+      const path = url.pathname;
+
+      if (path === '/api/health' && request.method === 'GET') {
+        return jsonResponse({
+          ok: true,
+          service: 'apwa-nn-api',
+          env: env?.SQUARE_ENV || 'production',
+        });
+      }
+
+      if (path === '/api/webhooks/square') {
+        return handleSquareWebhook(request, env, ctx, deps);
+      }
+
+      if (path.startsWith('/api/public/')) {
+        return handlePublicForm(request, env, ctx, deps);
+      }
+
+      if (path.startsWith('/api/board/')) {
+        return handleBoardApi(request, env, ctx, deps);
+      }
+
+      if (path === '/jobs' || path.startsWith('/jobs/')) {
+        return proxyJobs(request, env, deps);
+      }
+
+      return jsonResponse({ ok: false, error: 'Not found' }, 404);
+    },
+
+    async scheduled(event, env, ctx) {
+      const work = reconcileSquare(env, deps).catch((err) => {
+        console.error('Scheduled Square reconciliation failed:', err?.message || err);
+        throw err;
+      });
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(work);
+      } else {
+        await work;
+      }
+    },
+  };
+}
+
+export default createHandler();

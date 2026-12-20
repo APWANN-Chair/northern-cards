@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  ALWAYS_INCLUDE_EMAIL,
+  buildAccessPolicyPayload,
+  extractAccessEmails,
+} from '../scripts/sync-access-policy.mjs';
+import { clearJwksCache } from '../src/auth.js';
+import { SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
+import { createHandler } from '../src/index.js';
+import { RosterLock } from '../src/roster-lock.js';
+import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
+
+const TEAM_DOMAIN = 'apwann.cloudflareaccess.com';
+const AUD = 'board-aud-xyz';
+
+test('public forms enforce honeypot, minimum fill time, Turnstile (fail-closed/fail-open), rate limit, and formula guard', async () => {
+  const kv = createMemoryKV();
+  const sheets = createMockSheets({
+    'members!Members': [['Name', 'E-mail Address']],
+    'members!Sign-ups': [['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token']],
+    'sponsors!Sponsors': [['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID']],
+    'checkin!Feedback': [['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email']],
+  });
+  const env = {
+    APWA_KV: kv,
+    TURNSTILE_SECRET: 'ts-secret',
+    MEMBERS_SHEET_ID: 'members',
+    SPONSORS_SHEET_ID: 'sponsors',
+    CHECKIN_SHEET_ID: 'checkin',
+  };
+
+  let turnstileMode = 'ok';
+  const fetchImpl = async (url) => {
+    if (url.includes('challenges.cloudflare.com/turnstile')) {
+      if (turnstileMode === 'ok') return new Response(JSON.stringify({ success: true }), { status: 200 });
+      if (turnstileMode === 'fail') return new Response(JSON.stringify({ success: false }), { status: 200 });
+      if (turnstileMode === '500') return new Response('upstream error', { status: 502 });
+      throw new Error('network timeout');
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  const sentEmails = [];
+  const handler = createHandler({
+    sheets,
+    fetchImpl,
+    ipLimit: 3,
+    emailLimit: 2,
+    nowMs: 1_780_000_000_000,
+    sendEmail: async (msg) => { sentEmails.push(msg); },
+  });
+
+  // 1. Honeypot triggered -> silent 200 without writing to Sheets
+  const honeypotRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({ name: 'Bot', email: 'bot@spam.com', website: 'http://spam.example', el: 5000, ts: 'tok' }),
+  }), env);
+  assert.equal(honeypotRes.status, 200);
+  assert.equal(sheets.sheets.get('members!Sign-ups').length, 1);
+
+  // 2. Too fast (el < 2000) -> silent 200 without writing
+  const fastRes = await handler.fetch(new Request('https://apwann.org/api/public/sponsor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({ name: 'Fast', company: 'Co', email: 'fast@co.com', el: 500, ts: 'tok' }),
+  }), env);
+  assert.equal(fastRes.status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors').length, 1);
+
+  // 3. Turnstile invalid token -> 403 fail closed
+  turnstileMode = 'fail';
+  const badTsRes = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({ overall: 5, el: 4000, ts: 'bad-token' }),
+  }), env);
+  assert.equal(badTsRes.status, 403);
+  assert.equal((await badTsRes.json()).error, 'check');
+
+  // 4. Turnstile 5xx/network error -> fails open and writes formula-guarded feedback
+  turnstileMode = '500';
+  const fbRes = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({
+      eventId: 'EVT1',
+      eventName: 'Jan Luncheon',
+      overall: 5,
+      speaker: 4,
+      comment: '=cmd|calc',
+      topics: '+Pavement',
+      el: 4000,
+      ts: 'tok',
+    }),
+  }), env);
+  assert.equal(fbRes.status, 200);
+  const fbRows = sheets.sheets.get('checkin!Feedback');
+  assert.equal(fbRows.length, 2);
+  assert.equal(fbRows[1][5], "'=cmd|calc");
+  assert.equal(fbRows[1][6], "'+Pavement");
+
+  // 5. Join + confirm flow (with sendEmail configured)
+  turnstileMode = 'ok';
+  const joinRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.8' },
+    body: JSON.stringify({ name: 'Alex Engineer', email: 'alex@nv.gov', org: 'NDOT', el: 5000, ts: 'tok' }),
+  }), env);
+  assert.equal(joinRes.status, 200);
+  const suRows = sheets.sheets.get('members!Sign-ups');
+  assert.equal(suRows.length, 2);
+  const token = suRows[1][7];
+  assert.match(token, /^[a-f0-9]{32}$/);
+  assert.deepEqual(sentEmails, [{ kind: 'Join', email: 'alex@nv.gov', name: 'Alex Engineer', token }]);
+
+  // 5b. Unconfigured sendEmail fails closed with 503 email_unconfigured and appends no Pending row
+  const unconfiguredHandler = createHandler({ sheets, fetchImpl, ipLimit: 5, emailLimit: 5, nowMs: 1_780_000_000_000 });
+  const unconfJoinRes = await unconfiguredHandler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.9' },
+    body: JSON.stringify({ name: 'No Mailer', email: 'nomail@nv.gov', org: 'NDOT', el: 5000, ts: 'tok' }),
+  }), env);
+  assert.equal(unconfJoinRes.status, 503);
+  assert.deepEqual(await unconfJoinRes.json(), { ok: false, error: 'email_unconfigured' });
+  assert.equal(sheets.sheets.get('members!Sign-ups').length, 2);
+
+  const confirmRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'ls-confirm', token }),
+  }), env);
+  assert.equal(confirmRes.status, 200);
+  assert.equal((await confirmRes.json()).status, 'subscribed');
+  assert.equal(sheets.sheets.get('members!Members').length, 2);
+
+  // 6. Rate limiting per IP (ipLimit = 3)
+  for (let i = 0; i < 3; i++) {
+    const r = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
+      body: JSON.stringify({ overall: 5, el: 3000, ts: 'tok' }),
+    }), env);
+    assert.equal(r.status, 200);
+  }
+  const limited = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
+    body: JSON.stringify({ overall: 5, el: 3000, ts: 'tok' }),
+  }), env);
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, 'busy');
+});
+
+test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-store, and stamps verified JWT email on check-ins', async () => {
+  clearJwksCache();
+  const { privateKey, publicJwk } = await generateRsaKeyPair('board-k1');
+  const nowSec = 1_780_000_000;
+  const kv = createMemoryKV();
+  const sheets = createMockSheets({
+    'checkin!Attendees': [
+      ['Reg #', 'Event', 'Date', 'Attendee', 'Additional attendees', 'Seats', 'Ticket', 'Dietary', 'Bought by', 'Email', 'Phone', 'Registered', 'Checked in', 'By', 'At', 'Attendee ID', 'Event ID'],
+      [1, 'Jan Luncheon', 'Thu, Jan 21', 'Taylor Member', '', 1, 'Member', '', '', 'taylor@nv.gov', '', '2027-01-10T10:00:00Z', '', '', '', 'ord1-li1', 'EVT1'],
+    ],
+    'checkin!Check-ins': [['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated']],
+    'checkin!Feedback': [
+      ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'],
+      ['2027-01-22T10:00:00Z', 'EVT1', 'Jan Luncheon', 5, 4, 'Great talk', 'Bridge design', 'Hidden Name', 'hidden@nv.gov'],
+    ],
+    'sponsors!Sponsors': [
+      ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID'],
+      ['2027-01-05T10:00:00Z', 'Wilson Eng', 'Frankie', 'frankie@wilson.com', '', 'Jan Luncheon', 'EVT1', 'Inquiry', '', '', '', '', 'sp_001'],
+    ],
+  });
+  const env = {
+    APWA_KV: kv,
+    ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+    ACCESS_AUD: AUD,
+    CHECKIN_SHEET_ID: 'checkin',
+    SPONSORS_SHEET_ID: 'sponsors',
+  };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const fetchImpl = async (url) => {
+    if (url.includes('/cdn-cgi/access/certs')) {
+      return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const handler = createHandler({ sheets, rosterLock, fetchImpl, nowMs: nowSec * 1000 });
+
+  // Unauthenticated -> 401 + private, no-store
+  const unauthRes = await handler.fetch(new Request('https://apwann.org/api/board/attendees'), env);
+  assert.equal(unauthRes.status, 401);
+  assert.equal(unauthRes.headers.get('Cache-Control'), 'private, no-store');
+
+  const jwt = await signRs256Jwt({
+    aud: AUD,
+    iss: `https://${TEAM_DOMAIN}`,
+    email: 'Kelly.Dustin@ges-west.com',
+    exp: nowSec + 300,
+  }, privateKey, { alg: 'RS256', kid: 'board-k1' });
+  const authHeaders = { 'Cf-Access-Jwt-Assertion': jwt };
+
+  // GET /api/board/attendees
+  const attRes = await handler.fetch(new Request('https://apwann.org/api/board/attendees?eventId=EVT1', { headers: authHeaders }), env);
+  assert.equal(attRes.status, 200);
+  assert.equal(attRes.headers.get('Cache-Control'), 'private, no-store');
+  assert.equal(attRes.headers.get('Content-Type'), 'application/json; charset=utf-8');
+  const attBody = await attRes.json();
+  assert.equal(attBody.rows.length, 1);
+  assert.equal(attBody.rows[0].name, 'Taylor Member');
+
+  // POST /api/board/checkin overrides spoofed `by` with verified Access JWT email
+  const ckRes = await handler.fetch(new Request('https://apwann.org/api/board/checkin', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      event: 'EVT1',
+      eventName: 'Jan Luncheon',
+      id: 'ord1-li1',
+      name: 'Taylor Member',
+      in: true,
+      by: 'spoofed@evil.com',
+      at: '2027-01-21T19:05:00Z',
+    }),
+  }), env);
+  assert.equal(ckRes.status, 200);
+  assert.equal(ckRes.headers.get('Cache-Control'), 'private, no-store');
+  const ckBody = await ckRes.json();
+  assert.equal(ckBody.by, 'kelly.dustin@ges-west.com');
+  assert.equal(ckBody.checks['ord1-li1'].by, 'kelly.dustin@ges-west.com');
+  assert.equal(sheets.sheets.get('checkin!Attendees')[1][13], 'kelly.dustin@ges-west.com');
+
+  // GET /api/board/sponsors & POST /api/board/sponsors/status
+  const spGet = await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), env);
+  assert.equal(spGet.status, 200);
+  assert.equal((await spGet.json()).sponsors[0].sponsorId, 'sp_001');
+
+  const spPost = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/status', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sponsorId: 'sp_001', status: 'Confirmed' }),
+  }), env);
+  assert.equal(spPost.status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][7], 'Confirmed');
+
+  // GET /api/board/feedback omits personal names/emails
+  const fbGet = await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env);
+  assert.equal(fbGet.status, 200);
+  assert.equal(fbGet.headers.get('Cache-Control'), 'private, no-store');
+  const fbJson = await fbGet.json();
+  assert.equal(fbJson.luncheons[0].overall, 5);
+  assert.equal(JSON.stringify(fbJson).includes('hidden@nv.gov'), false);
+});
+
+test('sync-access-policy extracts officer emails, honors access_email, and always includes apwann.chair@gmail.com', () => {
+  const sampleYaml = `
+term: "2026-2027"
+officers:
+  - name: "Officer One"
+    email: "one@city.gov"
+    access_email: "one.personal@gmail.com"
+  - name: "Officer Two"
+    email: "Two@Company.com"
+  - name: "Duplicate"
+    email: "two@company.com"
+`;
+  const emails = extractAccessEmails(sampleYaml);
+  assert.deepEqual(emails, [
+    'one.personal@gmail.com',
+    'two@company.com',
+    ALWAYS_INCLUDE_EMAIL,
+  ]);
+
+  const policy = buildAccessPolicyPayload(emails);
+  assert.equal(policy.decision, 'allow');
+  assert.deepEqual(policy.include, [
+    { email: { email: 'one.personal@gmail.com' } },
+    { email: { email: 'two@company.com' } },
+    { email: { email: 'apwann.chair@gmail.com' } },
+  ]);
+
+  // Verify against real repository officers.yml
+  const realYaml = fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', 'officers.yml'), 'utf8');
+  const realEmails = extractAccessEmails(realYaml);
+  assert.equal(realEmails.includes(ALWAYS_INCLUDE_EMAIL), true);
+  assert.equal(realEmails.includes('randy.rice@redwoodmaterials.com'), true);
+  assert.equal(realEmails.length >= 9, true);
+});
+
+test('/api/health and /jobs proxy work as expected', async () => {
+  const proxiedUrls = [];
+  const handler = createHandler({
+    fetchImpl: async (url) => {
+      proxiedUrls.push(url);
+      return new Response('<html>Jobs</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    },
+  });
+  const env = { SQUARE_ENV: 'production', JOBS_ORIGIN: 'https://apwann-chair.github.io/apwa-nn-jobs-board' };
+
+  const health = await handler.fetch(new Request('https://apwann.org/api/health'), env);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true, service: 'apwa-nn-api', env: 'production' });
+
+  const jobs = await handler.fetch(new Request('https://apwann.org/jobs/jobs.json?v=1'), env);
+  assert.equal(jobs.status, 200);
+  assert.equal(proxiedUrls[0], 'https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json?v=1');
+});
+
+test('sponsorRowKey produces matching keys for Date, epoch ms, numeric string, and ISO string timestamps', () => {
+  const tsMs = 1798884000123;
+  const iso = new Date(tsMs).toISOString();
+  const makeRow = (received) => {
+    const row = SP_HEAD.map(() => '');
+    row[SP_C.Received] = received;
+    row[SP_C.Email] = ' Sponsor@Co.COM ';
+    row[SP_C['Event ID']] = ' EVT1 ';
+    return row;
+  };
+  const expected = `${tsMs}|sponsor@co.com|EVT1`;
+  assert.equal(sponsorRowKey(makeRow(new Date(tsMs))), expected);
+  assert.equal(sponsorRowKey(makeRow(tsMs)), expected);
+  assert.equal(sponsorRowKey(makeRow(String(tsMs))), expected);
+  assert.equal(sponsorRowKey(makeRow(iso)), expected);
+});

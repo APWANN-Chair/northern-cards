@@ -1,0 +1,50 @@
+name = "apwa-nn-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Same-origin production routing behind Cloudflare Pages / Zone:
+# routes = [
+#   { pattern = "apwann.org/api/*", zone_name = "apwann.org" },
+#   { pattern = "apwann.org/jobs*", zone_name = "apwann.org" }
+# ]
+
+[vars]
+ACCESS_TEAM_DOMAIN = "apwann.cloudflareaccess.com"
+ACCESS_AUD = ""
+SQUARE_ENV = "production"
+SQUARE_WEBHOOK_URL = "https://apwann.org/api/webhooks/square"
+JOBS_ORIGIN = "https://apwann-chair.github.io/apwa-nn-jobs-board"
+CHECKIN_SHEET_ID = "1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY"
+MEMBERS_SHEET_ID = "1Ha6D1zCwZEp1rypwvt-6jpFk8ejrT2jIsUtbneHSN6c"
+SPONSORS_SHEET_ID = "1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA"
+
+# Required secrets (configure via `wrangler secret put <NAME>`, never commit):
+# - GOOGLE_SA_KEY
+# - SQUARE_TOKEN
+# - SQUARE_WEBHOOK_SIGNATURE_KEY
+# - TURNSTILE_SECRET
+
+[[kv_namespaces]]
+binding = "APWA_KV"
+id = "REPLACE_WITH_APWA_KV_ID"
+
+[[r2_buckets]]
+binding = "APWA_R2"
+bucket_name = "apwa-nn-assets"
+
+[[durable_objects.bindings]]
+name = "ROSTER_LOCK"
+class_name = "RosterLock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RosterLock"]
+
+# Paired PST (UTC-8) / PDT (UTC-7) UTC cron triggers; handlers gate on America/Los_Angeles local time.
+[triggers]
+crons = [
+  "15 * * * *",    # Hourly Square reconciliation
+  "0 16,17 * * *", # 9:00 AM PT (T-14 audit / T+1 wrap-up)
+  "0 22,23 * * *", # 3:00 PM PT (T-3 Monday headcount email)
+  "30 23,0 * * *"  # 4:30 PM PT (T-3 Monday safety-net reminder)
+]

@@ -83,7 +83,17 @@ function certSplitNames_(s) {
     .filter(function (x) { return /[a-z]/i.test(x) && !/^(n\/?a|none|no|na|tbd)$/i.test(x); });
 }
 
-function certIsDate_(d) { return Object.prototype.toString.call(d) === '[object Date]' && !isNaN(d.getTime()); }
+const CERT_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+function certIso_(d) {
+  if (typeof d !== 'string') return null;
+  const s = d.trim();
+  if (!CERT_ISO_RE.test(s)) return null;
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+function certIsDate_(d) {
+  return (Object.prototype.toString.call(d) === '[object Date]' && !isNaN(d.getTime())) || !!certIso_(d);
+}
 
 function certEmailOk_(e) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim()); }
 
@@ -93,9 +103,11 @@ function certFill_(text, map) {
 
 // A date typed as text ("2026-12-17") is that day at local noon, like certPrepare writes; new Date() would read UTC midnight (the day before here).
 function certDate_(d) {
-  if (certIsDate_(d)) return d;
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '').trim());
-  return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : new Date(d);
+  if (Object.prototype.toString.call(d) === '[object Date]') return d;
+  const s = String(d == null ? '' : d).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], 12);
+  return s ? new Date(s) : new Date(NaN);
 }
 function certDay_(d, fmt) { return Utilities.formatDate(certDate_(d), CERT_TZ, fmt || 'yyyy-MM-dd'); }
 // Text from Square (names, event, topic) written to the Sheet: a leading = + - @ would make it a formula.
@@ -186,7 +198,12 @@ function certRowProblem_(row) {
 
 // ---------- Sheet helpers ----------
 
-function certSs_() { return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(CERT_SHEET_ID); }
+function certPropSheetId_(key, fallback) {
+  return PropertiesService.getScriptProperties().getProperty(key) || fallback;
+}
+function certSs_() {
+  return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(certPropSheetId_('CHECKIN_SHEET_ID', CERT_SHEET_ID));
+}
 
 function certTab_(name, head) {
   const ss = certSs_();
@@ -745,7 +762,7 @@ const CERT_SPONSORS_SHEET_ID = '1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA';  
 function spThankDrafts() {
   const ui = SpreadsheetApp.getUi();
   let sh;
-  try { sh = SpreadsheetApp.openById(CERT_SPONSORS_SHEET_ID).getSheetByName('Sponsors'); }
+  try { sh = SpreadsheetApp.openById(certPropSheetId_('SPONSORS_SHEET_ID', CERT_SPONSORS_SHEET_ID)).getSheetByName('Sponsors'); }
   catch (e) { ui.alert('Sponsor thank-yous', 'Cannot open the Sponsors List Sheet (' + (e && e.message || e) + '). Check that this Google account can edit it.', ui.ButtonSet.OK); return; }
   if (!sh) { ui.alert('Sponsor thank-yous', 'The Sponsors List Sheet has no Sponsors tab yet. Run setup in the APWA Check-In project to add it.', ui.ButtonSet.OK); return; }
   const v = sh.getDataRange().getValues(), head = v[0].map(function (h) { return String(h).trim(); });

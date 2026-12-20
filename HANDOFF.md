@@ -66,3 +66,10 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **README.md:** cards, events, register page, table tents, attendee list, check-in, and the PDH certificates (install, after each luncheon, Square description format).
 - **build/certificates.gs** and **build/checkin.gs:** a note at the top of each says where it goes in Apps Script.
 - **apwa-nn-jobs-board** README: the jobs board.
+
+## 7. Phase 2 operations (`apwann.org`, Cloudflare Access, Square, `clasp`)
+
+- **Domain, Pages & Turnstile:** The branch domain **`apwann.org`** is hosted on **Cloudflare Pages** with GitHub Pages kept as a mirror (`_site/` excludes `build/`, `gas/`, `worker/`). Ensure **`apwann.org`** is listed in the Cloudflare Turnstile widget's hostname allowlist alongside the GitHub Pages hostname.
+- **Cloudflare Access:** `/board/` and `/api/board/*` are gated by Cloudflare Access for officers in `officers.yml` plus `APWANN.Chair@gmail.com` (and optional per-officer `access_email` overrides). Sync policy updates after officer changes with `worker/scripts/sync-access-policy.mjs`.
+- **Square token & webhooks:** `SQUARE_TOKEN` requires expanded scopes (`ORDERS_READ`, `PAYMENTS_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_WRITE`, `PAYOUTS_READ`), and `SQUARE_WEBHOOK_SIGNATURE_KEY` is required to verify Square webhook signatures.
+- **`clasp` & Actions secrets:** Keep the Google Cloud OAuth consent screen used by `clasp` in **Production** mode (so refresh tokens do not expire every 7 days). Required GitHub Actions secrets: `CLASPRC_JSON`, `GAS_*_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `CLOUDFLARE_API_TOKEN`, and `GOOGLE_SA_KEY`.

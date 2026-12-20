@@ -1,0 +1,88 @@
+name: Deploy Google Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build/*.gs"
+      - "gas/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-gas
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: build/package-lock.json
+      - name: Install build dependencies
+        run: npm ci
+        working-directory: build
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+      - name: Test build scripts and Google Apps Script files
+        run: cd build && node --test
+      - name: Check clasp deployment secrets
+        id: check_secrets
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_CHECKIN_SCRIPT_ID: ${{ secrets.GAS_CHECKIN_SCRIPT_ID }}
+          GAS_CHECKIN_DEPLOYMENT_ID: ${{ secrets.GAS_CHECKIN_DEPLOYMENT_ID }}
+          GAS_CERTIFICATES_SCRIPT_ID: ${{ secrets.GAS_CERTIFICATES_SCRIPT_ID }}
+          GAS_NEWSLETTER_SCRIPT_ID: ${{ secrets.GAS_NEWSLETTER_SCRIPT_ID }}
+        run: |
+          missing=""
+          for name in CLASPRC_JSON GAS_CHECKIN_SCRIPT_ID GAS_CHECKIN_DEPLOYMENT_ID GAS_CERTIFICATES_SCRIPT_ID GAS_NEWSLETTER_SCRIPT_ID; do
+            eval "val=\${$name:-}"
+            if [ -z "$val" ]; then
+              missing="${missing:+$missing, }$name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Skipping Google Apps Script deployment — missing secret(s): $missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Stage Google Apps Script files
+        run: node gas/stage.mjs
+      - name: Configure clasp credentials and script IDs
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          GAS_CHECKIN_SCRIPT_ID: ${{ secrets.GAS_CHECKIN_SCRIPT_ID }}
+          GAS_CERTIFICATES_SCRIPT_ID: ${{ secrets.GAS_CERTIFICATES_SCRIPT_ID }}
+          GAS_NEWSLETTER_SCRIPT_ID: ${{ secrets.GAS_NEWSLETTER_SCRIPT_ID }}
+        run: |
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+          node -e "const fs = require('node:fs'); for (const [dir, key] of [['checkin', 'GAS_CHECKIN_SCRIPT_ID'], ['certificates', 'GAS_CERTIFICATES_SCRIPT_ID'], ['newsletter', 'GAS_NEWSLETTER_SCRIPT_ID']]) { fs.writeFileSync('gas/' + dir + '/.clasp.json', JSON.stringify({ scriptId: process.env[key], rootDir: '.' }) + '\n'); }"
+      - name: Deploy standalone Web App (gas/checkin)
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GAS_CHECKIN_DEPLOYMENT_ID: ${{ secrets.GAS_CHECKIN_DEPLOYMENT_ID }}
+          npm_config_yes: "true"
+        run: |
+          cd gas/checkin
+          npx @google/clasp push --force
+          npx @google/clasp deploy -i "$GAS_CHECKIN_DEPLOYMENT_ID"
+      - name: Push container-bound scripts (gas/certificates, gas/newsletter)
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          npm_config_yes: "true"
+        run: |
+          (cd gas/certificates && npx @google/clasp push --force)
+          (cd gas/newsletter && npx @google/clasp push --force)
+      - name: Clean up clasp credentials
+        if: always()
+        run: rm -f "$HOME/.clasprc.json" gas/*/.clasp.json

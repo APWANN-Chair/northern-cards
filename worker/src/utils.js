@@ -1,0 +1,80 @@
+/**
+ * Shared Web-standard utilities (zero runtime dependencies; runs on Cloudflare Workers & Node 22+).
+ */
+
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
+
+export function utf8Encode(str) {
+  return TEXT_ENCODER.encode(String(str));
+}
+
+export function utf8Decode(bytes) {
+  return TEXT_DECODER.decode(bytes);
+}
+
+export function base64UrlDecode(str) {
+  const padded = String(str).replace(/-/g, '+').replace(/_/g, '/')
+    + '='.repeat((4 - (String(str).length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function base64Encode(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+export function base64UrlEncode(input) {
+  const bytes = typeof input === 'string' ? utf8Encode(input) : input;
+  return base64Encode(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...extraHeaders,
+    },
+  });
+}
+
+/**
+ * Prevents Google Sheets formula injection (and preserves leading +1 phone numbers).
+ */
+export function sheetText(value) {
+  if (value === null || value === undefined) return '';
+  return typeof value === 'string' && /^[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
+/**
+ * Strips control/HTML angle characters, collapses whitespace, limits length, and applies sheetText.
+ */
+export function cleanText(value, maxLen = 200) {
+  const cleaned = String(value ?? '')
+    .replace(/[\x00-\x1f\x7f<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  return sheetText(cleaned);
+}
+
+export function normalizeEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (email.length > 254) return '';
+  return /^[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[a-z]{2,}$/.test(email) ? email : '';
+}
+
+export function constantTimeEqual(a, b) {
+  const bytesA = a instanceof Uint8Array ? a : utf8Encode(String(a || ''));
+  const bytesB = b instanceof Uint8Array ? b : utf8Encode(String(b || ''));
+  if (bytesA.length !== bytesB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < bytesA.length; i++) diff |= bytesA[i] ^ bytesB[i];
+  return diff === 0;
+}

@@ -60,9 +60,10 @@ export class FakeSpreadsheet {
 
 // Drive / Docs / Gmail fakes record what the script did.
 export function makeServices(ss, opts = {}) {
-  const log = { files: [], drafts: [], trashed: [], alerts: [], folders: [], docs: [], sent: [] };
+  const log = { files: [], drafts: [], draftUpdates: [], trashed: [], alerts: [], folders: [], docs: [], sent: [] };
+  const draftsById = {};
   let n = 0;
-  const blob = (name, data) => ({ name, data, setName(x) { this.name = x; return this; }, getName() { return this.name; }, getBytes() { return data; } });
+  const blob = (name, data, type = '') => ({ name, data, type, setName(x) { this.name = x; return this; }, getName() { return this.name; }, getBytes() { return data; }, getContentType() { return this.type; } });
   const file = (name, extra = {}) => {
     const id = 'file' + (++n) + 'xxxxxxxxxxxxxxxxxxxxxxxxxxxx';
     const f = {
@@ -156,7 +157,7 @@ export function makeServices(ss, opts = {}) {
       base64Encode: s => (typeof s === 'string' ? Buffer.from(s, 'utf8') : Buffer.from(s)).toString('base64'),
       base64EncodeWebSafe: s => Buffer.from(String(s), 'utf8').toString('base64url'),
       getUuid: () => '1234-5678',
-      newBlob: (data, type, name) => blob(name, data),
+      newBlob: (data, type, name) => blob(name, data, type),
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       getUuid: () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, () => Math.floor(Math.random() * 16).toString(16)),
     },
@@ -191,7 +192,24 @@ export function makeServices(ss, opts = {}) {
       },
     },
     GmailApp: {
-      createDraft(to, subject, body, o) { log.drafts.push({ to, subject, body, o }); return { getId: () => 'd' + log.drafts.length }; },
+      createDraft(to, subject, body, o) {
+        const entry = { to, subject, body, o };
+        log.drafts.push(entry);
+        const id = 'd' + log.drafts.length;
+        const draft = {
+          getId: () => id,
+          update(uTo, uSubject, uBody, uO) {
+            entry.to = uTo; entry.subject = uSubject; entry.body = uBody; entry.o = uO;
+            log.draftUpdates.push({ id, to: uTo, subject: uSubject, body: uBody, o: uO });
+            return draft;
+          },
+        };
+        draftsById[id] = draft;
+        return draft;
+      },
+      getDraft(id) { return draftsById[id] || null; },
+      getDrafts() { log.gmailDraftsChecked = (log.gmailDraftsChecked || 0) + 1; return Object.values(draftsById); },
+      getAliases() { log.gmailAliasesChecked = (log.gmailAliasesChecked || 0) + 1; return []; },
       sendEmail(...a) { log.sent.push(a); },
     },
     MimeType: { PDF: 'application/pdf' },
@@ -215,6 +233,7 @@ export function makeServices(ss, opts = {}) {
     },
     HtmlService: { createHtmlOutput: html => ({ html, setWidth() { return this; }, setHeight() { return this; } }) },
     Session: { getScriptTimeZone: () => 'America/Los_Angeles' },
+    Logger: { log: (...a) => { (log.logs = log.logs || []).push(a.join(' ')); } },
     console,
   };
   const addFile = (fo, name, data) => { const f = file(name, { data }); fo.files.push(f); files[f.id] = f; return f; };

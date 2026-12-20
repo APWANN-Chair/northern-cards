@@ -1,0 +1,133 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const ALWAYS_INCLUDE_EMAIL = 'apwann.chair@gmail.com';
+
+function unquoteYamlScalar(raw) {
+  let val = String(raw || '').trim();
+  if (!val) return '';
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    return val.slice(1, -1).trim();
+  }
+  const commentIdx = val.indexOf(' #');
+  if (commentIdx >= 0) val = val.slice(0, commentIdx).trim();
+  return val;
+}
+
+/**
+ * Zero-dependency extractor for officer Access emails from `officers.yml`.
+ * Uses `(officer.access_email || officer.email)` per officer and always includes `apwann.chair@gmail.com`.
+ */
+export function extractAccessEmails(yamlText) {
+  const lines = String(yamlText || '').split(/\r?\n/);
+  let inOfficers = false;
+  let current = null;
+  const officers = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    if (!inOfficers) {
+      if (/^officers\s*:/.test(trimmed)) inOfficers = true;
+      continue;
+    }
+
+    // Stop if another top-level key appears after officers:
+    if (/^[a-zA-Z_][a-zA-Z0-9_]*\s*:/.test(rawLine)) {
+      break;
+    }
+
+    if (/^\s*-\s+/.test(rawLine)) {
+      if (current) officers.push(current);
+      current = {};
+      const rest = rawLine.replace(/^\s*-\s+/, '');
+      const kv = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rest);
+      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
+      continue;
+    }
+
+    if (current) {
+      const kv = /^\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rawLine);
+      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
+    }
+  }
+  if (current) officers.push(current);
+
+  const seen = new Set();
+  const emails = [];
+  const add = (raw) => {
+    const email = String(raw || '').trim().toLowerCase();
+    if (!email || !email.includes('@') || seen.has(email)) return;
+    seen.add(email);
+    emails.push(email);
+  };
+
+  for (const officer of officers) {
+    add(officer.access_email || officer.email);
+  }
+  add(ALWAYS_INCLUDE_EMAIL);
+  return emails;
+}
+
+export function buildAccessPolicyPayload(emails, opts = {}) {
+  const name = opts.name || 'APWA Northern Nevada Board Officers';
+  const precedence = Number.isInteger(opts.precedence) ? opts.precedence : 1;
+  return {
+    name,
+    decision: 'allow',
+    precedence,
+    include: emails.map((email) => ({ email: { email } })),
+    exclude: [],
+    require: [],
+  };
+}
+
+export async function syncAccessPolicy(options = {}) {
+  const officersPath = options.officersPath
+    || path.resolve(import.meta.dirname, '..', '..', 'officers.yml');
+  const yamlText = fs.readFileSync(officersPath, 'utf8');
+  const emails = extractAccessEmails(yamlText);
+  const payload = buildAccessPolicyPayload(emails, options);
+
+  if (options.dryRun) {
+    return { dryRun: true, emails, payload };
+  }
+
+  const env = options.env || process.env;
+  const token = env.CLOUDFLARE_API_TOKEN;
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID;
+  const appId = env.ACCESS_APP_ID;
+  const policyId = env.ACCESS_POLICY_ID;
+
+  if (!token || !accountId || !appId || !policyId) {
+    throw new Error('Missing CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ACCESS_APP_ID, or ACCESS_POLICY_ID');
+  }
+
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/access/apps/${encodeURIComponent(appId)}/policies/${encodeURIComponent(policyId)}`;
+  const res = await fetchImpl(url, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.success) {
+    const msg = data?.errors?.[0]?.message || `HTTP ${res.status}`;
+    throw new Error(`Cloudflare Access policy sync failed: ${msg}`);
+  }
+  return { dryRun: false, emails, payload, result: data.result };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  const dryRun = process.argv.includes('--dry-run');
+  const idx = process.argv.indexOf('--officers');
+  const officersPath = idx > 0 ? path.resolve(process.argv[idx + 1]) : undefined;
+  const out = await syncAccessPolicy({ dryRun, officersPath });
+  console.log(JSON.stringify(out, null, 2));
+}

@@ -17,17 +17,33 @@ const SHEET_ROSTER = 'Attendees';
 const CK_HEAD = ['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'];
 const RO_HEAD = ['Reg #', 'Event', 'Date', 'Attendee', 'Additional attendees', 'Seats', 'Ticket', 'Dietary', 'Bought by', 'Email', 'Phone', 'Registered', 'Checked in', 'By', 'At', 'Attendee ID', 'Event ID'];
 
+function propSheetId_(key, fallback) {
+  return PropertiesService.getScriptProperties().getProperty(key) || fallback;
+}
 function hex_(bytes) { return bytes.map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
+function sha256Hex_(s) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)); }
+function constEq_(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 function keyOk_(k) {
   const p = PropertiesService.getScriptProperties().getProperty('ATTENDEES_PASSPHRASE') || '';
   if (!p || !k) return false;
-  return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'apwa-checkin:' + p, Utilities.Charset.UTF_8)) === k;
+  return constEq_(sha256Hex_('apwa-checkin:' + p), String(k));
+}
+function draftKeyOk_(k) {
+  if (keyOk_(k)) return true;
+  const p = PropertiesService.getScriptProperties().getProperty('DRAFT_API_KEY') || '';
+  if (!p || typeof k !== 'string' || !k) return false;
+  return constEq_(sha256Hex_(p), sha256Hex_(k));
 }
 // Square and other outside text written to a Sheet: a leading = + - @ would make it a formula (or mangle a +1 phone).
 function sheetText_(x) { return typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function sheet_(name, head, book) {
-  const ss = book || SpreadsheetApp.openById(SHEET_ID);
+  const ss = book || SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID));
   let sh = ss.getSheetByName(name);
   if (!sh) { sh = ss.insertSheet(name); sh.appendRow(head); sh.setFrozenRows(1); sh.getRange(1, 1, 1, head.length).setFontWeight('bold'); return sh; }
   // Header row deleted or cleared: put it back (above the data if row 1 holds data), so nothing is skipped.
@@ -52,6 +68,10 @@ function handle_(e) {
   if (LS_OPS[b.op]) return listserv_(b);   // public: listserv sign-up, confirmed by email
   if (b.op === 'sp-inquire') return locked_(function () { return spInquire_(b); });   // public: sponsor inquiry form
   if (b.op === 'fb-send') return locked_(function () { return fbSend_(b); });          // public: luncheon feedback form
+  if (b.op === 'draft-email') {
+    if (!draftKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return draftEmail_(b); });
+  }
   if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
   if (b.op === 'sp-list') return out_({ ok: true, sponsors: spList_() });   // for the table tents (build/attendees.mjs)
@@ -70,8 +90,10 @@ function handle_(e) {
 function read_(eventId) {
   const v = sheet_(SHEET_CHECKINS, CK_HEAD).getDataRange().getValues();
   const out = {};
-  for (let i = 1; i < v.length; i++) if (String(v[i][0]) === String(eventId))
-    out[v[i][2]] = { in: v[i][4] === true, by: v[i][5], at: v[i][6] instanceof Date ? v[i][6].toISOString() : String(v[i][6] || '') };
+  for (let i = 1; i < v.length; i++) if (String(v[i][0]) === String(eventId)) {
+    const at = lsDate_(v[i][6]);
+    out[v[i][2]] = { in: v[i][4] === true, by: v[i][5], at: at ? at.toISOString() : String(v[i][6] || '') };
+  }
   return out;
 }
 
@@ -84,8 +106,8 @@ function set_(c) {
   const row = [String(c.event), sheetText_(String(c.eventName || '')), String(c.id), sheetText_(String(c.name || '')), !!c.in, c.in ? sheetText_(String(c.by || '')) : '', c.in ? at : '', at];
   for (let i = 1; i < v.length; i++) {
     if (String(v[i][0]) === String(c.event) && String(v[i][2]) === String(c.id)) {
-      const last = v[i][7] instanceof Date ? v[i][7] : v[i][6];
-      const prev = last instanceof Date ? last.getTime() : 0;
+      const last = lsDate_(v[i][7]) || lsDate_(v[i][6]);
+      const prev = last ? last.getTime() : 0;
       if (at.getTime() < prev) return;   // an older tap arrived late; the newer one stands
       sh.getRange(i + 1, 1, 1, row.length).setValues([row]);
       markRoster_(c.event, c.id, row);
@@ -98,7 +120,7 @@ function set_(c) {
 
 function markRoster_(eventId, id, row) {
   if (!row) return;
-  const sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_ROSTER);
+  const sh = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID)).getSheetByName(SHEET_ROSTER);
   if (!sh) return;
   const v = sh.getDataRange().getValues();
   for (let i = 1; i < v.length; i++) if (String(v[i][15]) === String(id) && String(v[i][16]) === String(eventId)) {
@@ -170,12 +192,21 @@ function lsClean_(s, n) {
   s = String(s || '').replace(/[\x00-\x1f\x7f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
-function lsIsDate_(d) { return Object.prototype.toString.call(d) === '[object Date]'; }
-function lsRecent_(d, minutes) { return lsIsDate_(d) && Date.now() - d.getTime() < minutes * 60000; }
+const LS_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+function lsDate_(d) {
+  if (Object.prototype.toString.call(d) === '[object Date]') return isNaN(d.getTime()) ? null : d;
+  if (typeof d !== 'string') return null;
+  const s = d.trim();
+  if (!LS_ISO_RE.test(s)) return null;
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? null : dt;
+}
+function lsIsDate_(d) { return !!lsDate_(d); }
+function lsRecent_(d, minutes) { const dt = lsDate_(d); return !!dt && Date.now() - dt.getTime() < minutes * 60000; }
 function lsToken_() { return Utilities.getUuid().replace(/-/g, '').toLowerCase(); }
 function lsHtml_(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
-function lsBook_() { return SpreadsheetApp.openById(MEMBERS_SHEET_ID); }
+function lsBook_() { return SpreadsheetApp.openById(propSheetId_('MEMBERS_SHEET_ID', MEMBERS_SHEET_ID)); }
 function lsMembers_() {
   const sh = lsBook_().getSheetByName(SHEET_MEMBERS);
   if (!sh) throw new Error('the APWA Members Sheet has no "Members" tab');
@@ -296,8 +327,8 @@ function lsConfirm_(token, kind) {
   let i = -1;
   for (let k = 1; k < v.length; k++) if (String(v[k][SU_C.Token] || '') === token) { i = k; break; }
   if (i < 1 || v[i][SU_C.Status] !== 'Pending' || v[i][SU_C.Request] !== kind) return { ok: false, error: 'link' };
-  const req = v[i][SU_C.Requested];
-  if (!lsIsDate_(req) || Date.now() - req.getTime() > LS_LINK_DAYS * 86400000) {
+  const req = lsDate_(v[i][SU_C.Requested]);
+  if (!req || Date.now() - req.getTime() > LS_LINK_DAYS * 86400000) {
     su.getRange(i + 1, SU_C.Status + 1, 1, 1).setValues([['Expired']]);
     return { ok: false, error: 'expired' };
   }
@@ -331,8 +362,8 @@ function locked_(fn) {
   lock.waitLock(20000);
   try { return out_(fn()); } finally { lock.releaseLock(); }
 }
-function spBook_() { return SpreadsheetApp.openById(SPONSORS_SHEET_ID); }
-function spUrl_() { return 'https://docs.google.com/spreadsheets/d/' + SPONSORS_SHEET_ID + '/edit'; }
+function spBook_() { return SpreadsheetApp.openById(propSheetId_('SPONSORS_SHEET_ID', SPONSORS_SHEET_ID)); }
+function spUrl_() { return 'https://docs.google.com/spreadsheets/d/' + propSheetId_('SPONSORS_SHEET_ID', SPONSORS_SHEET_ID) + '/edit'; }
 function spSheet_() {
   const ss = spBook_();
   const existed = !!ss.getSheetByName(SHEET_SPONSORS);
@@ -370,8 +401,8 @@ function spList_() {
 // ---- Board page (cards site /board/): the Sponsors and Feedback tabs, passphrase only ----
 // A row is named by when it arrived plus its email and luncheon id, so a row moved by sorting is still found.
 function spRowKey_(r) {
-  const at = r[SP_C.Received];
-  return (at instanceof Date ? at.getTime() : String(at)) + '|' + String(r[SP_C.Email] || '').toLowerCase() + '|' + String(r[SP_C['Event ID']] || '');
+  const at = r[SP_C.Received], dt = lsDate_(at);
+  return (dt ? dt.getTime() : String(at)) + '|' + String(r[SP_C.Email] || '').trim().toLowerCase() + '|' + String(r[SP_C['Event ID']] || '').trim();
 }
 function spBoard_() {
   const sh = spBook_().getSheetByName(SHEET_SPONSORS), out = [];
@@ -381,9 +412,10 @@ function spBoard_() {
   for (let i = 1; i < v.length; i++) {
     const r = v[i];
     if (!t(r[SP_C.Company])) continue;
+    const rec = lsDate_(r[SP_C.Received]);
     out.push({ key: spRowKey_(r), company: t(r[SP_C.Company]), contact: t(r[SP_C.Contact]), email: t(r[SP_C.Email]), phone: t(r[SP_C.Phone]),
       luncheon: t(r[SP_C.Luncheon]), eventId: t(r[SP_C['Event ID']]), status: t(r[SP_C.Status]), amount: t(r[SP_C.Amount]), notes: t(r[SP_C.Notes]),
-      received: r[SP_C.Received] instanceof Date ? r[SP_C.Received].toISOString() : '' });
+      received: rec ? rec.toISOString() : '' });
   }
   return out;
 }
@@ -400,7 +432,7 @@ function spStatus_(b) {
 }
 // Per luncheon: how many answered, the average ratings, comments and topics wanted. Names and emails stay in the Sheet.
 function fbBoard_() {
-  const sh = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_FEEDBACK), by = {}, order = [];
+  const sh = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID)).getSheetByName(SHEET_FEEDBACK), by = {}, order = [];
   if (!sh) return [];
   const v = sh.getDataRange().getValues();
   for (let i = 1; i < v.length; i++) {
@@ -410,7 +442,7 @@ function fbBoard_() {
     if (!by[id].n && order.indexOf(id) < 0) order.push(id);
     e.n++; e.overall += Number(r[3]);
     if (r[4] !== '' && r[4] != null) { e.speaker += Number(r[4]); e.sn++; }
-    const when = r[0] instanceof Date ? r[0].toISOString() : '';
+    const wd = lsDate_(r[0]), when = wd ? wd.toISOString() : '';
     if (String(r[5] || '').trim()) e.comments.push({ at: when, overall: Number(r[3]), text: String(r[5]).replace(/^'/, '').trim() });
     if (String(r[6] || '').trim()) e.topics.push(String(r[6]).replace(/^'/, '').trim());
     if (when > e.last) e.last = when;
@@ -476,7 +508,7 @@ const FB_SUMMARY_FORMULA = '=QUERY(Feedback!A:I, "select C, count(D), avg(D), av
 
 function fbSheet_() {
   const sh = sheet_(SHEET_FEEDBACK, FB_HEAD);
-  const ss = SpreadsheetApp.openById(SHEET_ID);
+  const ss = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID));
   if (!ss.getSheetByName(SHEET_FB_SUMMARY)) ss.insertSheet(SHEET_FB_SUMMARY).getRange(1, 1).setFormula(FB_SUMMARY_FORMULA);
   return sh;
 }
@@ -499,6 +531,69 @@ function fbSend_(b) {
   return { ok: true };
 }
 
+// ---- Gmail draft op (authenticated: board passphrase OR DRAFT_API_KEY) ---------------------------
+// Creates or updates a Gmail draft in the deploying account (APWANN.Chair@gmail.com). Never sends email.
+// When eventKey is provided, stores DRAFT_ID_<eventKey> in Script Properties so regenerating updates in place.
+function draftEmail_(b) {
+  const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!subject) return { ok: false, error: 'subject' };
+  let to = '';
+  if (b.to != null && String(b.to).trim() !== '') {
+    const parts = String(b.to).split(',').map(lsEmail_);
+    if (parts.some(function (x) { return !x; })) return { ok: false, error: 'to' };
+    to = parts.join(',');
+  }
+  const rawEventKey = b.eventKey == null ? '' : String(b.eventKey).trim();
+  const eventKey = rawEventKey.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  if (rawEventKey && !eventKey) return { ok: false, error: 'eventKey' };
+  const body = String(b.body != null ? b.body : (b.text != null ? b.text : ''));
+  const htmlBody = b.htmlBody != null ? String(b.htmlBody) : (b.html != null ? String(b.html) : '');
+  const blobs = [];
+  if (b.attachments != null) {
+    if (!Array.isArray(b.attachments) || b.attachments.length > 10) return { ok: false, error: 'attachments' };
+    for (let i = 0; i < b.attachments.length; i++) {
+      const att = b.attachments[i];
+      if (!att || typeof att !== 'object') return { ok: false, error: 'attachment' };
+      const filename = String(att.filename || '').trim();
+      if (!filename || filename.length > 120 || filename.indexOf('..') >= 0 || !/^[A-Za-z0-9 ._()-]+\.png$/i.test(filename)) {
+        return { ok: false, error: 'attachment-filename' };
+      }
+      const mimeType = String(att.mimeType || '').trim().toLowerCase();
+      if (mimeType !== 'image/png') return { ok: false, error: 'attachment-type' };
+      const rawData = String(att.data != null ? att.data : (att.content != null ? att.content : '')).replace(/\s+/g, '');
+      if (!rawData || rawData.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawData) || rawData.length > 14000000) {
+        return { ok: false, error: 'attachment-data' };
+      }
+      blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), 'image/png', filename));
+    }
+  }
+  const opts = { name: LS_FROM };
+  if (htmlBody) opts.htmlBody = htmlBody;
+  if (blobs.length) opts.attachments = blobs;
+  if (b.replyTo != null && String(b.replyTo).trim() !== '') {
+    const rt = lsEmail_(b.replyTo);
+    if (!rt) return { ok: false, error: 'replyTo' };
+    opts.replyTo = rt;
+  }
+  const props = PropertiesService.getScriptProperties();
+  const propKey = eventKey ? 'DRAFT_ID_' + eventKey : '';
+  const savedId = propKey ? (props.getProperty(propKey) || '') : '';
+  let draft = null, updated = false;
+  if (savedId) {
+    try {
+      const existing = GmailApp.getDraft(savedId);
+      if (existing) {
+        draft = existing.update(to, subject, body, opts) || existing;
+        updated = true;
+      }
+    } catch (e) { /* draft was deleted or inaccessible; create a new one */ }
+  }
+  if (!draft) draft = GmailApp.createDraft(to, subject, body, opts);
+  const draftId = draft.getId();
+  if (propKey && draftId) props.setProperty(propKey, draftId);
+  return { ok: true, draftId: draftId, updated: updated, eventKey: eventKey || '' };
+}
+
 // Run this once from the editor (select setup, click Run) to create the tabs and grant access.
 function setup() {
   // Also tidies older rows: anyone not checked in gets By and At cleared.
@@ -506,7 +601,7 @@ function setup() {
   for (let i = 1; i < v.length; i++) if (v[i][4] !== true && (v[i][5] || v[i][6])) {
     ck.getRange(i + 1, 6, 1, 3).setValues([['', '', v[i][7] || v[i][6] || '']]);
   }
-  const ro = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_ROSTER);
+  const ro = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID)).getSheetByName(SHEET_ROSTER);
   if (ro) {
     const w = ro.getDataRange().getValues();
     if (w.length && w[0][0] === 'Reg #') for (let i = 1; i < w.length; i++) if (w[i][12] !== 'Yes' && (w[i][13] || w[i][14])) ro.getRange(i + 1, 14, 1, 2).setValues([['', '']]);
@@ -520,6 +615,7 @@ function setup() {
   catch (e) { Logger.log('Sponsors: cannot use the Sponsors List Sheet (' + (e && e.message || e) + '). Check SPONSORS_SHEET_ID and share the Sheet with this Google account as an editor.'); }
   fbSheet_();
   MailApp.getRemainingDailyQuota();   // asks for the send-email permission now
+  if (typeof GmailApp !== 'undefined' && GmailApp.getAliases) GmailApp.getAliases();   // asks for the Gmail draft permission at install time
   const p = PropertiesService.getScriptProperties().getProperty('ATTENDEES_PASSPHRASE');
   Logger.log(p ? 'Ready. The passphrase is set.' : 'Tabs created. Now add the ATTENDEES_PASSPHRASE script property.');
 }

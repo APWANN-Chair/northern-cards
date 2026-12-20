@@ -153,11 +153,15 @@ function nlMembers_() {
   return out;
 }
 
+function nlPropSheetId_(key, fallback) {
+  return PropertiesService.getScriptProperties().getProperty(key) || fallback;
+}
+
 // Company names of the Paid or Thanked sponsors of one luncheon (Sponsors List Sheet).
 function nlSponsors_(eventId, date) {
   const month = /^(\d{4})-(\d{2})/.test(String(date || '')) ? 'm' + String(date).slice(0, 4) + String(date).slice(5, 7) : '';   // the id used before the Square event existed
   try {
-    const sh = SpreadsheetApp.openById(NL_SPONSORS_SHEET_ID).getSheetByName('Sponsors');
+    const sh = SpreadsheetApp.openById(nlPropSheetId_('SPONSORS_SHEET_ID', NL_SPONSORS_SHEET_ID)).getSheetByName('Sponsors');
     if (!sh || !eventId) return [];
     const v = sh.getDataRange().getValues(), h = v[0].map(function (x) { return String(x).trim(); });
     const ce = h.indexOf('Event ID'), cs = h.indexOf('Status'), cc = h.indexOf('Company');

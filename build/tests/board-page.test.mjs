@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 
 const BUILD = path.resolve(import.meta.dirname, '..');
 const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
 const cards = fs.readFileSync(path.join(BUILD, 'template.html'), 'utf8');
 const builder = fs.readFileSync(path.join(BUILD, 'build.mjs'), 'utf8');
+const swTemplate = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
 
 test('board page: tabs, passphrase from the cards, no data embedded, not indexed', () => {
   assert.match(src, /<meta name="robots" content="noindex">/);
@@ -43,9 +45,112 @@ test('cards page: no Attendees tab; old #attendees links forward to the board pa
   assert.match(cards, /addEventListener\('hashchange',go\)/);
 });
 
-test('service worker saves board/ so the board page and old #attendees icons open offline', () => {
-  assert.match(builder, /const core = \['\.\/', 'index\.html', 'board\/'/);
+test('service worker excludes board/ from CORE and caches board/ non-fatally on install when reachable', () => {
+  assert.match(builder, /const core = \['\.\/', 'index\.html',/);
+  assert.doesNotMatch(builder, /const core = \[[^\]]*'board\/'/);
   assert.match(builder, /\.update\(boardPage\)/, 'a board page change makes a new service worker version');
+  assert.match(swTemplate, /res && res\.ok && !res\.redirected/);
+});
+
+function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl }) {
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+    .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, call, api, setKey: k => { KEY = k; } };');
+  const ctx = vm.createContext({
+    location: { hostname, hash: '', protocol: 'https:', assign() {} },
+    history: { replaceState() {} },
+    document: { querySelector: () => null, querySelectorAll: () => [], visibilityState: 'visible' },
+    navigator: {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    fetch: fetchImpl,
+    addEventListener() {},
+    removeEventListener() {},
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    URL,
+    encodeURIComponent,
+  });
+  vm.runInContext(js, ctx);
+  return ctx.__test;
+}
+
+test('board.html: ACCESS_MODE is gated solely on CK.startsWith("/api/board"), never hostname, and GAS redirects do not 401', async () => {
+  assert.doesNotMatch(src, /ACCESS_MODE[^\n]*location\.hostname/);
+  const calls = [];
+  const gasUrl = 'https://script.google.com/macros/s/AKfycb123/exec';
+  const b = loadBoardHelpers(gasUrl, {
+    hostname: 'apwann.org',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        redirected: true,
+        async json() { return { ok: true, sponsors: [], statuses: [] }; },
+        async text() { return JSON.stringify({ ok: true, checks: {} }); },
+      };
+    },
+  });
+  b.setKey('hash-key');
+  assert.equal(b.ACCESS_MODE, false);
+  await b.call('sp-board');
+  await b.api({ op: 'get', event: 'EV1' });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, gasUrl);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { op: 'sp-board', key: 'hash-key' });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { key: 'hash-key', op: 'get', event: 'EV1' });
+});
+
+test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints', async () => {
+  const calls = [];
+  const b = loadBoardHelpers('/api/board', {
+    hostname: 'apwann.org',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        redirected: false,
+        async json() { return { ok: true }; },
+        async text() { return JSON.stringify({ ok: true, checks: {} }); },
+      };
+    },
+  });
+  assert.equal(b.ACCESS_MODE, true);
+  await b.call('sp-board');
+  await b.call('sp-status', { row: '1|a@b.com|EV1', status: 'Paid' });
+  await b.call('fb-board');
+  await b.api({ op: 'get', event: 'EV 1' });
+  await b.api({ op: 'set', event: 'EV 1', changes: [{ id: 'a1', in: true }] });
+
+  assert.equal(calls[0].url, '/api/board/sponsors');
+  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[1].url, '/api/board/sponsors/status');
+  assert.equal(calls[1].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].init.body), { row: '1|a@b.com|EV1', status: 'Paid' });
+  assert.equal(calls[2].url, '/api/board/feedback');
+  assert.equal(calls[2].init, undefined);
+  assert.equal(calls[3].url, '/api/board/attendees?eventId=EV%201');
+  assert.equal(calls[3].init, undefined);
+  assert.equal(calls[4].url, '/api/board/checkin');
+  assert.equal(calls[4].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[4].init.body), { event: 'EV 1', changes: [{ id: 'a1', in: true }] });
+});
+
+test('build.mjs: checkin_url validation accepts GAS exec URLs and /api/board', () => {
+  const m = /if \(checkin && !\/(.+)\/\.test\(checkin\)\)/.exec(builder);
+  assert.ok(m, 'checkin_url validation regex present');
+  const re = new RegExp(m[1]);
+  assert.equal(re.test('https://script.google.com/macros/s/AKfycb123_abc-XYZ/exec'), true);
+  assert.equal(re.test('/api/board'), true);
+  assert.equal(re.test('https://evil.example.com/exec'), false);
+  assert.equal(re.test('/api/public'), false);
 });
 
 test('board page: home-screen icon and web-app meta tags match the cards page', () => {

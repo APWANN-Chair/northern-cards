@@ -91,8 +91,20 @@ const TABS=['sponsors','feedback','attendees'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
 let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,PENDING=0,FRESH=false,LOADING=null;
 const CACHE='apwa-board-cache';
+const ACCESS_MODE=typeof CK==='string'&&CK.startsWith('/api/board');
+function boardFetch(op,payload){
+  if(!ACCESS_MODE)return fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},payload||{}))});
+  const base=CK.replace(/\/+$/,'');
+  if(op==='sp-board')return fetch(base+'/sponsors');
+  if(op==='fb-board')return fetch(base+'/feedback');
+  if(op==='get')return fetch(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
+  const path=op==='sp-status'?'/sponsors/status':'/checkin';
+  const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
+  return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+}
 async function call(op,extra){
-  const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},extra||{}))});
+  const r=await boardFetch(op,extra);
+  if(r.status===401||(ACCESS_MODE&&r.redirected)){const e=new Error('HTTP 401');e.status=401;throw e}
   const j=await r.json();
   if(!j.ok&&j.error==='key'){lock();throw new Error('key')}
   return j;
@@ -111,7 +123,42 @@ async function refresh(){
     const n2=$('#up');if(n2)n2.textContent='· Up to date';
   }catch(e){if(e.message!=='key'){const n3=$('#up');if(n3)n3.textContent='· Could not refresh, showing the last copy'}}
 }
-function lock(msg){PW=null;KEY=null;SP=null;FB=null;ATT=null;FRESH=false;stopPoll();store(PASS,null);store(CACHE,null);login(msg||'')}
+async function wipeCaches(){
+  store(PASS,null);store(CACHE,null);
+  try{
+    for(let i=localStorage.length-1;i>=0;i--){
+      const k=localStorage.key(i);
+      if(k&&(k.startsWith('apwa-board-')||k==='apwa-att-cache'))localStorage.removeItem(k);
+    }
+  }catch(_){}
+  if(typeof indexedDB!=='undefined'&&indexedDB.databases){
+    try{
+      const dbs=await indexedDB.databases();
+      await Promise.all((dbs||[]).filter(d=>d&&d.name&&d.name.startsWith('apwa-board-')).map(d=>new Promise(res=>{
+        const req=indexedDB.deleteDatabase(d.name);req.onsuccess=req.onerror=req.onblocked=()=>res();
+      })));
+    }catch(_){}
+  }
+  const sw=navigator.serviceWorker&&navigator.serviceWorker.controller;
+  if(sw){
+    await new Promise(res=>{
+      let done=false;const fin=()=>{if(!done){done=true;res()}};
+      setTimeout(fin,400);
+      try{
+        const mc=typeof MessageChannel!=='undefined'?new MessageChannel():null;
+        if(mc){mc.port1.onmessage=fin;sw.postMessage({type:'WIPE_BOARD_CACHE'},[mc.port2])}
+        else{sw.postMessage({type:'WIPE_BOARD_CACHE'});fin()}
+      }catch(_){try{sw.postMessage({type:'WIPE_BOARD_CACHE'})}catch(__){}fin()}
+    });
+  }
+}
+function lock(msg){
+  PW=null;KEY=null;SP=null;FB=null;ATT=null;FRESH=false;stopPoll();
+  store(PASS,null);store(CACHE,null);
+  const wiping=wipeCaches();
+  if(ACCESS_MODE&&!msg){wiping.then(()=>{location.assign('/cdn-cgi/access/logout')});return}
+  login(msg||'');
+}
 function nav(){
   return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
     +'<a href="#" id="lk" class="lock">Lock</a></nav>';
@@ -185,7 +232,7 @@ function boardTab(){
   if(SP&&FB){if(TAB==='feedback')showFeedback();else showSponsors();if(!FRESH&&!LOADING)refresh();return}
   page('<p class="card small">Loading…</p>');
   loadBoard().then(()=>{if(TAB!=='attendees')show()})
-    .catch(e=>{if(e.message!=='key'&&TAB!=='attendees')page('<p class="card err">Could not load. Check your connection and reload.</p>')});
+    .catch(e=>{if(e.message!=='key'&&TAB!=='attendees')page('<p class="card err">'+(e.status===401?'Access session expired. Reload to sign in again.':'Could not load. Check your connection and reload.')+'</p>')});
 }
 function show(){stopPoll();if(TAB==='attendees')showAttendees();else boardTab()}
 
@@ -194,6 +241,7 @@ let ATT=null,SH={ev:null,checks:{},status:''},POLL=null,ONLINE=null;
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function unlock(pass){
   const r=await fetch('../attendees.enc.json',{cache:'no-store'});
+  if(r.status===401)throw new Error('auth');
   if(!r.ok)throw new Error(r.status===404?'notset':'net');
   const j=await r.json();
   const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
@@ -201,7 +249,7 @@ async function unlock(pass){
   let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(j.iv)},key,b64(j.data))}catch(_){throw new Error('pass')}
   return JSON.parse(new TextDecoder().decode(pt));
 }
-const attErr=e=>e.message==='pass'?'That passphrase did not work.':e.message==='notset'?'The attendee list is not set up yet.':'Could not load the list. Check your connection and try again.';
+const attErr=e=>e.message==='pass'?'That passphrase did not work.':e.message==='auth'?'Access session expired. Reload to sign in again.':e.message==='notset'?'The attendee list is not set up yet.':'Could not load the list. Check your connection and try again.';
 // Shared check-in: taps are queued on the phone, sent to the chapter's Google Sheet, and every phone
 // re-reads the Sheet every few seconds. With no connection, taps wait in the queue and go when it's back.
 function pend(){try{return JSON.parse(stored('apwa-ck-q')||'[]')}catch(_){return[]}}
@@ -219,14 +267,15 @@ function whoIn(ev,id){
   return 'Checked in'+(s.by?' by '+s.by:'')+(t?' at '+t:'');
 }
 async function api(body){
-  const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:KEY},body))});
+  const r=await boardFetch(body&&body.op,body);
+  if(r.status===401||(ACCESS_MODE&&r.redirected)){const e=new Error('HTTP 401 (session expired)');e.status=401;throw e}
   const t=await r.text();let j;
   try{j=JSON.parse(t)}catch(_){const m=/(?:Error|Exception)[^<]{0,160}/.exec(t.replace(/<[^>]+>/g,' '));throw new Error('HTTP '+r.status+(m?' '+m[0].trim():' (not JSON)'))}
   if(!j.ok)throw new Error(j.error||'fail');return j;
 }
 let syncing=false;
 async function sync(ev,redraw){
-  if(!CK||!KEY||syncing)return;
+  if(!CK||(!KEY&&!ACCESS_MODE)||syncing)return;
   syncing=true;const q=pend();
   try{
     const j=q.length?await api({op:'set',event:ev,changes:q}):await api({op:'get',event:ev});
@@ -234,7 +283,9 @@ async function sync(ev,redraw){
     SH={ev:ev,checks:j.checks||{},status:'Shared check-in · synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'})};
   }catch(e){
     const n=pend().length;
+    const expired=e.status===401||/\b401\b/.test(e.message);
     SH.status=e.message==='key'?'Shared check-in is not accepting this passphrase. Ask whoever manages the Sheet.'
+      :expired?'Session expired — reload to sign in again'+(n?' · '+n+' check-in'+(n>1?'s':'')+' preserved offline':'')
       :(navigator.onLine?'Shared check-in: trying again… ('+e.message+')':'No connection')+(n?' · '+n+' check-in'+(n>1?'s':'')+' waiting to send':'');
   }finally{syncing=false}
   if(redraw)redraw();
