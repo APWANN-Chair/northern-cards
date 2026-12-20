@@ -1,5 +1,5 @@
 // Makes Register_QR_NorthernBranch.png: a green QR code, styled like the listserv and sponsor codes,
-// that opens https://apwann-chair.github.io/northern-cards/register/ . That page always forwards to the
+// that opens https://apwann.org/register/ . That page always forwards to the
 // next event's registration on Square Online, so this image never needs to change.
 // Run once: node make-register-qr.mjs
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const URL_ = 'https://apwann-chair.github.io/northern-cards/register/';
+const URL_ = 'https://apwann.org/register/';
 const GREEN = [0x38, 0x8e, 0x3c];      // the lightest green that still scans reliably
 const OUT = path.join(ROOT, 'Register_QR_NorthernBranch.png');
 

@@ -125,6 +125,7 @@ test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints'
     },
   });
   assert.equal(b.ACCESS_MODE, true);
+  assert.match(b.nav(), />Sign out</);
   await b.call('sp-board');
   await b.call('sp-status', { row: '1|a@b.com|EV1', status: 'Paid' });
   await b.call('fb-board');

@@ -196,10 +196,15 @@ function lock(msg){
 }
 function nav(){
   return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
-    +'<a href="#" id="lk" class="lock">Lock</a></nav>';
+    +'<a href="#" id="lk" class="lock">'+(ACCESS_MODE?'Sign out':'Lock')+'</a></nav>';
 }
 function wireNav(){
-  $('#lk').onclick=e=>{e.preventDefault();lock()};
+  $('#lk').onclick=e=>{
+    e.preventDefault();
+    const n=pend().length;
+    if(n&&!confirm('You have '+n+' offline check-in'+(n===1?'':'s')+' waiting to sync. Sign out anyway? (Your unsent check-ins will stay queued on this device until you sign back in.)'))return;
+    lock();
+  };
   document.querySelectorAll('nav a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.t;history.replaceState(null,'','#'+TAB);show()});
 }
 function page(html){$('#v').innerHTML=nav()+html;wireNav()}

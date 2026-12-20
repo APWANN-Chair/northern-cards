@@ -7,19 +7,19 @@ A digital business card for each Northern Branch officer (APWA Nevada Chapter, 2
 - **Card web page:** the cards as one web page, with a tab for each officer, hosted on GitHub Pages. Officers open it on their phone and add it to the home screen. The source file is `index.html`.
 - **Card images (PNG):** one per officer, named `APWA_Card_First_Last.png`. These are a backup for anyone who cannot open the link.
 
-**Card web address:** https://apwann-chair.github.io/northern-cards/
+**Card web address:** https://apwann.org/
 
 ## What each card has
 
 - Your name, title, company, and address.
 - Call and Email buttons, each with a Copy button. If a button does nothing on your device, use Copy.
 - **Save contact** QR code: the other person scans it with their phone camera and taps Add Contact.
-- **Join the listserv** QR code: scanning it opens the sign-up page, https://apwann-chair.github.io/northern-cards/join/, where people join or leave the Northern Nevada Branch listserv (the APWA Members Google Sheet). See **Listserv sign-up** below.
-- **Sponsor a luncheon** QR code: scanning it opens the sponsor page, https://apwann-chair.github.io/northern-cards/sponsor/, a short form whose inquiries land on the Sponsors List Sheet and in the sponsor contact's inbox (see **Sponsors** below). The image is `Sponsor_QR_NorthernBranch.png`.
+- **Join the listserv** QR code: scanning it opens the sign-up page, https://apwann.org/join/, where people join or leave the Northern Nevada Branch listserv (the APWA Members Google Sheet). See **Listserv sign-up** below.
+- **Sponsor a luncheon** QR code: scanning it opens the sponsor page, https://apwann.org/sponsor/, a short form whose inquiries land on the Sponsors List Sheet and in the sponsor contact's inbox (see **Sponsors** below). The image is `Sponsor_QR_NorthernBranch.png`.
 
 ## Put your card on your phone's home screen
 
-1. Open your personal address in your phone's browser. It is the card address plus your name, for example `https://apwann-chair.github.io/northern-cards/#kelly-dustin`.
+1. Open your personal address in your phone's browser. It is the card address plus your name, for example `https://apwann.org/#kelly-dustin`.
 2. **iPhone (Safari):** tap Share, then Add to Home Screen, then Add.
 3. **Android (Chrome):** tap the three-dot menu, then Add to Home screen, then Add.
 4. Tap the new icon any time to pull up your card. Turn the screen brightness up when someone scans it.
@@ -49,19 +49,19 @@ Below the card is a box with the next branch event, with a countdown ("In 8 days
 
 ## Register QR code
 
-Under the event box is a green **Register for the next luncheon** QR code. The same image is `Register_QR_NorthernBranch.png`, which can go on slides, flyers, or table tents. It opens https://apwann-chair.github.io/northern-cards/register/, and that page forwards to the registration page of the next upcoming event on Square Online. The daily rebuild keeps it pointing at the right event, so the QR code never needs to change or be reprinted. Scans are counted in GoatCounter as `event/register-qr`.
+Under the event box is a green **Register for the next luncheon** QR code. The same image is `Register_QR_NorthernBranch.png`, which can go on slides, flyers, or table tents. It opens https://apwann.org/register/, and that page forwards to the registration page of the next upcoming event on Square Online. The daily rebuild keeps it pointing at the right event, so the QR code never needs to change or be reprinted. Scans are counted in GoatCounter as `event/register-qr`.
 
 To recreate the image (only if the design should change): `cd build && node make-register-qr.mjs`.
 
 ## Luncheon table tents
 
-For every upcoming event, a printable table tent is made automatically at https://apwann-chair.github.io/northern-cards/table-tents/. Each one is a single letter page that folds in half along the dashed line, with the event name, date, and place on both sides, plus four QR codes: **Register for next month** (green), **Join the listserv** (navy), **Sponsor a luncheon** (red) and **How was lunch?** (teal, the feedback page). Confirmed and paid sponsors of that luncheon are listed along the bottom as "Thank you to our sponsors" (from the Sponsors List Sheet). Print at actual size. New tents appear within a day of adding an event in Square Online, and past ones are removed. Every QR code is checked before a tent is published.
+For every upcoming event, a printable table tent is made automatically at https://apwann.org/table-tents/. Each one is a single letter page that folds in half along the dashed line, with the event name, date, and place on both sides, plus four QR codes: **Register for next month** (green), **Join the listserv** (navy), **Sponsor a luncheon** (red) and **How was lunch?** (teal, the feedback page). Confirmed and paid sponsors of that luncheon are listed along the bottom as "Thank you to our sponsors" (from the Sponsors List Sheet). Print at actual size. New tents appear within a day of adding an event in Square Online, and past ones are removed. Every QR code is checked before a tent is published.
 
 The green code skips any event that has already started. So at a luncheon, scanning it opens registration for the following one.
 
 ## Attendees tab (board only)
 
-The **Attendees** tab is on the board page (https://apwann-chair.github.io/northern-cards/board/#attendees; see Board page below). It used to be the last tab on the cards: old links and home-screen icons for the cards' `#attendees` forward to it, and phones keep their saved passphrase, ticks and unsent ticks. It lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
+The **Attendees** tab is on the board page (https://apwann.org/board/#attendees; see Board page below). It used to be the last tab on the cards: old links and home-screen icons for the cards' `#attendees` forward to it, and phones keep their saved passphrase, ticks and unsent ticks. It lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
 
 - It opens only with the **board passphrase**. Each phone can remember it. **Lock** forgets it on that phone.
 - **Offline:** once a phone has opened the board page or the cards with a signal, the page and the last copy of the list open with no signal, and ticks wait to send (the cards' service worker covers the whole site).
@@ -72,7 +72,7 @@ The **Attendees** tab is on the board page (https://apwann-chair.github.io/north
 
 ## Board page (Sponsors, Feedback and Attendees)
 
-Board members open https://apwann-chair.github.io/northern-cards/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once (phones that saved it on the cards' old Attendees tab open straight away). **Lock** forgets it on that phone.
+Board members open https://apwann.org/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once (phones that saved it on the cards' old Attendees tab open straight away). **Lock** forgets it on that phone.
 
 - **Sponsors:** every inquiry from the sponsor form, grouped by luncheon, with call and email links. Change a sponsor's **Status** (Inquiry, Confirmed, Paid, Thanked, Declined) from the dropdown; it is saved to the **Sponsors List** Sheet at once. The Sheet stays the record.
 - **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. Names and emails are not shown (they stay on the Feedback tab of Luncheon Registration).
@@ -104,7 +104,7 @@ Order: when a change touches both the website and `checkin.gs`, let the website 
 
 ## Listserv sign-up
 
-The **Join the listserv** QR code and https://apwann-chair.github.io/northern-cards/join/ let people join or leave the listserv themselves. The list is the **APWA Members** Google Sheet (owned by APWANN.Chair, in the chapter's Drive), and the sign-up page edits it directly.
+The **Join the listserv** QR code and https://apwann.org/join/ let people join or leave the listserv themselves. The list is the **APWA Members** Google Sheet (owned by APWANN.Chair, in the chapter's Drive), and the sign-up page edits it directly.
 
 - **Join:** people enter name, email and (optionally) organization. They get an email from APWANN.Chair@gmail.com with a link, and only when they click it (within 7 days) is a row added to the **Members** tab (Name, E-mail Address). So no one can sign up someone else. An address already on Members gets the same "Check your email" answer on the page (so the page never reveals who is on the list), and an email saying it is already on the list; nothing is added.
 - **Leave:** the same page has **Leave the listserv**. They enter their address and confirm by the emailed link; then their row is deleted from **Members**. The page gives the same answer whether or not an address is on the list.
@@ -118,7 +118,7 @@ The **Join the listserv** QR code and https://apwann-chair.github.io/northern-ca
 
 ## Sponsors
 
-The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apwann-chair.github.io/northern-cards/sponsor/. People give their name, company, email, phone (optional), the luncheon they are interested in, and a message.
+The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apwann.org/sponsor/. People give their name, company, email, phone (optional), the luncheon they are interested in, and a message.
 
 - **Each inquiry** becomes a row on the **Sponsors** tab of the **Sponsors List** Google Sheet (Status **Inquiry**) and an email to the sponsor contact, who replies to the sponsor directly (Reply goes to the sponsor). The sponsor contact is the script property `SPONSOR_EMAIL` in the **APWA Check-In** project (Project Settings > Script properties); without it, Frankie Vigil's address is used. The Sponsors List Sheet is separate from Luncheon Registration so it can be shared with the sponsor contact (as an editor) without sharing registrations or feedback. Its ID is `SPONSORS_SHEET_ID` in `checkin.gs`, `CERT_SPONSORS_SHEET_ID` in `certificates.gs` and `NL_SPONSORS_SHEET_ID` in `newsletter.gs`; a test checks the three match.
 - **Months:** the form offers every luncheon month through `fiscal_year_end` in `officers.yml`, skipping `no_luncheon_months` (April, August, September), even before the event is on Square, and a sponsor can choose up to 2. Each month is its own row. Rows for a month without an event use the Event ID `m` + year + month (for example `m202705`); once the Square event for that month exists, table tents and the newsletter match those sponsors to it by themselves. Change `fiscal_year_end` each year.
@@ -132,7 +132,7 @@ The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apw
 
 ## Luncheon feedback
 
-The teal **How was lunch?** QR code on the table tents, and a line at the end of every PDH certificate email, open https://apwann-chair.github.io/northern-cards/feedback/. It takes about a minute: overall rating (1-5, required), speaker and topic rating (1-5), comments, topics wanted next, and an optional name and email. The page picks the most recent luncheon (the luncheon day itself counts); the certificate email link picks that luncheon.
+The teal **How was lunch?** QR code on the table tents, and a line at the end of every PDH certificate email, open https://apwann.org/feedback/. It takes about a minute: overall rating (1-5, required), speaker and topic rating (1-5), comments, topics wanted next, and an optional name and email. The page picks the most recent luncheon (the luncheon day itself counts); the certificate email link picks that luncheon.
 
 - Responses go to the **Feedback** tab of the Luncheon Registration Sheet. **Feedback summary** shows, for each luncheon, the number of responses and the average ratings, newest first.
 - To leave the link out of certificate emails, set **Feedback link in email** to **No** on PDH Settings.
@@ -144,7 +144,7 @@ The join/leave, sponsor and feedback forms can use Cloudflare Turnstile, a free 
 
 **Turn it on (once), in this order:**
 
-1. **Make the widget.** Go to [dash.cloudflare.com](https://dash.cloudflare.com) and sign up for a free account with the chapter email (APWANN.Chair@gmail.com). Open **Turnstile > Add widget**: name **APWA forms**, hostname **apwann-chair.github.io**, widget mode **Managed**. Click **Create**. Cloudflare shows a **site key** and a **secret key**.
+1. **Make the widget.** Go to [dash.cloudflare.com](https://dash.cloudflare.com) and sign up for a free account with the chapter email (APWANN.Chair@gmail.com). Open **Turnstile > Add widget**: name **APWA forms**, hostnames **apwann.org** and **apwann-chair.github.io**, widget mode **Managed**. Click **Create**. Cloudflare shows a **site key** and a **secret key**.
 2. **Update the check-in script first.** Paste the current `build/checkin.gs` into the **APWA Check-In** project, run **setup**, and deploy a new version (see [which file goes where](#google-apps-script-which-file-goes-where)).
 3. **Site key:** in `officers.yml`, set `turnstile_sitekey: "..."` to the site key and commit. The site key is public and safe to commit. Wait for the **Build cards** run to finish (Actions tab); the pages then show the check.
 4. **Secret key:** in the **APWA Check-In** project, open **Project Settings > Script properties > Add script property**: name `TURNSTILE_SECRET`, value the secret key, then **Save**. The secret key goes **only** there, never in this repository or anywhere public. It takes effect at once (no redeploy).
@@ -167,7 +167,7 @@ It contains the chair's note; the **next luncheon** (name, date, place, topic, s
 
 Gmail lets a regular account email about 500 recipients a day. The menu warns at 450 members; above that, send in two batches or use List Sender.
 
-**Install (once):** open the APWA Members Sheet > **Extensions > Apps Script** (the project is called **Newsletter** under My Projects), click **+ > Script**, name it `newsletter`, paste `build/newsletter.gs` (raw: https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/newsletter.gs), save, and reload the Sheet. Then **Services (+) > Gmail API > Add** (required once the list is over 50: Apps Script's own mail functions allow only 50 recipients on a message, so larger drafts are saved through the Gmail API; it also adds the account's Gmail signature). The first run asks for permissions (Gmail drafts, reading the Sponsors List Sheet and the public event and job lists). The jobs list comes from https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json, published by the jobs board's weekly refresh.
+**Install (once):** open the APWA Members Sheet > **Extensions > Apps Script** (the project is called **Newsletter** under My Projects), click **+ > Script**, name it `newsletter`, paste `build/newsletter.gs` (raw: https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/newsletter.gs), save, and reload the Sheet. Then **Services (+) > Gmail API > Add** (required once the list is over 50: Apps Script's own mail functions allow only 50 recipients on a message, so larger drafts are saved through the Gmail API; it also adds the account's Gmail signature). The first run asks for permissions (Gmail drafts, reading the Sponsors List Sheet and the public event and job lists). The jobs list comes from https://apwann.org/jobs/jobs.json, published by the jobs board's weekly refresh.
 
 ## PDH certificates
 
@@ -204,7 +204,7 @@ Speaker: Doa Ross, PE              (or: About: Doa Ross, PE - Deputy General Man
 PDH: 1.5                           (optional; otherwise the PDH Settings default is used)
 ```
 
-"TBD" counts as blank. The cards build reads these every hour into [event-details.json](https://apwann-chair.github.io/northern-cards/event-details.json), past events included, so a change on Square reaches the Sheet within about an hour.
+"TBD" counts as blank. The cards build reads these every hour into [event-details.json](https://apwann.org/event-details.json), past events included, so a change on Square reaches the Sheet within about an hour.
 
 **After each luncheon:**
 

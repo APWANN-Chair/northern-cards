@@ -56,7 +56,7 @@ test('fetchJobsJson: returns [] on non-HTTPS URLs, HTTP errors, network errors, 
   let called = false;
   for (const badUrl of [
     '../apwa-nn-jobs-board/jobs.json',
-    'http://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json',
+    'http://apwann.org/jobs/jobs.json',
     'file:///tmp/jobs.json',
     '',
     null,
@@ -118,7 +118,7 @@ test('buildJobsCaption: lists top 5 openings with total active count and jobs bo
   assert.match(caption, /• Role 1 — Washoe County · Reno, NV · \$80k/);
   assert.match(caption, /• Role 5 — Washoe County · Reno, NV · \$84k/);
   assert.doesNotMatch(caption, /• Role 6/);
-  assert.match(caption, /https:\/\/apwann-chair\.github\.io\/apwa-nn-jobs-board\//);
+  assert.match(caption, /https:\/\/apwann\.org\/jobs\//);
   assert.match(caption, /#PublicWorksJobs\b/);
 });
 

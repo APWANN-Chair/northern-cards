@@ -55,7 +55,7 @@ test('newsletter content: chair note, next luncheon with register link, new jobs
   assert.match(body, /Inspector[\s\S]*Closes in 2 weeks/); assert.doesNotMatch(body, /Closes: Closes/);
   assert.match(body, /Thank you to our December Luncheon sponsors: Ray Engineering, Wood Rodgers/);
   assert.doesNotMatch(body, /Maybe Inc|Old Co/);
-  assert.match(body, /https:\/\/apwann-chair\.github\.io\/northern-cards\/join\/\?leave/);
+  assert.match(body, /https:\/\/apwann\.org\/join\/\?leave/);
   assert.match(o.htmlBody, /<a href="https:\/\/apwa-northern-nevada\.square\.site\/product\/jan\/1"/);
   assert.match(o.htmlBody, /&lt;b&gt;Inspector&lt;\/b&gt;/, 'job titles are escaped');
   assert.doesNotMatch(o.htmlBody, /<b>Inspector/);

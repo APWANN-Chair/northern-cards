@@ -11,9 +11,9 @@ import { SOCIAL_INPUTS, SOCIAL_STAMP, SOCIAL_TARGET, computeHash, targetNeedsRun
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-export const JOBS_JSON_URL = 'https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json';
-export const JOBS_PAGE_URL = 'https://apwann-chair.github.io/apwa-nn-jobs-board/';
-export const REGISTER_URL_DEFAULT = 'https://apwann-chair.github.io/northern-cards/register/';
+export const JOBS_JSON_URL = 'https://apwann.org/jobs/jobs.json';
+export const JOBS_PAGE_URL = 'https://apwann.org/jobs/';
+export const REGISTER_URL_DEFAULT = 'https://apwann.org/register/';
 export const ASPECTS = {
   wide: { width: 1200, height: 628 },
   square: { width: 1080, height: 1080 },
@@ -281,7 +281,7 @@ export function buildCardSpecs({ events = [], details = [], sponsors = {}, jobs 
         event: ev,
         details: detailsById.get(ev.id) || {},
         sponsors: normalizeSponsors(sponsors?.[ev.id] || []),
-        registerLabel: 'apwann-chair.github.io/northern-cards/register/',
+        registerLabel: 'apwann.org/register',
       },
     });
   }
@@ -296,7 +296,7 @@ export function buildCardSpecs({ events = [], details = [], sponsors = {}, jobs 
         jobs: validJobs.slice(0, 5).map(j => ({ ...j, salary: formatSalary(j.salary) })),
         totalCount: validJobs.length,
         jobsQrDataUrl,
-        jobsBoardLabel: 'apwann-chair.github.io/apwa-nn-jobs-board/',
+        jobsBoardLabel: 'apwann.org/jobs',
       },
     });
   }

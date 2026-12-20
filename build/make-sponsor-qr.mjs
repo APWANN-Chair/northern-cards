@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const URL_ = 'https://apwann-chair.github.io/northern-cards/sponsor/';
+const URL_ = 'https://apwann.org/sponsor/';
 const GREEN = [190, 30, 45];           // the red of the original sponsor code
 const OUT = path.join(ROOT, 'Sponsor_QR_NorthernBranch.png');
 

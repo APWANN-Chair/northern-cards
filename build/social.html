@@ -88,7 +88,7 @@ function renderLuncheon(d) {
   const topic = det.topic || d.topic || '';
   const speaker = det.speaker || d.speaker || '';
   const sponsors = Array.isArray(d.sponsors) ? d.sponsors : [];
-  const regShort = d.registerLabel || 'apwann-chair.github.io/northern-cards/register/';
+  const regShort = d.registerLabel || 'apwann.org/register';
   const detailLines = [];
   if (topic) detailLines.push('<div class="detail-row"><b>Topic:</b> ' + esc(topic) + '</div>');
   if (speaker) detailLines.push('<div class="detail-row"><b>Speaker:</b> ' + esc(speaker) + '</div>');
@@ -134,7 +134,7 @@ function renderJobs(d) {
   const total = Number.isFinite(d.totalCount) ? d.totalCount : all.length;
   const featured = all.slice(0, 5);
   const qr = safeImg(d.jobsQrDataUrl);
-  const urlText = d.jobsBoardLabel || 'apwann-chair.github.io/apwa-nn-jobs-board/';
+  const urlText = d.jobsBoardLabel || 'apwann.org/jobs';
 
   const rows = featured.map(j => {
     const sal = formatSalary(j && j.salary);
