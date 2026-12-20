@@ -52,6 +52,6 @@ test('board page: home-screen icon and web-app meta tags match the cards page', 
   assert.match(src, /<meta name="apple-mobile-web-app-capable" content="yes">/);
   assert.match(src, /<meta name="mobile-web-app-capable" content="yes">/);
   assert.match(src, /<meta name="apple-mobile-web-app-title" content="APWA Board">/);
-  assert.match(src, /<link rel="apple-touch-icon" href="\.\.\/assets\/icon-180\.png">/);
-  assert.match(src, /<link rel="icon" href="\.\.\/assets\/icon-180\.png">/);
+  assert.match(src, /<link rel="apple-touch-icon" href="\.\.\/assets\/icon-board-180\.png">/);
+  assert.match(src, /<link rel="icon" href="\.\.\/assets\/icon-board-180\.png">/);
 });

@@ -190,7 +190,7 @@ writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'),
 
 // ---- offline service worker ----
 // board/ is saved too, so the board page (and old #attendees links, which forward to it) opens with no signal.
-const core = ['./', 'index.html', 'board/', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png'];
+const core = ['./', 'index.html', 'board/', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png'];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
 const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
 for (const f of core) if (f !== './' && f !== 'index.html' && f !== 'board/' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
