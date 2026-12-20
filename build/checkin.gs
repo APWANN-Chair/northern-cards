@@ -154,7 +154,7 @@ const SHEET_SIGNUPS = 'Sign-ups';
 const MB_HEAD = ['Name', 'E-mail Address'];
 const SU_HEAD = ['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token'];
 const SU_C = {}; SU_HEAD.forEach(function (h, i) { SU_C[h] = i; });
-const LS_PAGE = 'https://awpann-chair.github.io/northern-cards/join/';
+const LS_PAGE = 'https://apwann-chair.github.io/northern-cards/join/';
 const LS_FROM = 'APWA Northern Nevada Branch';
 const LS_LINK_DAYS = 7;       // a confirmation link works this long
 const LS_RESEND_MIN = 10;     // at most one email per address in this many minutes

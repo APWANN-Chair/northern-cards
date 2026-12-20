@@ -93,7 +93,7 @@ jobs:
           if [ -d "$RUNNER_TEMP/extra" ]; then cp -r "$RUNNER_TEMP/extra/." _site/; fi
           # No fresh attendee list (Square or passphrase problem): publish the live copy again, so the deploy does not drop it.
           if [ ! -f _site/attendees.enc.json ]; then
-            curl -fsSL -o _site/attendees.enc.json https://awpann-chair.github.io/northern-cards/attendees.enc.json \
+            curl -fsSL -o _site/attendees.enc.json https://apwann-chair.github.io/northern-cards/attendees.enc.json \
               && echo "::warning::Attendee list not refreshed; kept the previously published copy" \
               || { rm -f _site/attendees.enc.json; echo "::warning::Attendee list not refreshed and no published copy found"; }
           fi

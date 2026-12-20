@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const URL_ = 'https://awpann-chair.github.io/northern-cards/feedback/';
+const URL_ = 'https://apwann-chair.github.io/northern-cards/feedback/';
 const GREEN = [11, 110, 138];          // a darker shade of the tents' teal, dark enough to scan
 const OUT = path.join(ROOT, 'Feedback_QR_NorthernBranch.png');
 

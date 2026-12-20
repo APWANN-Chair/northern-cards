@@ -7,7 +7,7 @@ Everything here should belong to the **chapter**, not to one person, so a new ch
 | Account | What lives there |
 |---|---|
 | **Google: APWANN.Chair@gmail.com** | The **APWA Members** Google Sheet (the listserv) and **APWA Board of Direction** Google Sheet, the listserv confirmation emails, the check-in Google Sheet (**Luncheon Registration**) and its **PDH Certificate** Apps Script project (the APWA PDH menu), the **APWA Check-In** Apps Script project at script.google.com (check-in web app, file `Code.gs`), the **Newsletter** Apps Script project (attached to APWA Members), the **APWA PDH Certificates** Drive folder, the certificate template and `signature.png`, the **Luncheon Archive** Drive folder (one Sheet per past luncheon), the **Newsletter Images** Drive folder (headshot, signature, sponsor logos), Gmail (certificate and newsletter drafts), and the Google Cloud project used by List Sender |
-| **GitHub: AWPANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the two repository secrets below, and GitHub Pages |
+| **GitHub: APWANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the two repository secrets below, and GitHub Pages |
 | **Square** (the account that runs apwa-northern-nevada.square.site) | Events and registrations. The `SQUARE_TOKEN` secret is an access token from this account |
 | **GoatCounter: apwann-chair** | Card view counts (optional) |
 | **Cloudflare** (free account, chapter email) | The Turnstile widget **APWA forms**: the spam check on the join, sponsor and feedback forms (optional; README: Spam check). Its site key is in `officers.yml`; its secret key is the `TURNSTILE_SECRET` script property below |
@@ -16,7 +16,7 @@ For each Google and GitHub account, before handing over:
 - **Two-step verification and recovery:** make sure the sign-in code and the recovery email/phone are not only on the outgoing chair's personal phone. Add the new chair's phone, or a chapter-held one, then remove the old one.
 - **Change the password** after the handover.
 
-## 2. Secrets (GitHub > AWPANN-Chair/northern-cards > Settings > Secrets and variables > Actions)
+## 2. Secrets (GitHub > APWANN-Chair/northern-cards > Settings > Secrets and variables > Actions)
 
 | Secret | What it is | How to replace it |
 |---|---|---|
@@ -47,7 +47,7 @@ For each Google and GitHub account, before handing over:
 
 ## 4. List Sender
 
-List Sender's code is in the private repository **AWPANN-Chair/ListSender** (releases with the download zip are on its Releases page). Its homepage and privacy policy are the public repository **AWPANN-Chair/listsender-site** (https://awpann-chair.github.io/listsender-site/), which Google requires for the sign-in. Its Google sign-in uses the Google Cloud project owned by APWANN.Chair@gmail.com, so it keeps working when the chair changes. The client secret is not in git; the List Sender README says how to get it from Google Cloud to build the program on a new computer. The older copies under RRice7423 are no longer updated.
+List Sender's code is in the private repository **APWANN-Chair/ListSender** (releases with the download zip are on its Releases page). Its homepage and privacy policy are the public repository **APWANN-Chair/listsender-site** (https://apwann-chair.github.io/listsender-site/), which Google requires for the sign-in. Its Google sign-in uses the Google Cloud project owned by APWANN.Chair@gmail.com, so it keeps working when the chair changes. The client secret is not in git; the List Sender README says how to get it from Google Cloud to build the program on a new computer. The older copies under RRice7423 are no longer updated.
 
 - **The contact on the List Sender pages is DiazoDigital@gmail.com on purpose.** That is the outgoing chair's own address: questions about List Sender (sign-in problems, bugs, changes) still go to the person who built it. Do not change it to the chapter address.
 - **Keep the `google-site-verification` tag** at the top of `index.html` in listsender-site. It proves to Google (Search Console, signed in as APWANN.Chair) that the chapter owns the homepage; removing it can stop List Sender's Google sign-in from passing Google's checks.
@@ -58,7 +58,7 @@ List Sender's code is in the private repository **AWPANN-Chair/ListSender** (rel
 - **A rebuild can fail on the publishing step** with "No artifacts named github-pages were found": a temporary GitHub fault. Start **Actions > Build cards > Run workflow** again (do not use "Re-run failed jobs").
 
 - **GitHub pauses scheduled workflows** in a repository with no activity for 60 days. The hourly cards build and the weekly jobs board usually commit often enough, but if events, tents or the jobs board stop updating, open the repository's **Actions** tab and click **Enable workflow**.
-- **The Square token** can be revoked or expire if the Square account changes. The hourly build then fails at the attendee step (GitHub emails the AWPANN-Chair account).
+- **The Square token** can be revoked or expire if the Square account changes. The hourly build then fails at the attendee step (GitHub emails the APWANN-Chair account).
 - **Apps Script authorizations** belong to whoever ran them. If a different Google account starts running the Sheet's menu, it asks for permission once.
 
 ## 6. Where the instructions are

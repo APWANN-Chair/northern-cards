@@ -15,8 +15,8 @@
 //   - a Leave the listserv link (the cards site join page)
 
 const NL_TAB = 'Newsletter';
-const NL_CARDS = 'https://awpann-chair.github.io/northern-cards/';
-const NL_JOBS_PAGE = 'https://awpann-chair.github.io/apwa-nn-jobs-board/';
+const NL_CARDS = 'https://apwann-chair.github.io/northern-cards/';
+const NL_JOBS_PAGE = 'https://apwann-chair.github.io/apwa-nn-jobs-board/';
 const NL_JOBS_JSON = NL_JOBS_PAGE + 'jobs.json';
 const NL_SPONSORS_SHEET_ID = '1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA';   // the "Sponsors List" Google Sheet (same ID as checkin.gs)
 const NL_TZ = 'America/Los_Angeles';

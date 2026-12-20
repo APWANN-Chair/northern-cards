@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const URL_ = 'https://awpann-chair.github.io/northern-cards/join/';
+const URL_ = 'https://apwann-chair.github.io/northern-cards/join/';
 const GREEN = [27, 58, 107];           // APWA navy, as on the original listserv code
 const OUT = path.join(ROOT, 'APWA_Northern_Nevada_QR.png');
 

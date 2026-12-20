@@ -76,8 +76,8 @@ test('certificate emails end with a feedback link for that luncheon, unless turn
   w.gs.certPrepare(form);
   w.gs.certMake_(true);
   const d = w.log.drafts[0];
-  assert.match(d.body, /How was the luncheon\? 1-minute feedback: https:\/\/awpann-chair\.github\.io\/northern-cards\/feedback\/\?e=EV2\s*$/);
-  assert.match(d.o.htmlBody, /<a href="https:\/\/awpann-chair\.github\.io\/northern-cards\/feedback\/\?e=EV2">/);
+  assert.match(d.body, /How was the luncheon\? 1-minute feedback: https:\/\/apwann-chair\.github\.io\/northern-cards\/feedback\/\?e=EV2\s*$/);
+  assert.match(d.o.htmlBody, /<a href="https:\/\/apwann-chair\.github\.io\/northern-cards\/feedback\/\?e=EV2">/);
   const x = world();
   x.ss.getSheetByName('PDH Settings').rows.push(['Feedback link in email', 'No']);
   x.gs.certPrepare(form);

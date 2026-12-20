@@ -98,7 +98,7 @@ async function confirm(op,token){
   try{
     const r=await call({op,token});
     history.replaceState(null,'',location.pathname);   // only once the link was used: after a network error, reloading retries it
-    if(r.ok&&r.status==='subscribed'){count('listserv/joined');show('<h1>You are on the list</h1><p class="msg">Thanks! You will get APWA Northern Nevada Branch updates and luncheon announcements by email.</p><p class="small"><a href="https://awpann-chair.github.io/northern-cards/register/">Register for the next luncheon</a></p>')}
+    if(r.ok&&r.status==='subscribed'){count('listserv/joined');show('<h1>You are on the list</h1><p class="msg">Thanks! You will get APWA Northern Nevada Branch updates and luncheon announcements by email.</p><p class="small"><a href="https://apwann-chair.github.io/northern-cards/register/">Register for the next luncheon</a></p>')}
     else if(r.ok&&r.status==='left'){count('listserv/left');show('<h1>You have left the listserv</h1><p class="msg">You will not get listserv emails at this address any more. Changed your mind? <a href="./">Join again</a>.</p>')}
     else (op==='ls-bye'?leaveForm:joinForm)('<p class="msg err">'+(ERR[r.error]||ERR.link)+'</p>');
   }catch(_){show('<p class="msg err">Could not reach the sign-up service. Please reload this page in a minute, or email '+MAIL+'.</p>')}

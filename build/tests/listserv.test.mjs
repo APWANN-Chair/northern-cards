@@ -28,7 +28,7 @@ test('join: a pending sign-up and a confirmation email; the link adds a row to M
   const m = w.log.sent[0];
   assert.equal(m.to, 'ann@example.com');
   assert.match(m.subject, /Confirm: join/);
-  assert.match(m.body, /https:\/\/awpann-chair\.github\.io\/northern-cards\/join\/\?confirm=[a-f0-9]{32}/);
+  assert.match(m.body, /https:\/\/apwann-chair\.github\.io\/northern-cards\/join\/\?confirm=[a-f0-9]{32}/);
   const t = w.tokenIn(m);
   assert.deepEqual(w.post({ op: 'ls-confirm', token: t }), { ok: true, status: 'subscribed' });
   assert.deepEqual(w.mem()[3], ['Ann Lee', 'ann@example.com']);

@@ -17,11 +17,11 @@
 
 const CERT_SHEET_ID = '1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY';   // the chapter's check-in Google Sheet
 const CERT_TZ = 'America/Los_Angeles';
-const CERT_LOGO = 'https://awpann-chair.github.io/northern-cards/assets/logo.png';
-const CERT_BORDER = 'https://awpann-chair.github.io/northern-cards/assets/certificate-border.png';   // decoration only
+const CERT_LOGO = 'https://apwann-chair.github.io/northern-cards/assets/logo.png';
+const CERT_BORDER = 'https://apwann-chair.github.io/northern-cards/assets/certificate-border.png';   // decoration only
 const CERT_LINE_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWOIymj6DwAEqAJEAXCNrgAAAABJRU5ErkJggg==';   // 1x1 PNG in the line color, stretched into the signature line
 // Topic, speaker, date and place of each event, read from the Square Online descriptions by the cards build.
-const CERT_DETAILS_URL = 'https://awpann-chair.github.io/northern-cards/event-details.json';
+const CERT_DETAILS_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
 const CERT_TAB = 'Certificates';
 const CERT_SETTINGS_TAB = 'PDH Settings';
 const CERT_HEAD = ['Cert ID', 'Event ID', 'Event', 'Date', 'Name', 'Email', 'PDH', 'Topic', 'Speaker', 'Location', 'Attendee ID', 'Note', 'Status', 'PDF', 'Issued'];
@@ -42,7 +42,7 @@ const CERT_DEFAULTS = [
   ['Sponsor thank-you subject', 'Thank you for sponsoring the APWA Northern Branch luncheon'],
   ['Sponsor thank-you message', 'Hi {{CONTACT_FIRST}},\n\nOn behalf of the APWA Nevada Chapter, Northern Branch, thank you to {{COMPANY}} for sponsoring {{LUNCHEON}}. Sponsors like you keep our monthly luncheons affordable and help local public works professionals learn and connect.\n\nWe hope to see you at a luncheon soon.\n\n{{SIGNER}}\n{{SIGNER_TITLE}}, {{PROVIDER}}'],
 ];
-const CERT_FEEDBACK_URL = 'https://awpann-chair.github.io/northern-cards/feedback/';   // the luncheon feedback page
+const CERT_FEEDBACK_URL = 'https://apwann-chair.github.io/northern-cards/feedback/';   // the luncheon feedback page
 const CERT_TIME_LIMIT_MS = 270000;   // Apps Script stops a run at 6 minutes; leave room to save progress
 
 // ---------- menu ----------

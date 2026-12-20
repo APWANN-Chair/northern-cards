@@ -5,16 +5,16 @@ Hi all,
 Each Northern Branch officer now has a digital business card for their phone. It works on iPhone and Android.
 
 YOUR CARD ADDRESS
-Open this on your phone: https://awpann-chair.github.io/northern-cards/
+Open this on your phone: https://apwann-chair.github.io/northern-cards/
 Your personal link:
-Randy Rice: https://awpann-chair.github.io/northern-cards/#randall-rice
-Kelly Dustin: https://awpann-chair.github.io/northern-cards/#kelly-dustin
-Rachel Cave: https://awpann-chair.github.io/northern-cards/#rachel-cave
-Mike Wilhelm: https://awpann-chair.github.io/northern-cards/#mike-wilhelm
-Frankie Vigil: https://awpann-chair.github.io/northern-cards/#frankie-vigil
-Michon Reede: https://awpann-chair.github.io/northern-cards/#michon-reede
-Tanner Richardson: https://awpann-chair.github.io/northern-cards/#tanner-richardson
-Launie McRoberts: https://awpann-chair.github.io/northern-cards/#launie-mcroberts
+Randy Rice: https://apwann-chair.github.io/northern-cards/#randall-rice
+Kelly Dustin: https://apwann-chair.github.io/northern-cards/#kelly-dustin
+Rachel Cave: https://apwann-chair.github.io/northern-cards/#rachel-cave
+Mike Wilhelm: https://apwann-chair.github.io/northern-cards/#mike-wilhelm
+Frankie Vigil: https://apwann-chair.github.io/northern-cards/#frankie-vigil
+Michon Reede: https://apwann-chair.github.io/northern-cards/#michon-reede
+Tanner Richardson: https://apwann-chair.github.io/northern-cards/#tanner-richardson
+Launie McRoberts: https://apwann-chair.github.io/northern-cards/#launie-mcroberts
 
 PUT IT ON YOUR HOME SCREEN
 iPhone (Safari): tap Share, then Add to Home Screen, then Add.
