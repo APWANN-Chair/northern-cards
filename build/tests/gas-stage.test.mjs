@@ -137,6 +137,25 @@ test('draft-email op: stores DRAFT_ID_<eventKey> and updates existing draft on r
   assert.equal(s.log.drafts.length, 2);
 });
 
+test('draft-email op: ends with the account\'s Gmail signature, or the given sign-off when there is none', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'k1' } });
+  let sendAs = [{ isPrimary: true, signature: 'old' }, { isDefault: true, signature: '<div><b>Pat Chair</b></div><div>R&amp;D</div>' }];
+  s.g.Gmail = { Users: { Settings: { SendAs: { list: () => ({ sendAs }) } } } };
+  const gs = loadGs(['checkin.gs'], s.g);
+  const draft = (o) => { assert.equal(post(gs, { op: 'draft-email', key: 'k1', subject: 'Thanks', to: 'a@b.com', signoff: 'Typed <Name>', ...o }).ok, true); return s.log.drafts.at(-1); };
+
+  let d = draft({ body: 'Hi <Pat>,\nThanks' });
+  assert.equal(d.body, 'Hi <Pat>,\nThanks\n\nPat Chair\nR&D');
+  assert.equal(d.o.htmlBody, 'Hi &lt;Pat&gt;,<br>Thanks<br><br><div><b>Pat Chair</b></div><div>R&amp;D</div>');
+  assert.match(draft({ body: 'x', htmlBody: '<p>x</p>' }).o.htmlBody, /^<p>x<\/p><br><br><div><b>Pat Chair/);
+
+  sendAs = [{ isDefault: true, signature: '' }];
+  d = draft({ body: 'Hi' });
+  assert.equal(d.body, 'Hi\n\nTyped <Name>');
+  assert.equal(d.o.htmlBody, undefined);
+  assert.match(draft({ body: 'x', htmlBody: '<p>x</p>' }).o.htmlBody, /Typed &lt;Name&gt;$/);
+});
+
 test('draft-email op: validates base64 PNG attachments (filename, mimeType, base64 data)', () => {
   const props = { DRAFT_API_KEY: 'api-key-1' };
   const s = makeServices(new FakeSpreadsheet({}), { props });

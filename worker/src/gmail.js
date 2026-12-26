@@ -62,6 +62,7 @@ export function createGmailDrafter(env, deps = {}) {
       ...(replyTo ? { replyTo } : {}),
       subject: String(msg.subject || ''),
       body: String(msg.text ?? ''),
+      ...(msg.signoff ? { signoff: msg.signoff } : {}),   // used only when the account has no Gmail signature
       ...(msg.draftKey ? { eventKey: msg.draftKey } : {}),
     }), deps, 'draft');
   };
