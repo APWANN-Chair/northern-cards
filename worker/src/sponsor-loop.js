@@ -579,7 +579,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     status: 'Confirmed',
     logoUploadUrl,
     ...(invoiceId ? { invoiceId, publicUrl } : {}),
-    ...(invoice ? { invoiceNumber: invoice.number } : {}),
+    ...(invoice ? { invoiceNumber: invoice.number, ...(invoice.problem ? { invoiceProblem: invoice.problem } : {}) } : {}),
     emailSent,
   }, 200, BOARD_HEADERS);
 }
