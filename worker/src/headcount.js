@@ -564,6 +564,12 @@ function buildMailtoHref(to, cc, subject, body) {
   return `mailto:${to}${parts.length ? `?${parts.join('&')}` : ''}`;
 }
 
+function tablesText(total) {
+  const tables = Math.ceil((Number(total) || 0) / 8);
+  const open = tables * 8 - (Number(total) || 0);
+  return `${tables} table${tables === 1 ? '' : 's'} of 8${open ? ` (${tables * 8} seats, ${open} open)` : ''}`;
+}
+
 /**
  * Builds venue headcount email `{ to, cc, subject, fullText, mailtoUrl }`.
  * Guarantees `mailtoUrl.length < 1800` so Outlook's ~2 KB mailto limit is never exceeded.
@@ -593,6 +599,7 @@ export function buildVenueEmail(headcount = {}, env = {}) {
     `Please find our final guaranteed headcount for ${eventName}${eventDate ? ` on ${eventDate}` : ''}:`,
     '',
     `FINAL GUARANTEED HEADCOUNT: ${headcount.finalTotal ?? 0}`,
+    ...(headcount.finalTotal ? [`Tables: ${tablesText(headcount.finalTotal)}`] : []),
     `- Paid registrations: ${headcount.paidSeats ?? 0}`,
     ...ticketLines,
     `- Comps / adjustments: ${headcount.effectiveCompCount ?? 0}`,
@@ -623,6 +630,7 @@ export function buildVenueEmail(headcount = {}, env = {}) {
     '',
     `Event: ${eventName}${eventDate ? ` (${eventDate})` : ''}`,
     `FINAL GUARANTEED HEADCOUNT: ${headcount.finalTotal ?? 0}`,
+    ...(headcount.finalTotal ? [`Tables: ${tablesText(headcount.finalTotal)}`] : []),
     `Paid: ${headcount.paidSeats ?? 0} | Comps/Adj: ${headcount.effectiveCompCount ?? 0}`,
     `Dietary notes: ${dietaryItems.length} item(s).`,
   ];
