@@ -395,7 +395,9 @@ export class RosterLock {
     if (matches.length > 1) return { ok: false, status: 409, error: 'duplicate' };
     const row = padRow(rows[matches[0]], SP_HEAD.length);
     const status = String(row[SP_C.Status] || '').trim();
-    if (!['Inquiry', 'Declined'].includes(status) || String(row[SP_C['Invoice ID']] || '').trim()) {
+    // A row with a Square invoice goes only when the caller has cancelled that same invoice.
+    const invoiceId = String(row[SP_C['Invoice ID']] || '').trim();
+    if (!['Inquiry', 'Declined'].includes(status) || invoiceId !== String(payload.cancelledInvoiceId || '')) {
       return { ok: false, status: 409, error: 'in_use' };
     }
     const meta = await sheets.getSpreadsheetMeta(this.env, ids.sponsors, opts);

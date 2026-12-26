@@ -697,6 +697,22 @@ export async function handleGetBoardSponsorLogo(url, env) {
   });
 }
 
+/** Cancels an unpaid Square invoice; true when it is cancelled or gone, false when money was received or refunded on it. */
+export async function cancelSquareInvoice(env, invoiceId, deps = {}) {
+  const path = `/invoices/${encodeURIComponent(invoiceId)}`;
+  let invoice;
+  try {
+    ({ invoice } = await squareFetch(env, path, null, deps));
+  } catch (err) {
+    if (/returned 404\b/.test(err?.message)) return true;
+    throw err;
+  }
+  if (['CANCELED', 'FAILED'].includes(invoice?.status)) return true;
+  if (!['UNPAID', 'SCHEDULED'].includes(invoice?.status)) return false;
+  await squareFetch(env, `${path}/cancel`, { version: invoice.version }, deps);
+  return true;
+}
+
 /** GET /api/board/sponsors/invoice?number=26/27-04: downloads the invoice that was emailed. */
 export async function handleGetBoardSponsorInvoice(url, env) {
   const saved = await savedInvoice(env, url.searchParams.get('number'));
