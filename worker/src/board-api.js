@@ -27,7 +27,7 @@ import {
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
-import { handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
+import { handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
@@ -907,6 +907,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/sponsors' && request.method === 'GET') {
     return handleGetSponsors(env, deps);
+  }
+  if (path === '/api/board/sponsors/logo' && request.method === 'GET') {
+    return handleGetBoardSponsorLogo(url, env);
   }
   if (path === '/api/board/sponsors/status' && request.method === 'POST') {
     return handlePostSponsorStatus(request, auth, env, deps);

@@ -4,7 +4,7 @@ import { clearJwksCache } from '../src/auth.js';
 import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { handleGetBoardSponsorLogo, luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
 import { isPaidTicketOrder } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
@@ -242,7 +242,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   const updatedBeta = sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2];
   assert.equal(updatedBeta[SP_C.Status], 'Confirmed');
   assert.equal(updatedBeta[SP_C.Amount], 300);
-  assert.match(updatedBeta[SP_C.Notes], /PO Box 1234/);
+  assert.equal(updatedBeta[SP_C.Notes], 'Paying by check');
   assert.equal(sentEmails.length, 2);
   assert.match(sentEmails[1].text, /PO Box 1234, Reno, NV 89501/);
   assert.match(sentEmails[1].text, /payable to "APWA Northern Nevada" and mail/);
@@ -360,6 +360,18 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
   for (const p of ['nope.png', 'a%2Fb.png', 'acme-civil-eng-sp-logo99']) {
     assert.equal((await handler.fetch(new Request('https://apwann.org/api/public/logos/' + p), env)).status, 404, p);
   }
+
+  // The original is kept for the board to download; without one the board's copy is given
+  const slug = 'acme-civil-eng-sp-logo99';
+  const got = async () => { const r = await handleGetBoardSponsorLogo(new URL('https://x.test/?slug=' + slug), env); return [r.headers.get('Content-Disposition'), r.headers.get('Content-Type'), new Uint8Array(await r.arrayBuffer()).length]; };
+  assert.deepEqual(await got(), [`attachment; filename="${slug}.png"`, 'application/octet-stream', VALID_PNG.length]);
+  const original = (name, body, t = token) => handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo/original?token=${encodeURIComponent(t)}&name=${name}`, { method: 'POST', body }), env);
+  assert.equal((await original('Big%20Logo.SVG', '<svg/>', 'bad.token')).status, 401);
+  assert.equal((await original('run.html', '<b>')).status, 400);
+  assert.equal((await original('big.png', new Uint8Array(10_000_001))).status, 400);
+  assert.equal((await original('Big%20Logo.SVG', '<svg/>')).status, 200);
+  assert.deepEqual(await got(), [`attachment; filename="${slug}.svg"`, 'application/octet-stream', 6]);
+  assert.equal((await handleGetBoardSponsorLogo(new URL('https://x.test/?slug=nope'), env)).status, 404);
 
   // Valid base64 JSON PNG also accepted
   const okJsonRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {

@@ -1019,7 +1019,7 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.match(initialHtml, /id="sp-amt-0"[^>]*value="500"/, 'prefills amount input from SP.flatFee');
   assert.match(initialHtml, /Logo pending/);
   assert.match(initialHtml, /Logo uploaded/);
-  assert.match(initialHtml, /Invoice: INV-55/);
+  assert.match(initialHtml, /title="INV-55">Square invoice</);
   assert.match(initialHtml, /https:\/\/cdn\.apwann\.org\/logos\/gamma\.png/);
   assert.equal(confirmBtns.length, 4, 'Inquiry and uninvoiced Confirmed rows each have Square + Check confirm buttons');
   assert.doesNotMatch(initialHtml, /data-sp-confirm="2"/, 'Paid invoiced row has no confirm bar');
@@ -1030,14 +1030,9 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   await sqBtn.onclick();
   const sqCall = calls.find(c => c.url === '/api/board/sponsors/confirm');
   assert.deepEqual(JSON.parse(sqCall.init.body), { row: '1|a@acme.test|EV1', sponsorId: 'SP-1', paymentMethod: 'square', amount: 650 });
-  assert.match(slEl.innerHTML, /Invoice: INV-9001/);
+  assert.match(slEl.innerHTML, /title="INV-9001">Square invoice</);
   assert.match(slEl.innerHTML, /https:\/\/squareup\.com\/pay-invoice\/INV-9001/);
-  assert.match(slEl.innerHTML, /https:\/\/apwann\.org\/sponsor\/logo\?token=tok1/);
-
-  // Copy Logo Upload link works
-  const copyBtn = copyLogoBtns.find(x => x.dataset.spCopyLogo === '0');
-  await copyBtn.onclick();
-  assert.equal(copiedText, 'https://apwann.org/sponsor/logo?token=tok1');
+  assert.doesNotMatch(slEl.innerHTML, /token=tok1/, 'no upload link once the logo is here');
 
   // Confirm row 1 via Check
   getEl('#sp-amt-1').value = '500';
@@ -1046,6 +1041,8 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   const chkCall = calls[1];
   assert.deepEqual(JSON.parse(chkCall.init.body), { row: '2|b@beta.test|EV1', sponsorId: 'SP-2', paymentMethod: 'check', amount: 500 });
   assert.match(slEl.innerHTML, /https:\/\/apwann\.org\/sponsor\/logo\?token=tok2/);
+  await copyLogoBtns.findLast(x => x.dataset.spCopyLogo === '1').onclick();
+  assert.equal(copiedText, 'https://apwann.org/sponsor/logo?token=tok2');
 
   // An edited amount saves by itself; a status change also saves the amount shown when none is saved yet
   b.setSP({
@@ -1100,6 +1097,12 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.equal(getEl('#m-k0').textContent, 'Moved to January Luncheon (Thu, Jan 21)');
   await change('select.sp-ev', { k: 'k1' }, '');
   assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
+
+  // Repeated notes show once, without addresses or invoice codes
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Paid', invoiceId: 'inv:0-Ch', logo: 'https://apwann.org/api/public/logos/test-sp-1.png?v=a', notes: 'Paying by check (mail to: Kelly, Reno, NV); Paying by check (mail to: Kelly, Reno, NV); Square Invoice inv:0-Ch sent; Likes a table up front' }] });
+  b.showSponsors();
+  assert.match(slEl.innerHTML, /note">Paying by check · Square Invoice sent · Likes a table up front</);
+  assert.match(slEl.innerHTML, /href="\/api\/board\/sponsors\/logo\?slug=test-sp-1">Download logo</);
 
   // Confirming someone who already got the email asks first
   b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Confirmed', notes: 'Paying by check' }] });

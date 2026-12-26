@@ -62,7 +62,7 @@ const ERR={
   size:'Could not compress the PNG below 200 KB. Please choose a simpler or smaller image.'
 };
 
-let currentBlob=null;
+let currentBlob=null,currentFile=null;
 let previewUrl='';
 
 function toPngBlob(canvas){
@@ -145,14 +145,14 @@ function renderUpload(info,token){
 
   fileInput.addEventListener('change',async()=>{
     const file=fileInput.files&&fileInput.files[0];
-    currentBlob=null;
+    currentBlob=null;currentFile=null;
     b.disabled=true;
     if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}
     if(!file){pv.innerHTML='';m.textContent='';return}
     m.className='';m.textContent='Preparing transparent PNG…';
     try{
       const out=await rasterizeToPng(file);
-      currentBlob=out.blob;
+      currentBlob=out.blob;currentFile=file;
       previewUrl=URL.createObjectURL(out.blob);
       const kb=(out.blob.size/1024).toFixed(1);
       pv.innerHTML='<div class="preview-box"><img src="'+previewUrl+'" alt="Processed logo preview"></div><div class="meta">'+out.width+' × '+out.height+' px · '+out.blob.size.toLocaleString()+' bytes ('+kb+' KB) PNG</div>';
@@ -178,6 +178,8 @@ function renderUpload(info,token){
       const data=await res.json();
       tsReset();
       if(res.ok&&data&&data.ok){
+        // Also keep the file as supplied (up to 10 MB), for print. The logo is already saved, so a problem here is not shown.
+        if(currentFile&&currentFile.size<=10e6)await fetch(LOGO_API+'/original?token='+encodeURIComponent(token)+'&name='+encodeURIComponent(currentFile.name||''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:currentFile}).catch(()=>{});
         count('sponsor/logo-uploaded');
         const rawUrl=String(data.logoUrl||'').trim();
         const finalUrl=/^(https:\/\/|\/)/i.test(rawUrl)?rawUrl:previewUrl;

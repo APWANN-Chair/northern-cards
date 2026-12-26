@@ -97,7 +97,6 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .sp-amt-wrap input{width:92px;padding:6px 8px;font-size:14px}
 .sp-ev-wrap{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;font-weight:600;color:var(--navy)}
 .sp-ev-wrap select{flex:1;min-width:0;width:auto;padding:6px 8px;font-size:14px}
-.sp-links{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
 .spk-head{display:flex;gap:10px;align-items:center;margin-top:6px}
 .spk-avatar{width:48px;height:48px;border-radius:999px;object-fit:cover;border:1px solid var(--line);flex:none}
 .kit-box{margin-top:10px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:grid;gap:8px}
@@ -312,7 +311,9 @@ function spLunchOptions(s){
 const spCanDelete=s=>s.status==='Inquiry'||s.status==='Declined';   // the server refuses the others too
 const spHello=s=>{const f=String(s.contact||'').trim().split(/\s+/)[0];return f?'Hi '+f+',':'Hello,'};
 // Confirming leaves one of these notes on the row; setting the status by hand does not.
-const spWasEmailed=s=>!!s._emailed||/Paying by check|Check payment confirmed|Square Invoice \S+ sent/.test(s.notes||'');
+const spWasEmailed=s=>!!s._emailed||/Paying by check|Check payment confirmed|Square Invoice (\S+ )?sent/i.test(s.notes||'');
+// The notes without repeats, mailing addresses or invoice codes. The Sheet keeps the full text.
+const spNotes=t=>[...new Set(String(t||'').split(/;\s*/).map(x=>x.replace(/\s*\(mail to:[^)]*\)/,'').replace(/^(Square Invoice) \S*[:-]\S* (?=sent)/i,'$1 ').trim()).filter(Boolean))].join(' · ');
 function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
@@ -338,34 +339,29 @@ function sponsors(){
         +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="check">Confirm (Check)</button>':'')
         +'</div>'
       :'';
-    const linksBox=(invUrl||logoUpUrl||s._confirmMsg)
-      ?'<div class="sp-links" id="spl-'+si+'">'
-        +(s._confirmMsg?'<div class="small" style="margin-bottom:4px">'+esc(s._confirmMsg)+'</div>':'')
-        +'<div class="b" style="flex-wrap:wrap;align-items:center">'
-        +(invUrl?'<a class="act" href="'+esc(invUrl)+'" target="_blank" rel="noopener noreferrer">Square Invoice</a>':'')
-        +(logoUpUrl?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">Logo Upload Link</a><button type="button" class="act" data-sp-copy-logo="'+si+'">Copy Logo Upload Link</button>':'')
-        +'</div>'
-        +(logoUpUrl?'<div class="small" style="margin-top:4px;overflow-wrap:anywhere">'+esc(logoUpUrl)+' <span id="spcm-'+si+'"></span></div>':'')
-        +'</div>'
-      :'';
+    // The upload link is only useful until the logo is here.
+    const links=(invUrl?'<a class="act" href="'+esc(invUrl)+'" target="_blank" rel="noopener noreferrer">Open invoice</a>':'')
+      +(logoUpUrl&&!logo.uploaded?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">Upload logo</a><button type="button" class="act" data-sp-copy-logo="'+si+'">Copy logo link</button><span class="small" id="spcm-'+si+'"></span>':'')
+      +(ACCESS_MODE&&/\/api\/public\/logos\//.test(logo.url)?'<a class="act" href="/api/board/sponsors/logo?slug='+encodeURIComponent((/logos\/([a-z0-9-]+)\.png/.exec(logo.url)||[])[1]||'')+'">Download logo</a>':'');
+    const notes=spNotes(s.notes);
     return '<div class="sp" data-s="'+esc(s.status)+'"><div class="row2"><div class="co">'+esc(s.company)+'</div>'
       +'<select class="st" data-k="'+esc(s.key)+'" data-s="'+esc(s.status)+'" aria-label="Status of '+esc(s.company)+'">'+(SP.statuses||[]).map(x=>'<option'+(x===s.status?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div>'
       +'<div class="mt">'+esc(s.contact)+'</div>'
       +'<div class="badge-row">'
       +'<span class="pill" id="spa-'+si+'">Amount: '+esc(amtTxt||'—')+'</span>'
-      +(invId?'<span class="pill">Invoice: '+esc(invId)+'</span>':'')
+      +(invId?'<span class="pill" title="'+esc(invId)+'">Square invoice</span>':'')
       +(logo.uploaded
         ?'<span class="badge-ok" style="margin-top:0">'+(s.logo===LOGO_BY_EMAIL?'Logo received by email':'Logo uploaded')+'</span>'+(logo.url?'<img class="sp-logo-thumb" src="'+esc(logo.url)+'" alt="'+esc(s.company)+' logo" loading="lazy">':'')
         :'<span class="badge-warn" style="margin-top:0">Logo pending</span>')
       +'</div>'
-      +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" data-sp-mail="'+esc(s.key)+'" href="mailto:'+esc(s.email)+'?body='+encodeURIComponent(spHello(s)+'\n\n')+'">Email</a>':'')
+      +'<div class="b" style="flex-wrap:wrap;align-items:center">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" data-sp-mail="'+esc(s.key)+'" href="mailto:'+esc(s.email)+'?body='+encodeURIComponent(spHello(s)+'\n\n')+'">Email</a>':'')
+        +links
         +(ACCESS_MODE&&(!logo.uploaded||s.logo===LOGO_BY_EMAIL)?'<button type="button" class="act" data-sp-logo="'+esc(s.key)+'">'+(logo.uploaded?'Undo logo received':'Logo received')+'</button>':'')
         +(ACCESS_MODE&&!invId?'<button type="button" class="act" id="spd-'+si+'" data-sp-del="'+esc(s.key)+'"'+(spCanDelete(s)?'':' style="display:none"')+'>Delete</button>':'')+'</div>'
-      +(s.notes?'<div class="mt note">'+esc(s.notes)+'</div>':'')
+      +(notes?'<div class="mt note">'+esc(notes)+'</div>':'')
       +(ACCESS_MODE?'<label class="sp-ev-wrap">Luncheon <select class="sp-ev" data-k="'+esc(s.key)+'" aria-label="Luncheon for '+esc(s.company)+'">'+spLunchOptions(s)+'</select></label>':'')
       +confirmBar
-      +linksBox
-      +'<div class="mt" id="m-'+esc(s.key)+'" data-sp-msg="'+si+'">Received '+day(s.received)+'</div></div>';
+      +'<div class="mt" id="m-'+esc(s.key)+'" data-sp-msg="'+si+'">'+(s._confirmMsg?esc(s._confirmMsg):'Received '+day(s.received))+'</div></div>';
   }).join('')).join('')||'<p class="addr">No sponsors yet.</p>');
   document.querySelectorAll('button[data-sp-confirm]').forEach(btn=>btn.onclick=async()=>{
     const si=+btn.dataset.spConfirm,pm=btn.dataset.pm,s=(SP.sponsors||[])[si];
