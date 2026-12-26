@@ -257,6 +257,50 @@ test('handleSquareWebhook invoice.payment_made marks Sponsor Paid by immutable S
   assert.match(row[10], /Square Invoice paid/);
 });
 
+test('handleSquareWebhook invoice.payment_made finds the sponsor by Invoice ID when the invoice names none', async () => {
+  const kv = createMemoryKV();
+  const sheets = createMockSheets({
+    'sponsors!Sponsors': [
+      ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID'],
+      ['2027-01-02T10:00:00Z', 'Acme Civil', 'Pat Lee', 'pat@acme.com', '', 'Jan Luncheon', EVENT_ID, 'Confirmed', '', '', '', '', 'SP-1', 'inv_sq_555'],
+    ],
+  });
+  const env = {
+    APWA_KV: kv,
+    SQUARE_WEBHOOK_URL: WEBHOOK_URL,
+    SQUARE_WEBHOOK_SIGNATURE_KEY: SIG_KEY,
+    SPONSORS_SHEET_ID: 'sponsors',
+  };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(p) };
+
+  const req = await makeSignedRequest({
+    event_id: 'evt-inv-paid-2',
+    type: 'invoice.payment_made',
+    data: {
+      object: {
+        invoice: {
+          id: 'inv_sq_555',
+          version: 3,
+          updated_at: '2027-01-12T09:00:00Z',
+          status: 'PAID',
+          payment_requests: [{ total_completed_amount_money: { amount: 50000, currency: 'USD' } }],
+        },
+      },
+    },
+  })();
+
+  const res = await handleSquareWebhook(req, env, ctx, { rosterLock });
+  assert.equal(res.status, 200);
+  await Promise.all(pending);
+
+  const row = sheets.sheets.get('sponsors!Sponsors')[1];
+  assert.equal(row[7], 'Paid');
+  assert.equal(row[8], 500);
+  assert.match(row[10], /Square Invoice paid/);
+});
+
 test('reconcileSquare filters OPEN carts & invoice orders and heals dirty partial webhook failures', async () => {
   const kv = createMemoryKV();
   const sheets = createMockSheets({

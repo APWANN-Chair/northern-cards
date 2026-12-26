@@ -241,9 +241,8 @@ async function createAndPublishSquareInvoice(env, {
         ],
         delivery_method: 'SHARE_MANUALLY',
         title: `APWA Northern Nevada Sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
-        custom_fields: [
-          { label: 'Sponsor ID', value: sponsorId, placement: 'ABOVE_LINE_ITEMS' },
-        ],
+        // Not custom_fields: Square refuses those without a paid Invoices Plus plan. Payments are matched by invoice ID.
+        description: `Sponsor ID: ${sponsorId}`,
         accepted_payment_methods: {
           card: true,
           square_gift_card: false,
