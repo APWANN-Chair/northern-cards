@@ -368,6 +368,7 @@ async function handleFeedback(request, body, env, deps) {
     try {
       await sendEmail({
         to: chair,
+        cc: String(env?.FEEDBACK_CC_EMAIL || '').trim(),
         replyTo: email,
         subject: `Luncheon feedback from ${plain(row[7]) || email}`,
         text: [

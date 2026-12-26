@@ -11,12 +11,12 @@ test('public feedback tells the chair only when an email was left, and a mail fa
   };
   const post = async (o) => (await handlePublicForm(new Request('https://apwann.org/api/public/feedback', {
     method: 'POST', body: JSON.stringify({ overall: 5, comment: 'Great talk', el: 5000, ...o }),
-  }), { CHAIR_EMAIL: 'chair@apwa.test' }, null, deps)).status;
+  }), { CHAIR_EMAIL: 'chair@apwa.test', FEEDBACK_CC_EMAIL: 'admin@apwa.test' }, null, deps)).status;
 
   assert.equal(await post({ name: 'Ann' }), 200);
   assert.equal(sent.length, 0);
   assert.equal(await post({ name: 'Ann', email: 'Ann@X.com' }), 200);
-  assert.deepEqual([sent[0].to, sent[0].replyTo, sent[0].subject], ['chair@apwa.test', 'ann@x.com', 'Luncheon feedback from Ann']);
+  assert.deepEqual([sent[0].to, sent[0].cc, sent[0].replyTo, sent[0].subject], ['chair@apwa.test', 'admin@apwa.test', 'ann@x.com', 'Luncheon feedback from Ann']);
   fail = true;
   assert.equal(await post({ email: 'bob@x.com' }), 200);
   assert.equal(rows.length, 3);

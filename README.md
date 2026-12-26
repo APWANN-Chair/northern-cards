@@ -140,7 +140,7 @@ The teal **How was lunch?** QR code on the table tents, and a line at the end of
 - Responses go to the **Feedback** tab of the Luncheon Registration Sheet. **Feedback summary** shows, for each luncheon, the number of responses and the average ratings, newest first.
 - To leave the link out of certificate emails, set **Feedback link in email** to **No** on PDH Settings.
 - At most 300 responses a day are accepted; a hidden form field and a minimum fill time drop most bots, plus the optional [spam check](#spam-check-cloudflare-turnstile).
-- A response with an email address is also emailed to apwann.chair@gmail.com (at most 20 a day), since that person may want a reply. Anonymous responses send nothing.
+- A response with an email address is also emailed to apwann.chair@gmail.com, with a copy to apwann.admin@gmail.com (at most 20 a day), since that person may want a reply. Anonymous responses send nothing.
 
 ## Spam check (Cloudflare Turnstile)
 

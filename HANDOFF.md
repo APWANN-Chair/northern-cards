@@ -176,6 +176,7 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 | `SPONSOR_BENEFITS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | What a sponsor gets, listed in the Square invoice's description; separate with semicolons |
 | `CHECK_PAYABLE_TO` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Who sponsor checks are made out to (`APWA Northern Nevada`), on Square invoices and check confirmations |
 | `SPONSOR_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Addresses copied (Cc) on every sponsor confirmation email, separated by commas (`apwann.admin@gmail.com`, `apwann.treasurer@gmail.com`); the sponsor can see them |
+| `FEEDBACK_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars), and `FB_NOTIFY_CC` in `build/checkin.gs` (the one the live form uses) | Address copied (Cc) when luncheon feedback includes an email address (`apwann.admin@gmail.com`); the main copy goes to the chair |
 | `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
 | `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | Signs the logo upload links in sponsor confirmation emails and on the board. Any long random text; changing it cancels links already sent. Without it, emails ask the sponsor to reply with the logo. Uploaded logos are kept in the Worker's KV storage (`APWA_KV`) and shown at `/api/public/logos/` |
 

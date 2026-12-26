@@ -32,7 +32,7 @@ test('feedback: a response with an email tells the chair; a mail failure or the 
   assert.equal(w.log.sent.length, 0, 'a name alone sends nothing');
   assert.deepEqual(w.post(fb({ name: 'Ann Lee', email: 'Ann@X.com' })), { ok: true });
   const m = w.log.sent[0];
-  assert.deepEqual([m.to, m.replyTo, m.subject], ['apwann.chair@gmail.com', 'ann@x.com', 'Luncheon feedback from Ann Lee']);
+  assert.deepEqual([m.to, m.cc, m.replyTo, m.subject], ['apwann.chair@gmail.com', 'apwann.admin@gmail.com', 'ann@x.com', 'Luncheon feedback from Ann Lee']);
   assert.match(m.body, /November Luncheon[^]*5\/5[^]*Great talk[^]*Stormwater[^]*\/board\/#feedback/);
   for (let i = 0; i < 25; i++) w.post(fb({ email: 'ann@x.com' }));
   assert.equal(w.log.sent.length, 20);
