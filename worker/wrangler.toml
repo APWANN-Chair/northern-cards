@@ -23,7 +23,9 @@ CHAIR_EMAIL = "apwann.chair@gmail.com"
 TREASURER_EMAIL = "apwann.treasurer@gmail.com"
 SPONSOR_FLAT_FEE = "400"
 # What a sponsor gets, listed on the Square invoice; separate with semicolons. Empty = no list.
-SPONSOR_BENEFITS = "Public acknowledgement during the luncheon; Publicity in luncheon announcements"
+SPONSOR_BENEFITS = "Publicity in luncheon announcements; Public acknowledgement during luncheon; Thank you gift for speaker; $50 gift card (used that month for 2 RSVP raffle prizes); Two free lunches"
+# Who sponsor checks are made out to:
+CHECK_PAYABLE_TO = "APWA Northern Nevada"
 # Copied (Cc) on every sponsor confirmation email, separated by commas (at most 4); the sponsor can see them. Empty = no copy.
 SPONSOR_CC_EMAIL = "apwann.admin@gmail.com, apwann.treasurer@gmail.com"
 # Sponsor thank-yous, the morning after the luncheon: "draft" saves them in the chapter Gmail's Drafts; "send" emails them.

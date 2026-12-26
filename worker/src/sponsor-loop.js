@@ -187,14 +187,32 @@ async function findOrCreateSquareCustomer(env, { email, company, contact, phone,
   return customerId;
 }
 
+const checkPayableTo = (env) => String(env?.CHECK_PAYABLE_TO || '').trim() || 'APWA Northern Nevada';
+
+/** The luncheon's Pacific date, when it is known and not over; otherwise ''. Also finds the event for a month chosen before it existed (m202703). */
+export function luncheonDueDate(events, eventId, nowMs) {
+  const pacific = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
+  const month = /^m(\d{4})(\d{2})$/.exec(eventId);
+  for (const ev of events || []) {
+    const start = new Date(ev.start || ev.date || NaN);
+    if (Number.isNaN(start.getTime())) continue;
+    const date = pacific(start);
+    if (month ? date.startsWith(`${month[1]}-${month[2]}`) : ev.id === eventId) return date >= pacific(new Date(nowMs)) ? date : '';
+  }
+  return '';
+}
+
 function invoiceDescription(env, { sponsorId, luncheon }) {
   const benefits = String(env?.SPONSOR_BENEFITS || '').split(';').map((s) => s.trim()).filter(Boolean);
   const treasurer = String(env?.TREASURER_EMAIL || '').trim();
+  const mailTo = String(env?.CHECK_MAILING_ADDRESS || '').trim();
   return [
     'Monthly APWA Northern Nevada Branch Professional Luncheon Sponsorship',
     ...(luncheon ? [shortLuncheon(luncheon)] : []),
     ...(benefits.length ? ['', 'Your sponsorship includes:', ...benefits.map((b) => `- ${b}`)] : []),
     '',
+    'Payment is due on or before the luncheon.',
+    `Paying by check? Make it payable to ${checkPayableTo(env)}${mailTo ? ` and mail it to: ${mailTo}` : ''}`,
     ...(treasurer ? [`Questions about this invoice? Contact the APWA Northern Nevada Treasurer: ${treasurer}`] : []),
     'Thank you for your support!',
     '',
@@ -407,11 +425,11 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   }
 
   const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
-  const dueDate = String(body?.dueDate || '').trim()
-    || new Date(nowMs + 14 * 86400 * 1000).toISOString().slice(0, 10);
-
   const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
   const eventMeta = (events || []).find((e) => String(e.id) === eventId) || null;
+  const dueDate = String(body?.dueDate || '').trim()
+    || luncheonDueDate(events, eventId, nowMs)
+    || new Date(nowMs + 14 * 86400 * 1000).toISOString().slice(0, 10);
   const expMs = computeLogoExpMs(eventMeta, body?.eventDate, nowMs);
   const logoToken = logoSecret ? await signLogoToken(resolvedSponsorId, company, eventId, logoSecret, expMs) : '';
   const logoUploadUrl = logoToken ? `${resolveSiteOrigin(env, deps)}/sponsor/logo/?token=${encodeURIComponent(logoToken)}` : '';
@@ -486,7 +504,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       ]
       : [
         `Sponsorship Amount: $${amount.toFixed(2)}`,
-        'Please make checks payable to "APWA Northern Nevada Branch" and mail to:',
+        `Please make checks payable to "${checkPayableTo(env)}" and mail to:`,
         checkAddress || '(Mailing address will be provided separately by our Treasurer)',
       ];
 
