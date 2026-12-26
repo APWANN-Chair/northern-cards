@@ -152,7 +152,20 @@ function openInGmail(e){
   const a=e.target&&e.target.closest?e.target.closest('a[href^="mailto:"]'):null;
   const account=SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
   if(!a||!account||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
-  e.preventDefault();window.open(gmailUrl(a.getAttribute('href'),account),'_blank','noopener');
+  e.preventDefault();
+  if(a.dataset&&a.dataset.spMail)return openSponsorDraft(a,account);
+  window.open(gmailUrl(a.getAttribute('href'),account),'_blank','noopener');
+}
+// Saves a draft in the chapter Gmail, then opens that mailbox at the draft. If that fails, a plain new message opens instead.
+async function openSponsorDraft(a,account){
+  const w=window.open('','_blank');   // opened now: browsers block a tab opened after waiting
+  if(w){w.opener=null;try{w.document.body.textContent='Starting your draft in Gmail…'}catch(_){}}
+  let url=gmailUrl(a.getAttribute('href'),account);
+  try{
+    const j=await call('sponsors-draft',{row:a.dataset.spMail});
+    if(j.ok)url='https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'#drafts'+(/^[a-z0-9]+$/i.test(j.threadId||'')?'/'+j.threadId:'');
+  }catch(_){}
+  if(w)w.location.replace(url);else location.href=url;
 }
 if(document.addEventListener)document.addEventListener('click',openInGmail);
 function boardFetch(op,payload){
@@ -165,7 +178,7 @@ function boardFetch(op,payload){
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -297,6 +310,7 @@ function spLunchOptions(s){
   return [['','Not sure yet']].concat(list).map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===now?' selected':'')+'>'+esc(o[1])+'</option>').join('');
 }
 const spCanDelete=s=>s.status==='Inquiry'||s.status==='Declined';   // the server refuses the others too
+const spHello=s=>{const f=String(s.contact||'').trim().split(/\s+/)[0];return f?'Hi '+f+',':'Hello,'};
 function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
@@ -342,7 +356,7 @@ function sponsors(){
         ?'<span class="badge-ok" style="margin-top:0">'+(s.logo===LOGO_BY_EMAIL?'Logo received by email':'Logo uploaded')+'</span>'+(logo.url?'<img class="sp-logo-thumb" src="'+esc(logo.url)+'" alt="'+esc(s.company)+' logo" loading="lazy">':'')
         :'<span class="badge-warn" style="margin-top:0">Logo pending</span>')
       +'</div>'
-      +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" href="mailto:'+esc(s.email)+'">Email</a>':'')
+      +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" data-sp-mail="'+esc(s.key)+'" href="mailto:'+esc(s.email)+'?body='+encodeURIComponent(spHello(s)+'\n\n')+'">Email</a>':'')
         +(ACCESS_MODE&&(!logo.uploaded||s.logo===LOGO_BY_EMAIL)?'<button type="button" class="act" data-sp-logo="'+esc(s.key)+'">'+(logo.uploaded?'Undo logo received':'Logo received')+'</button>':'')
         +(ACCESS_MODE&&!invId?'<button type="button" class="act" id="spd-'+si+'" data-sp-del="'+esc(s.key)+'"'+(spCanDelete(s)?'':' style="display:none"')+'>Delete</button>':'')+'</div>'
       +(s.notes?'<div class="mt note">'+esc(s.notes)+'</div>':'')

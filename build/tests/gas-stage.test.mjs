@@ -102,7 +102,7 @@ test('draft-email op: stores DRAFT_ID_<eventKey> and updates existing draft on r
     body: 'Plain text v1',
     htmlBody: '<p>HTML v1</p>',
   });
-  assert.deepEqual(first, { ok: true, draftId: 'd1', updated: false, eventKey: '2027-01-luncheon' });
+  assert.deepEqual(first, { ok: true, draftId: 'd1', threadId: '', updated: false, eventKey: '2027-01-luncheon' });
   assert.equal(props['DRAFT_ID_2027-01-luncheon'], 'd1');
   assert.equal(s.log.drafts.length, 1);
 
@@ -115,7 +115,7 @@ test('draft-email op: stores DRAFT_ID_<eventKey> and updates existing draft on r
     body: 'Plain text v2',
     htmlBody: '<p>HTML v2</p>',
   });
-  assert.deepEqual(second, { ok: true, draftId: 'd1', updated: true, eventKey: '2027-01-luncheon' });
+  assert.deepEqual(second, { ok: true, draftId: 'd1', threadId: '', updated: true, eventKey: '2027-01-luncheon' });
   assert.equal(s.log.drafts.length, 1, 'does not create a duplicate draft');
   assert.equal(s.log.draftUpdates.length, 1);
   assert.equal(s.log.drafts[0].subject, 'January Luncheon Promo v2');
@@ -132,7 +132,7 @@ test('draft-email op: stores DRAFT_ID_<eventKey> and updates existing draft on r
     subject: 'January Luncheon Promo v3',
     body: 'Plain text v3',
   });
-  assert.deepEqual(third, { ok: true, draftId: 'd2', updated: false, eventKey: '2027-01-luncheon' });
+  assert.deepEqual(third, { ok: true, draftId: 'd2', threadId: '', updated: false, eventKey: '2027-01-luncheon' });
   assert.equal(props['DRAFT_ID_2027-01-luncheon'], 'd2');
   assert.equal(s.log.drafts.length, 2);
 });
@@ -154,6 +154,20 @@ test('draft-email op: ends with the account\'s Gmail signature, or the given sig
   assert.equal(d.body, 'Hi\n\nTyped <Name>');
   assert.equal(d.o.htmlBody, undefined);
   assert.match(draft({ body: 'x', htmlBody: '<p>x</p>' }).o.htmlBody, /Typed &lt;Name&gt;$/);
+});
+
+test('draft-email op: keep opens an unsent draft again without changing it', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'k1' } });
+  const gs = loadGs(['checkin.gs'], s.g);
+  const ask = () => post(gs, { op: 'draft-email', key: 'k1', eventKey: 'sponsor_1', keep: true, to: 'a@b.com', subject: 'S', body: 'Hi Pat,' });
+  assert.equal(ask().draftId, 'd1');
+  s.log.drafts[0].body = 'edited by hand';
+  assert.equal(ask().draftId, 'd1');
+  assert.equal(s.log.drafts.length, 1);
+  assert.equal(s.log.draftUpdates.length, 0);
+  assert.equal(s.log.drafts[0].body, 'edited by hand');
+  s.g.GmailApp.getDraft = () => null;   // sent or deleted
+  assert.equal(ask().draftId, 'd2');
 });
 
 test('draft-email op: validates base64 PNG attachments (filename, mimeType, base64 data)', () => {

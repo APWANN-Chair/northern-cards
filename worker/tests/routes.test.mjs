@@ -328,6 +328,28 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal((await spUpdate({ eventId: '' })).status, 200);
   assert.deepEqual([spRow()[5], spRow()[6]], ['', '']);
 
+  // Email button: a draft to the address on the row, whatever the request says
+  const relayed = [];
+  const mailer = createHandler({ sheets, rosterLock, nowMs: nowSec * 1000, fetchImpl: async (url, init) => {
+    if (!String(url).includes('script.test')) return fetchImpl(url, init);
+    relayed.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, threadId: '19ab' }));
+  } });
+  const spDraft = (body, e = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k' }) => mailer.fetch(new Request('https://apwann.org/api/board/sponsors/draft', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }), e);
+  const mailKey = (await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), env)).json()).sponsors[0].key;
+  const drafted = await spDraft({ row: mailKey, to: 'other@evil.test' });
+  assert.deepEqual(await drafted.json(), { ok: true, threadId: '19ab' });
+  assert.equal(relayed[0].op, 'draft-email');
+  assert.equal(relayed[0].to, String(spRow()[3]).toLowerCase());
+  assert.equal(relayed[0].body, `Hi ${String(spRow()[2]).split(' ')[0]},\n\n`);
+  assert.equal(relayed[0].keep, true);
+  assert.equal((await spDraft({ row: 'nope' })).status, 404);
+  assert.equal((await spDraft({ row: mailKey }, { ...env, CHECKIN_URL: '', DRAFT_API_KEY: '' })).status, 503);
+
   // Deleting: only an Inquiry or Declined row with no invoice, and only that row.
   const spRows = () => sheets.sheets.get('sponsors!Sponsors');
   const spDelete = (row) => handler.fetch(new Request('https://apwann.org/api/board/sponsors/delete', {

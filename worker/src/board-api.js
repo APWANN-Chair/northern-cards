@@ -17,6 +17,7 @@ import {
   markHeadcountSent,
   saveHeadcount,
 } from './headcount.js';
+import { createGmailDrafter } from './gmail.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
@@ -30,7 +31,7 @@ import { handlePostBoardSponsorConfirm, logoUploadLink } from './sponsor-loop.js
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
-import { base64Encode, cleanText, jsonResponse } from './utils.js';
+import { base64Encode, cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
@@ -221,6 +222,36 @@ async function handleGetSponsors(env, deps) {
     // The board's email links open in this account; only a Gmail address can.
     gmailAccount: /@gmail\.com$/i.test(String(env?.CHAIR_EMAIL || '').trim()) ? String(env.CHAIR_EMAIL).trim() : '',
   });
+}
+
+/** Starts an email to a sponsor as a draft in the chapter Gmail; nothing is sent. The address comes from the Sheet, not the request. */
+async function handlePostSponsorDraft(request, env, deps) {
+  const body = await request.json().catch(() => null);
+  const key = String(body?.row || '').trim();
+  if (!key) return boardJson({ ok: false, error: 'Missing sponsor identifier' }, 400);
+  const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
+  if (!draftEmail) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
+
+  const sheets = deps.sheets || defaultSheets;
+  const rows = await sheets.getValues(env, sheetIds(env).sponsors, `${SHEET_SPONSORS}!A:N`, { fetchImpl: deps.fetchImpl });
+  const r = rows.find((x, i) => i > 0 && sponsorRowKey(x) === key);
+  const to = normalizeEmail(stripQuote(r?.[SP_C.Email]));
+  if (!to) return boardJson({ ok: false, error: r ? 'no_email' : 'missing' }, r ? 400 : 404);
+
+  const first = stripQuote(r[SP_C.Contact]).trim().split(/\s+/)[0];
+  const luncheon = stripQuote(r[SP_C.Luncheon]).trim();
+  const id = stripQuote(r[SP_C['Sponsor ID']]).trim() || String(r[SP_C.Received] || '').trim();
+  try {
+    const draft = await draftEmail({
+      to,
+      subject: `APWA Northern Nevada luncheon sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
+      text: `${first ? `Hi ${first},` : 'Hello,'}\n\n`,
+      ...(id ? { draftKey: `sponsor_${id}`, keep: true } : {}),
+    });
+    return boardJson({ ok: true, threadId: String(draft?.threadId || '') });
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'draft_failed' }, 502);
+  }
 }
 
 async function handlePostSponsorDelete(request, auth, env, deps) {
@@ -871,6 +902,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/sponsors/status' && request.method === 'POST') {
     return handlePostSponsorStatus(request, auth, env, deps);
+  }
+  if (path === '/api/board/sponsors/draft' && request.method === 'POST') {
+    return handlePostSponsorDraft(request, env, deps);
   }
   if (path === '/api/board/sponsors/delete' && request.method === 'POST') {
     return handlePostSponsorDelete(request, auth, env, deps);
