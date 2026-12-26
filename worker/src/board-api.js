@@ -26,7 +26,7 @@ import {
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
-import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
+import { handlePostBoardSponsorConfirm, logoUploadLink } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
@@ -190,7 +190,11 @@ async function handleGetSponsors(env, deps) {
     const r = rows[i];
     const company = stripQuote(r[SP_C.Company]);
     if (!company) continue;
+    const wantsLogo = ['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status])) && !/^https:/i.test(stripQuote(r[SP_C.Logo]));
     sponsors.push({
+      logoUploadUrl: wantsLogo
+        ? await logoUploadLink(env, deps, { sponsorId: stripQuote(r[SP_C['Sponsor ID']]).trim(), company, eventId: stripQuote(r[SP_C['Event ID']]) })
+        : '',
       key: sponsorRowKey(r),
       sponsorId: stripQuote(r[SP_C['Sponsor ID']]),
       invoiceId: stripQuote(r[SP_C['Invoice ID']]),
@@ -227,6 +231,8 @@ async function handlePostSponsorDelete(request, auth, env, deps) {
   return boardJson(res, res.ok === false ? res.status || 400 : 200);
 }
 
+const LOGO_BY_EMAIL = 'Received by email';
+
 async function handlePostSponsorStatus(request, auth, env, deps) {
   let body;
   try {
@@ -247,7 +253,9 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
   if (hasMove && (!/^[A-Za-z0-9]{0,60}$/.test(eventId) || Boolean(eventId) !== Boolean(luncheon))) {
     return boardJson({ ok: false, error: 'Invalid luncheon' }, 400);
   }
-  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount && !hasMove) {
+  // The logo came by email: a label only. An uploaded logo is saved by the upload page.
+  const hasLogo = body?.logo === '' || body?.logo === LOGO_BY_EMAIL;
+  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount && !hasMove && !hasLogo) {
     return boardJson({ ok: false, error: 'Invalid sponsor status' }, 400);
   }
   if (!body.row && !body.sponsorId && !body.invoiceId) {
@@ -261,6 +269,7 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     status: body.status,
     amount,
     ...(hasMove ? { eventId, luncheon } : {}),
+    ...(hasLogo ? { logo: body.logo } : {}),
     notes: body.notes,
     updatedBy: auth.email,
   }, deps);

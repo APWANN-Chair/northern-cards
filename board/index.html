@@ -262,6 +262,7 @@ function login(msg){
   };
 }
 const day=s=>s?new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'';
+const LOGO_BY_EMAIL='Received by email';   // saved in the Logo column when the sponsor emailed it instead of uploading
 function spLogoInfo(s){
   const rawUrl=s&&(s.logoUrl||s.logo_url||'');
   let url=safeUrl(rawUrl);
@@ -338,10 +339,11 @@ function sponsors(){
       +'<span class="pill" id="spa-'+si+'">Amount: '+esc(amtTxt||'—')+'</span>'
       +(invId?'<span class="pill">Invoice: '+esc(invId)+'</span>':'')
       +(logo.uploaded
-        ?'<span class="badge-ok" style="margin-top:0">Logo uploaded</span>'+(logo.url?'<img class="sp-logo-thumb" src="'+esc(logo.url)+'" alt="'+esc(s.company)+' logo" loading="lazy">':'')
+        ?'<span class="badge-ok" style="margin-top:0">'+(s.logo===LOGO_BY_EMAIL?'Logo received by email':'Logo uploaded')+'</span>'+(logo.url?'<img class="sp-logo-thumb" src="'+esc(logo.url)+'" alt="'+esc(s.company)+' logo" loading="lazy">':'')
         :'<span class="badge-warn" style="margin-top:0">Logo pending</span>')
       +'</div>'
       +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" href="mailto:'+esc(s.email)+'">Email</a>':'')
+        +(ACCESS_MODE&&(!logo.uploaded||s.logo===LOGO_BY_EMAIL)?'<button type="button" class="act" data-sp-logo="'+esc(s.key)+'">'+(logo.uploaded?'Undo logo received':'Logo received')+'</button>':'')
         +(ACCESS_MODE&&!invId?'<button type="button" class="act" id="spd-'+si+'" data-sp-del="'+esc(s.key)+'"'+(spCanDelete(s)?'':' style="display:none"')+'>Delete</button>':'')+'</div>'
       +(s.notes?'<div class="mt note">'+esc(s.notes)+'</div>':'')
       +(ACCESS_MODE?'<label class="sp-ev-wrap">Luncheon <select class="sp-ev" data-k="'+esc(s.key)+'" aria-label="Luncheon for '+esc(s.company)+'">'+spLunchOptions(s)+'</select></label>':'')
@@ -423,8 +425,17 @@ function showSponsors(){
     }finally{PENDING--}
   };
   const showDelete=s=>{const b=document.getElementById('spd-'+SP.sponsors.indexOf(s));if(b)b.style.display=spCanDelete(s)?'':'none'};
+  const logoReceived=async btn=>{
+    const s=SP.sponsors.find(x=>x.key===btn.dataset.spLogo);if(!s)return;
+    const logo=s.logo===LOGO_BY_EMAIL?'':LOGO_BY_EMAIL,note=document.getElementById('m-'+s.key);
+    btn.disabled=true;note.className='small';note.textContent='Saving…';PENDING++;EDITS++;
+    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,logo});if(!j.ok)throw 0;s.logo=logo;saveCache();sponsors()}
+    catch(_){btn.disabled=false;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    finally{PENDING--}
+  };
   $('#sl').onclick=async e=>{
-    const btn=e.target.closest('button[data-sp-del]');if(!btn)return;
+    const btn=e.target.closest('button[data-sp-del],button[data-sp-logo]');if(!btn)return;
+    if(btn.dataset.spLogo)return logoReceived(btn);
     const s=SP.sponsors.find(x=>x.key===btn.dataset.spDel);if(!s)return;
     if(!confirm('Delete '+(s.company||'this inquiry')+(s.luncheon?' ('+s.luncheon+')':'')+'? This removes the row from the Sponsors List.'))return;
     const note=document.getElementById('m-'+s.key);

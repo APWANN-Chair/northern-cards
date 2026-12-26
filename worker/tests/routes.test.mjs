@@ -300,6 +300,18 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   }
   assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);
 
+  // Logo received by email: a label only; any other text is refused.
+  assert.equal((await spUpdate({ logo: 'Received by email' })).status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][9], 'Received by email');
+  assert.equal((await spUpdate({ logo: 'https://evil.test/x.png' })).status, 400);
+  assert.equal((await spUpdate({ logo: '' })).status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][9], '');
+
+  // A confirmed sponsor without a logo has an upload link on the board, once the secret is set.
+  const linkOf = async (e) => (await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), e)).json()).sponsors[0].logoUploadUrl;
+  assert.equal(await linkOf({ ...env, LOGO_TOKEN_SECRET: '' }), '');
+  assert.match(await linkOf({ ...env, LOGO_TOKEN_SECRET: 'x'.repeat(32) }), /\/sponsor\/logo\/\?token=/);
+
   // Moving a sponsor to another luncheon returns the row's new key; "" clears it; a clash is refused.
   const spRow = () => sheets.sheets.get('sponsors!Sponsors')[1];
   const moved = await spUpdate({ eventId: 'm202703', luncheon: 'March 2027 luncheon' });

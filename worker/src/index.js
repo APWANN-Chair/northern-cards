@@ -6,7 +6,7 @@ import { runRunbookCrons } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
-import { handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
+import { handlePublicLogoImage, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { runNightlyStats } from './stats.js';
 import { handleUnsubscribe } from './unsubscribe.js';
@@ -96,6 +96,10 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/public/speak') {
         return handlePublicSpeak(request, env, effectiveDeps);
+      }
+
+      if (path.startsWith('/api/public/logos/') && (request.method === 'GET' || request.method === 'HEAD')) {
+        return handlePublicLogoImage(request, env);
       }
 
       if (path === '/api/public/sponsor/logo') {

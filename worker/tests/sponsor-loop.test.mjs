@@ -258,8 +258,8 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.doesNotMatch(sentEmails[2].text, /token=/);
 });
 
-test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200KB, store solely in R2, and update Sheet via RosterLock', async () => {
-  const r2 = createMemoryR2();
+test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200KB, store in KV, serve publicly, and update Sheet via RosterLock', async () => {
+  const kv = createMemoryKV();
   const sheets = createMockSheets({
     [`sponsors!${SHEET_SPONSORS}`]: [
       SP_HEAD,
@@ -270,10 +270,9 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
     ],
   });
   const env = {
-    APWA_R2: r2,
+    APWA_KV: kv,
     SPONSORS_SHEET_ID: 'sponsors',
     LOGO_TOKEN_SECRET: 'logo-secret-upload',
-    R2_PUBLIC_BASE: 'https://assets.apwann.org',
   };
   const rosterLock = new RosterLock({}, env, { sheets });
   const nowMs = 1_780_000_000_000;
@@ -301,7 +300,7 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
     body: utf8Encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
   }), env);
   assert.equal(svgRes.status, 400);
-  assert.equal(r2.objects.size, 0);
+  assert.equal(kv.store.size, 0);
 
   // Reject JPEG payload with 400 (strictly PNG only!)
   const jpgRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
@@ -310,7 +309,7 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
     body: VALID_JPEG,
   }), env);
   assert.equal(jpgRes.status, 400);
-  assert.equal(r2.objects.size, 0);
+  assert.equal(kv.store.size, 0);
 
   // Reject > 200 KB PNG with 400
   const bigPng = new Uint8Array(200 * 1024 + 1);
@@ -321,9 +320,9 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
     body: bigPng,
   }), env);
   assert.equal(bigRes.status, 400);
-  assert.equal(r2.objects.size, 0);
+  assert.equal(kv.store.size, 0);
 
-  // Valid raw ArrayBuffer PNG <= 200 KB -> stored solely in R2 (`logos/${slug}.png`), Sheet Logo column updated
+  // Valid raw ArrayBuffer PNG <= 200 KB -> stored, Sheet Logo column updated
   const okRawRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'image/png' },
@@ -332,13 +331,17 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
   assert.equal(okRawRes.status, 200);
   const okRaw = await okRawRes.json();
   assert.equal(okRaw.ok, true);
-  assert.equal(okRaw.logoKey, 'logos/acme-civil-eng-sp-logo99.png');
-  assert.equal(okRaw.logoUrl, 'https://assets.apwann.org/logos/acme-civil-eng-sp-logo99.png');
-  assert.equal(r2.objects.get(okRaw.logoKey).httpMetadata.contentType, 'image/png');
-  assert.deepEqual(Array.from(r2.objects.get(okRaw.logoKey).bytes), Array.from(VALID_PNG));
+  assert.equal(okRaw.logoUrl, 'https://apwann.org/api/public/logos/acme-civil-eng-sp-logo99.png?v=' + nowMs.toString(36));
+  assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1][SP_C.Logo], okRaw.logoUrl);
 
-  const row = sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1];
-  assert.equal(row[SP_C.Logo], okRaw.logoKey);
+  // The saved address shows the picture, without signing in; other names are not found
+  const img = await handler.fetch(new Request(okRaw.logoUrl), env);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(Array.from(new Uint8Array(await img.arrayBuffer())), Array.from(VALID_PNG));
+  for (const p of ['nope.png', 'a%2Fb.png', 'acme-civil-eng-sp-logo99']) {
+    assert.equal((await handler.fetch(new Request('https://apwann.org/api/public/logos/' + p), env)).status, 404, p);
+  }
 
   // Valid base64 JSON PNG also accepted
   const okJsonRes = await handler.fetch(new Request(`https://apwann.org/api/public/sponsor/logo?token=${encodeURIComponent(token)}`, {

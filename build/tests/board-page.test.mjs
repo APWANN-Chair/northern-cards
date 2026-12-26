@@ -1101,6 +1101,18 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   await change('select.sp-ev', { k: 'k1' }, '');
   assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
 
+  // Logo received by email: marked by hand, and can be undone
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Confirmed', logo: '' }] });
+  b.showSponsors();
+  const logoBtn = () => slEl.onclick({ target: { closest: () => ({ dataset: { spLogo: 'k0' } }) } });
+  assert.match(slEl.innerHTML, /Logo pending/);
+  await logoBtn();
+  assert.deepEqual(lastBody(), { row: 'k0', logo: 'Received by email' });
+  assert.match(slEl.innerHTML, /Logo received by email<\/span>/);
+  await logoBtn();
+  assert.deepEqual(lastBody(), { row: 'k0', logo: '' });
+  assert.match(slEl.innerHTML, /Logo pending/);
+
   // Delete: offered for inquiries and declined sponsors only, asks first, then drops the card
   b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Inquiry' }, { key: 'k1', company: 'Real', status: 'Paid' }] });
   b.showSponsors();

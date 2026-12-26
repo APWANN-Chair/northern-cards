@@ -42,6 +42,18 @@ function resolveLogoSecret(env, deps = {}) {
   return String(env?.LOGO_TOKEN_SECRET || deps?.logoTokenSecret || '').trim();
 }
 
+function resolveSiteOrigin(env, deps = {}) {
+  return String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
+}
+
+/** A fresh upload link for the board, good for 30 days; '' when uploads are off or the sponsor has no ID yet. */
+export async function logoUploadLink(env, deps, { sponsorId, company, eventId }) {
+  const secret = resolveLogoSecret(env, deps);
+  if (!secret || !sponsorId) return '';
+  const token = await signLogoToken(sponsorId, company, eventId, secret);
+  return `${resolveSiteOrigin(env, deps)}/sponsor/logo/?token=${encodeURIComponent(token)}`;
+}
+
 async function importLogoHmacKey(secret, usage) {
   const raw = String(secret || '').trim();
   if (!raw) throw new Error('LOGO_TOKEN_SECRET is not configured');
@@ -384,8 +396,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   const eventMeta = (events || []).find((e) => String(e.id) === eventId) || null;
   const expMs = computeLogoExpMs(eventMeta, body?.eventDate, nowMs);
   const logoToken = logoSecret ? await signLogoToken(resolvedSponsorId, company, eventId, logoSecret, expMs) : '';
-  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
-  const logoUploadUrl = logoToken ? `${siteOrigin}/sponsor/logo/?token=${encodeURIComponent(logoToken)}` : '';
+  const logoUploadUrl = logoToken ? `${resolveSiteOrigin(env, deps)}/sponsor/logo/?token=${encodeURIComponent(logoToken)}` : '';
 
   let invoiceId = '';
   let publicUrl = '';
@@ -470,7 +481,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       ...paymentLines,
       '',
       ...(logoUploadUrl
-        ? ['Please upload your company PNG logo (up to 200 KB) for the event flyer and newsletter:', logoUploadUrl]
+        ? ['Please upload your company logo (PNG, JPG or SVG) for the event flyer and newsletter:', logoUploadUrl]
         : ['Please reply to this email with your company logo (PNG) for the event flyer and newsletter.']),
       '',
       'Thank you,',
@@ -525,7 +536,7 @@ export async function handlePublicSponsorLogoGet(request, env, deps = {}) {
 
 /**
  * POST /api/public/sponsor/logo?token=...: validates client-resized PNG (<=200KB, strict PNG magic bytes),
- * stores solely in Cloudflare R2 (`logos/${slug}.png`), and updates Logo column via RosterLock.
+ * stores it in KV (`logo:${slug}`), and saves its public address in the Logo column via RosterLock.
  */
 export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
   const secret = resolveLogoSecret(env, deps);
@@ -571,25 +582,21 @@ export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
     return jsonResponse({ ok: false, error: 'invalid_png' }, 400, PUBLIC_PRIVATE_HEADERS);
   }
 
-  if (!env?.APWA_R2) {
-    return jsonResponse({ ok: false, error: 'r2_unconfigured' }, 503, PUBLIC_PRIVATE_HEADERS);
+  if (!env?.APWA_KV) {
+    return jsonResponse({ ok: false, error: 'logo_unconfigured' }, 503, PUBLIC_PRIVATE_HEADERS);
   }
 
   const slug = slugifyLogo(verified.company, verified.sponsorId);
-  const logoKey = `logos/${slug}.png`;
-  await env.APWA_R2.put(logoKey, bytes, {
-    httpMetadata: { contentType: 'image/png' },
-  });
-
-  const r2Base = String(env?.R2_PUBLIC_BASE || '').trim().replace(/\/+$/, '');
-  const logoUrl = r2Base ? `${r2Base}/${logoKey}` : logoKey;
+  await env.APWA_KV.put(`logo:${slug}`, bytes);
+  // The version makes a replaced logo show at once.
+  const logoUrl = `${resolveSiteOrigin(env, deps)}/api/public/logos/${slug}.png?v=${nowMs.toString(36)}`;
 
   const lockRes = await callRosterLock(
     env,
     'sponsor-status',
     {
       sponsorId: verified.sponsorId,
-      logo: logoKey,
+      logo: logoUrl,
     },
     withFallbackRosterLock(env, deps),
   );
@@ -599,7 +606,16 @@ export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
 
   return jsonResponse({
     ok: true,
-    logoKey,
     logoUrl,
   }, 200, PUBLIC_PRIVATE_HEADERS);
+}
+
+/** GET /api/public/logos/<slug>.png: an uploaded sponsor logo (public: flyers, table tents, newsletter). */
+export async function handlePublicLogoImage(request, env) {
+  const slug = /^\/api\/public\/logos\/([a-z0-9-]{1,80})\.png$/.exec(new URL(request.url).pathname)?.[1];
+  const bytes = slug ? await env?.APWA_KV?.get(`logo:${slug}`, 'arrayBuffer') : null;
+  if (!bytes) return jsonResponse({ ok: false, error: 'Not found' }, 404);
+  return new Response(bytes, {
+    headers: { 'Content-Type': 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=86400' },
+  });
 }

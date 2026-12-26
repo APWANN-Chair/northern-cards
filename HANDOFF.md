@@ -175,7 +175,7 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 | `CHECK_MAILING_ADDRESS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Chapter mailing address included in check-payment confirmation emails when confirming a sponsor via **Confirm (Check)** |
 | `SPONSOR_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Addresses copied (Cc) on every sponsor confirmation email, separated by commas (`apwann.admin@gmail.com`, `apwann.treasurer@gmail.com`); the sponsor can see them |
 | `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
-| `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | HMAC-SHA256 signing secret for per-sponsor `/sponsor/logo/?token=...` upload links (valid through 30 days after the sponsored luncheon) |
+| `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | Signs the logo upload links in sponsor confirmation emails and on the board. Any long random text; changing it cancels links already sent. Without it, emails ask the sponsor to reply with the logo. Uploaded logos are kept in the Worker's KV storage (`APWA_KV`) and shown at `/api/public/logos/` |
 
 ### Preserving history before archiving (`PDH Index` and `Event Snapshots`)
 
