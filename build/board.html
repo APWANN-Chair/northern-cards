@@ -1011,7 +1011,7 @@ function renderHeadcount(st,notice){
     });
     const diet=hcDietary(st,calc);
     $('#hc-diet-n').textContent=diet.length+' total';
-    $('#hc-diet').innerHTML=diet.length?diet.map(d=>'<div class="mt">• <b>'+esc(d.text)+'</b>'+(d.who?' — '+esc(d.who):'')+(d.src?' ('+esc(d.src)+')':'')+'</div>').join(''):'<p class="small">None reported.</p>';
+    $('#hc-diet').innerHTML=diet.length?diet.map(d=>'<div class="mt">• <b>'+esc(d.text)+'</b>'+(d.who?' — '+esc(d.who):'')+'</div>').join(''):'<p class="small">None reported.</p>';
     $('#hc-mailto').href=hcMailtoHref(st,calc);
     $('#hc-due-lbl').textContent=st.headcountDueAt?fmtPacFull(st.headcountDueAt):'Not set';
     const sw=$('#hc-sent-wrap');
