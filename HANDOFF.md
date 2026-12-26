@@ -80,8 +80,8 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 
 | Name | Where it lives | What it configures |
 |---|---|---|
-| `CHAIR_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Chair email address for T-14 audits, T+1 wrap-ups, headcount CC, and nudges (defaults to `apwann.chair@gmail.com`) |
-| `TREASURER_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Treasurer email address for Monday 3:00 PM / 4:30 PM PT headcount emails and safety nudges |
+| `CHAIR_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Chair email address for T-14 audits, T+1 wrap-ups, headcount CC, and nudges (`apwann.chair@gmail.com`, the shared chapter account, so it stays the same when the chair changes) |
+| `TREASURER_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Branch Treasurer email address for Monday 3:00 PM / 4:30 PM PT headcount emails and safety nudges, and replies to sponsor confirmations (`apwann.treasurer@gmail.com`, passed on to each new treasurer) |
 | `VENUE_NAME` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Fixed luncheon venue & caterer name shown on `/board/#headcount` and in the headcount email |
 | `VENUE_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars or secret) | Venue/caterer contact address pre-filled in `To:` for **Open Venue Email (Treasurer)** |
 | `VENUE_NOTES` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default AV/setup notes (podium, lavalier mic, projector screen) pre-filled for new events |
