@@ -10,7 +10,7 @@ import { makeSponsorInvoice, savedInvoice } from './invoice.js';
 import { resolveSendEmail } from './public-forms.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
-import { resolveEventsAndVariations, squareFetch } from './square.js';
+import { attachSquarePdf, resolveEventsAndVariations, squareFetch } from './square.js';
 import { forgetStats } from './stats.js';
 import {
   base64UrlDecode,
@@ -238,6 +238,7 @@ async function createAndPublishSquareInvoice(env, {
   luncheon,
   amountDollars,
   dueDate,
+  invoice = null,
 }, deps) {
   const locationId = await resolveSquareLocationId(env, deps);
   const customerId = await findOrCreateSquareCustomer(
@@ -280,12 +281,13 @@ async function createAndPublishSquareInvoice(env, {
     throw new Error('Square order creation returned no id');
   }
 
-  const invRes = await squareFetch(
+  const create = (number) => squareFetch(
     env,
     '/invoices',
     {
       idempotency_key: crypto.randomUUID(),
       invoice: {
+        ...(number ? { invoice_number: number } : {}),
         location_id: locationId,
         order_id: orderId,
         primary_recipient: { customer_id: customerId },
@@ -310,6 +312,16 @@ async function createAndPublishSquareInvoice(env, {
     },
     deps,
   );
+  // Square refuses a number it has seen before (a sponsor invoiced again): add -2, -3, then let Square pick its own.
+  let invRes;
+  for (const number of invoice ? [invoice.number, `${invoice.number}-2`, `${invoice.number}-3`, ''] : ['']) {
+    try {
+      invRes = await create(number);
+      break;
+    } catch (err) {
+      if (!number || !/returned 4(00|09)\b/.test(err?.message)) throw err;
+    }
+  }
 
   const draftInvoice = invRes?.invoice;
   if (!draftInvoice?.id) {
@@ -327,6 +339,10 @@ async function createAndPublishSquareInvoice(env, {
   );
 
   const published = pubRes?.invoice || draftInvoice;
+  if (invoice?.attachment.mimeType === 'application/pdf') {
+    await attachSquarePdf(env, draftInvoice.id, { ...invoice.attachment, description: 'APWA Northern Nevada invoice' }, deps)
+      .catch((err) => console.warn('Invoice PDF not added to the Square invoice:', err?.message || err));
+  }
   return {
     orderId,
     customerId,
@@ -446,8 +462,19 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   let invoiceId = '';
   let publicUrl = '';
   let lockPayload;
-  let invoice = null;   // the filled-in invoice a sponsor paying by check gets
+  // The chapter's own invoice, filled in: attached to the email, and to the Square invoice when there is one.
+  let invoice = null;
+  if (email && env?.INVOICE_TEMPLATE_ID) {
+    try {
+      invoice = await makeSponsorInvoice(env, withFallbackRosterLock(env, deps), {
+        notes: matchedRow[SP_C.Notes], contact, company, amount, eventId, nowMs, luncheonStart: luncheonStart(events, eventId),
+      });
+    } catch (err) {
+      console.warn('Sponsor invoice not made:', err?.message || err);
+    }
+  }
 
+  const invoiceNote = invoice ? `; Invoice ${invoice.number}` : '';
   if (paymentMethod === 'square') {
     try {
       const sq = await createAndPublishSquareInvoice(
@@ -461,6 +488,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
           luncheon,
           amountDollars: amount,
           dueDate,
+          invoice,
         },
         deps,
       );
@@ -476,25 +504,16 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       invoiceId,
       status: 'Confirmed',
       amount,
-      noteAppend: 'Square invoice sent',
+      noteAppend: `Square invoice sent${invoiceNote}`,
       updatedBy: auth.email,
     };
   } else {
-    if (email && env?.INVOICE_TEMPLATE_ID) {
-      try {
-        invoice = await makeSponsorInvoice(env, withFallbackRosterLock(env, deps), {
-          notes: matchedRow[SP_C.Notes], contact, company, amount, eventId, nowMs, luncheonStart: luncheonStart(events, eventId),
-        });
-      } catch (err) {
-        console.warn('Sponsor invoice not made:', err?.message || err);
-      }
-    }
     lockPayload = {
       row: resolvedRowKey,
       sponsorId: resolvedSponsorId,
       status: 'Confirmed',
       amount,
-      noteAppend: `Paying by check${invoice ? `; Invoice ${invoice.number}` : ''}`,
+      noteAppend: `Paying by check${invoiceNote}`,
       updatedBy: auth.email,
     };
   }
@@ -515,6 +534,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     const subject = `APWA Northern Nevada Sponsorship Confirmed${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`;
     const paymentLines = paymentMethod === 'square'
       ? [
+        ...(invoice ? [`Your invoice (${invoice.number}) is attached.`] : []),
         `Sponsorship Amount: $${amount.toFixed(2)}`,
         `Pay online via Square Invoice: ${publicUrl || '(see attached invoice)'}`,
       ]
