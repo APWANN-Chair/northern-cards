@@ -448,7 +448,8 @@ test('a luncheon no longer on sale is counted from the Attendees tab, not as zer
 });
 
 test('buildVenueEmail greets the venue contact by first name', () => {
-  const mail = buildVenueEmail({ eventName: 'Jan Luncheon' }, { VENUE_EMAIL: 'v@x.test', VENUE_CONTACT: 'Pat Doe', VENUE_NAME: 'Hall' });
+  const mail = buildVenueEmail({ eventName: 'Jan Luncheon', finalTotal: 66 }, { VENUE_EMAIL: 'v@x.test', VENUE_CONTACT: 'Pat Doe', VENUE_NAME: 'Hall' });
   assert.equal(mail.to, 'v@x.test');
   assert.match(mail.fullText, /^Hello Pat,/);
+  assert.match(mail.fullText, /HEADCOUNT: 66\nTables: 9 tables of 8 \(72 seats, 6 open\)/);
 });

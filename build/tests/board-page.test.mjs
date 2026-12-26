@@ -114,7 +114,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -582,7 +582,13 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   b.renderHeadcount(st, '');
   assert.ok(getEl('#v').innerHTML.includes('Send to Venue (Treasurer)'));
   const withContact = b.hcNormalize({ eventId: 'EV2', mailAccount: 'kelly@gmail.com', venue: { email: 'v@x.test', contact: 'Pat Doe' } });
+  withContact.paidSeats = 66;
   b.renderHeadcount(withContact, '');
+  assert.equal(getEl('#hc-tables').textContent, '9 tables of 8 (72 seats, 6 open)');
+  getEl('#hc-fill').onclick();
+  assert.equal(withContact.adjustments.at(-1).count, 6);
+  assert.equal(getEl('#hc-tables').textContent, '9 tables of 8');
+  assert.equal(getEl('#hc-fill').style.display, 'none');
   assert.match(getEl('#v').innerHTML, /id="hc-mailto" data-account="kelly@gmail\.com"/);
   assert.match(decodeURIComponent(getEl('#hc-mailto').href), /^mailto:v@x\.test\?[\s\S]*body=Hello Pat,/);
   b.renderHeadcount(st, '');
@@ -601,6 +607,19 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   assert.equal(st.revision, 7);
   assert.equal(st.sentAt, '2027-02-15T23:10:00Z');
   assert.equal(st.sentBy, 'treasurer@apwa.org');
+});
+
+test('board.html: the guarantee is shown in tables of 8 and can be rounded to full tables', () => {
+  const b = loadBoardHelpers('/api/board');
+  const at = (paidSeats, fill) => b.hcTables(b.hcCalc({ paidSeats, adjustments: fill ? [{ id: 'tables', count: fill }] : [] }));
+  assert.equal(at(66).text, '9 tables of 8 (72 seats, 6 open)');
+  assert.equal(at(66).fill, 6);
+  assert.equal(at(66, 6).text, '9 tables of 8');
+  assert.equal(at(66, 6).fill, 6, 'already full: nothing more to add');
+  assert.equal(at(68, 6).fill, 4, 'two more sign up: the open seats shrink instead of a new table');
+  assert.equal(at(72).fill, 0);
+  const st = { paidSeats: 72, adjustments: [] };
+  assert.match(b.hcEmailText(st, b.hcCalc(st), false), /Tables: 9 tables of 8\n/);
 });
 
 test('board.html: Headcount lists past luncheons after the upcoming ones without opening Attendees first', async () => {
