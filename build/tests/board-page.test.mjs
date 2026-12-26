@@ -1081,6 +1081,7 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.deepEqual(lastBody(), { row: 'k0', status: 'Paid', sponsorId: 'SP-9', amount: 400 });
   await change('select.st', { k: 'k1' }, 'Thanked');
   assert.deepEqual(lastBody(), { row: 'k1', status: 'Thanked' });
+  assert.match(getEl('#m-k1').textContent, /no email was sent/);
 
   // Luncheon picker: a blank inquiry can be given a luncheon, and any sponsor can be moved
   b.setSP({ statuses: ['Inquiry'], sponsors: [

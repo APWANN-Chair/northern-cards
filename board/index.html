@@ -416,7 +416,7 @@ function showSponsors(){
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
     tally();
     PENDING++;
-    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=shown>0?'Saved with amount $'+shown:'Saved';saveCache()}
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+(s.status==='Thanked'?'. Marked as thanked; no email was sent.':'');saveCache()}
     catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
     finally{PENDING--}
   };
