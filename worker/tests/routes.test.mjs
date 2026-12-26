@@ -300,6 +300,18 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   }
   assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);
 
+  // Logo received by email: a label only; any other text is refused.
+  assert.equal((await spUpdate({ logo: 'Received by email' })).status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][9], 'Received by email');
+  assert.equal((await spUpdate({ logo: 'https://evil.test/x.png' })).status, 400);
+  assert.equal((await spUpdate({ logo: '' })).status, 200);
+  assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][9], '');
+
+  // A confirmed sponsor without a logo has an upload link on the board, once the secret is set.
+  const linkOf = async (e) => (await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), e)).json()).sponsors[0].logoUploadUrl;
+  assert.equal(await linkOf({ ...env, LOGO_TOKEN_SECRET: '' }), '');
+  assert.match(await linkOf({ ...env, LOGO_TOKEN_SECRET: 'x'.repeat(32) }), /\/sponsor\/logo\/\?token=/);
+
   // Moving a sponsor to another luncheon returns the row's new key; "" clears it; a clash is refused.
   const spRow = () => sheets.sheets.get('sponsors!Sponsors')[1];
   const moved = await spUpdate({ eventId: 'm202703', luncheon: 'March 2027 luncheon' });
@@ -315,6 +327,39 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal(spRow()[6], 'm202703');
   assert.equal((await spUpdate({ eventId: '' })).status, 200);
   assert.deepEqual([spRow()[5], spRow()[6]], ['', '']);
+
+  // Email button: a draft to the address on the row, whatever the request says
+  const relayed = [];
+  const mailer = createHandler({ sheets, rosterLock, nowMs: nowSec * 1000, fetchImpl: async (url, init) => {
+    if (!String(url).includes('script.test')) return fetchImpl(url, init);
+    relayed.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, threadId: '19ab' }));
+  } });
+  const spDraft = (body, e = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k' }) => mailer.fetch(new Request('https://apwann.org/api/board/sponsors/draft', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }), e);
+  const mailKey = (await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), env)).json()).sponsors[0].key;
+  const drafted = await spDraft({ row: mailKey, to: 'other@evil.test' });
+  assert.deepEqual(await drafted.json(), { ok: true, threadId: '19ab' });
+  assert.equal(relayed[0].op, 'draft-email');
+  assert.equal(relayed[0].to, String(spRow()[3]).toLowerCase());
+  assert.equal(relayed[0].body, `Hi ${String(spRow()[2]).split(' ')[0]},\n\n`);
+  assert.equal(relayed[0].keep, true);
+  assert.equal((await spDraft({ row: 'nope' })).status, 404);
+  const logoEnv = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k', LOGO_TOKEN_SECRET: 'x'.repeat(32) };
+  const draftFor = async (status, logo) => {
+    const was = spRow().slice();
+    Object.assign(spRow(), { 7: status, 9: logo });
+    await spDraft({ row: mailKey }, logoEnv);
+    Object.assign(spRow(), was);
+    return relayed.at(-1).body;
+  };
+  assert.match(await draftFor('Confirmed', ''), /logo here[^\n]*\nhttps:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+  assert.doesNotMatch(await draftFor('Inquiry', ''), /token=/);
+  assert.doesNotMatch(await draftFor('Paid', 'Received by email'), /token=/, 'not asked for a logo already received');
+  assert.equal((await spDraft({ row: mailKey }, { ...env, CHECKIN_URL: '', DRAFT_API_KEY: '' })).status, 503);
 
   // Deleting: only an Inquiry or Declined row with no invoice, and only that row.
   const spRows = () => sheets.sheets.get('sponsors!Sponsors');

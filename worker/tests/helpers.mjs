@@ -11,7 +11,7 @@ export function createMemoryKV() {
       return val;
     },
     async put(key, value) {
-      store.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+      store.set(key, typeof value === 'string' || value instanceof Uint8Array ? value : JSON.stringify(value));
     },
     async delete(key) {
       store.delete(key);

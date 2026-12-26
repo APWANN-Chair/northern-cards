@@ -596,6 +596,8 @@ function draftEmail_(b) {
   if (savedId) {
     try {
       const existing = GmailApp.getDraft(savedId);
+      // keep: a draft someone may have started writing in is opened again as it is, never overwritten.
+      if (existing && b.keep === true) return { ok: true, draftId: savedId, threadId: draftThreadId_(existing), updated: false, eventKey: eventKey };
       if (existing) {
         draft = existing.update(to, subject, text, opts) || existing;
         updated = true;
@@ -605,7 +607,11 @@ function draftEmail_(b) {
   if (!draft) draft = GmailApp.createDraft(to, subject, text, opts);
   const draftId = draft.getId();
   if (propKey && draftId) props.setProperty(propKey, draftId);
-  return { ok: true, draftId: draftId, updated: updated, eventKey: eventKey || '' };
+  return { ok: true, draftId: draftId, threadId: draftThreadId_(draft), updated: updated, eventKey: eventKey || '' };
+}
+// Gmail's web address for a draft uses its thread id.
+function draftThreadId_(draft) {
+  try { return String(draft.getMessage().getThread().getId() || ''); } catch (e) { return ''; }
 }
 
 // This account's default Gmail signature (HTML), or '' when there is none or it cannot be read.

@@ -17,6 +17,7 @@ import {
   markHeadcountSent,
   saveHeadcount,
 } from './headcount.js';
+import { createGmailDrafter } from './gmail.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
@@ -26,11 +27,11 @@ import {
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
-import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
+import { handlePostBoardSponsorConfirm, logoUploadLink } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
-import { base64Encode, cleanText, jsonResponse } from './utils.js';
+import { base64Encode, cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
@@ -179,6 +180,16 @@ async function handlePostCheckin(request, auth, env, deps) {
   }, res.ok === false ? (res.status || 400) : 200);
 }
 
+/** The upload link for a confirmed sponsor whose logo has not been uploaded; '' for anyone else. */
+async function sponsorLogoLink(r, env, deps) {
+  if (!['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status])) || /^https:/i.test(stripQuote(r[SP_C.Logo]))) return '';
+  return logoUploadLink(env, deps, {
+    sponsorId: stripQuote(r[SP_C['Sponsor ID']]).trim(),
+    company: stripQuote(r[SP_C.Company]),
+    eventId: stripQuote(r[SP_C['Event ID']]),
+  });
+}
+
 async function handleGetSponsors(env, deps) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl };
@@ -191,6 +202,7 @@ async function handleGetSponsors(env, deps) {
     const company = stripQuote(r[SP_C.Company]);
     if (!company) continue;
     sponsors.push({
+      logoUploadUrl: await sponsorLogoLink(r, env, deps),
       key: sponsorRowKey(r),
       sponsorId: stripQuote(r[SP_C['Sponsor ID']]),
       invoiceId: stripQuote(r[SP_C['Invoice ID']]),
@@ -219,6 +231,37 @@ async function handleGetSponsors(env, deps) {
   });
 }
 
+/** Starts an email to a sponsor as a draft in the chapter Gmail; nothing is sent. The address comes from the Sheet, not the request. */
+async function handlePostSponsorDraft(request, env, deps) {
+  const body = await request.json().catch(() => null);
+  const key = String(body?.row || '').trim();
+  if (!key) return boardJson({ ok: false, error: 'Missing sponsor identifier' }, 400);
+  const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
+  if (!draftEmail) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
+
+  const sheets = deps.sheets || defaultSheets;
+  const rows = await sheets.getValues(env, sheetIds(env).sponsors, `${SHEET_SPONSORS}!A:N`, { fetchImpl: deps.fetchImpl });
+  const r = rows.find((x, i) => i > 0 && sponsorRowKey(x) === key);
+  const to = normalizeEmail(stripQuote(r?.[SP_C.Email]));
+  if (!to) return boardJson({ ok: false, error: r ? 'no_email' : 'missing' }, r ? 400 : 404);
+
+  const first = stripQuote(r[SP_C.Contact]).trim().split(/\s+/)[0];
+  const luncheon = stripQuote(r[SP_C.Luncheon]).trim();
+  const logoLink = stripQuote(r[SP_C.Logo]).trim() ? '' : await sponsorLogoLink(r, env, deps);
+  const id = stripQuote(r[SP_C['Sponsor ID']]).trim() || String(r[SP_C.Received] || '').trim();
+  try {
+    const draft = await draftEmail({
+      to,
+      subject: `APWA Northern Nevada luncheon sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
+      text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${logoLink ? `Please upload your company logo here (PNG, JPG or SVG):\n${logoLink}\n` : ''}`,
+      ...(id ? { draftKey: `sponsor_${id}`, keep: true } : {}),
+    });
+    return boardJson({ ok: true, threadId: String(draft?.threadId || '') });
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'draft_failed' }, 502);
+  }
+}
+
 async function handlePostSponsorDelete(request, auth, env, deps) {
   const body = await request.json().catch(() => null);
   if (!body?.row) return boardJson({ ok: false, error: 'Missing sponsor identifier' }, 400);
@@ -226,6 +269,8 @@ async function handlePostSponsorDelete(request, auth, env, deps) {
   if (res.ok !== false) await forgetStats(env, deps);
   return boardJson(res, res.ok === false ? res.status || 400 : 200);
 }
+
+const LOGO_BY_EMAIL = 'Received by email';
 
 async function handlePostSponsorStatus(request, auth, env, deps) {
   let body;
@@ -247,7 +292,9 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
   if (hasMove && (!/^[A-Za-z0-9]{0,60}$/.test(eventId) || Boolean(eventId) !== Boolean(luncheon))) {
     return boardJson({ ok: false, error: 'Invalid luncheon' }, 400);
   }
-  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount && !hasMove) {
+  // The logo came by email: a label only. An uploaded logo is saved by the upload page.
+  const hasLogo = body?.logo === '' || body?.logo === LOGO_BY_EMAIL;
+  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount && !hasMove && !hasLogo) {
     return boardJson({ ok: false, error: 'Invalid sponsor status' }, 400);
   }
   if (!body.row && !body.sponsorId && !body.invoiceId) {
@@ -261,6 +308,7 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     status: body.status,
     amount,
     ...(hasMove ? { eventId, luncheon } : {}),
+    ...(hasLogo ? { logo: body.logo } : {}),
     notes: body.notes,
     updatedBy: auth.email,
   }, deps);
@@ -862,6 +910,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/sponsors/status' && request.method === 'POST') {
     return handlePostSponsorStatus(request, auth, env, deps);
+  }
+  if (path === '/api/board/sponsors/draft' && request.method === 'POST') {
+    return handlePostSponsorDraft(request, env, deps);
   }
   if (path === '/api/board/sponsors/delete' && request.method === 'POST') {
     return handlePostSponsorDelete(request, auth, env, deps);
