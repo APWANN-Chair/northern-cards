@@ -111,7 +111,7 @@ async function fetchJsonSafe(url, fetchImpl) {
   }
 }
 
-async function loadMergedEvents(env, deps) {
+export async function loadMergedEvents(env, deps) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
 
   let eventsList = Array.isArray(deps.events) ? deps.events : null;

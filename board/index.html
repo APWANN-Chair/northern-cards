@@ -100,6 +100,22 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .spk-avatar{width:48px;height:48px;border-radius:999px;object-fit:cover;border:1px solid var(--line);flex:none}
 .kit-box{margin-top:10px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:grid;gap:8px}
 .topic-row{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.st-ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}
+.st-ctrl select{width:auto;min-width:130px;flex:1}
+.st-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:8px;margin-top:8px}
+.st-tiles .tile2 b{font-size:24px}
+.st-sub{display:block;font-size:11px;color:var(--muted);margin-top:2px;font-weight:500}
+.st-chart{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;background:var(--bg)}
+.st-chart-t{font-size:12px;font-weight:600;color:var(--navy);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.st-leg{display:flex;gap:10px;font-size:11px;color:var(--muted);font-weight:500}
+.st-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.st-tbl-wrap{overflow-x:auto;margin-top:8px;border:1px solid var(--line);border-radius:12px}
+.st-tbl{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+.st-tbl th,.st-tbl td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right}
+.st-tbl th{background:var(--bg);color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+.st-tbl th:first-child,.st-tbl td:first-child,.st-tbl th:nth-child(2),.st-tbl td:nth-child(2){text-align:left}
+.st-tbl td:nth-child(2){white-space:normal;min-width:140px;font-weight:600;color:var(--navy)}
+.st-tbl tr:last-child td{border-bottom:0}
 @media (max-width:460px){.adj-top{grid-template-columns:1fr 72px auto}.adj-sub{grid-template-columns:1fr}}
 @media (max-width:420px){h1{font-size:38px}}
 </style>
@@ -118,7 +134,7 @@ const stored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 // so a phone that had the passphrase, ticks or unsent offline ticks there keeps them here.
 const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-const TABS=['sponsors','feedback','attendees','headcount','promo','email','speakers'];
+const TABS=['sponsors','feedback','attendees','headcount','promo','email','speakers','stats'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
 let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,FRESH=false,LOADING=null;
 const CACHE='apwa-board-cache';
@@ -132,7 +148,8 @@ function boardFetch(op,payload){
   if(op==='hc-get')return fetch(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='speakers-list')return fetch(base+'/speakers');
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit'};
+  if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -195,7 +212,7 @@ function lock(msg){
   login(msg||'');
 }
 function nav(){
-  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
+  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
     +'<a href="#" id="lk" class="lock">'+(ACCESS_MODE?'Sign out':'Lock')+'</a></nav>';
 }
 function wireNav(){
@@ -372,7 +389,7 @@ function boardTab(){
   loadBoard().then(()=>{if(TAB==='sponsors'||TAB==='feedback')show()})
     .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Access session expired. Reload to sign in again.':'Could not load. Check your connection and reload.')+'</p>')});
 }
-function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else boardTab()}
+function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else if(TAB==='stats')showStats();else boardTab()}
 
 // ---- Attendees (moved here from the cards; the list is encrypted with the board passphrase) ----
 let ATT=null,SH={ev:null,checks:{},status:''},POLL=null,ONLINE=null;
@@ -1627,6 +1644,287 @@ async function showSpeakers(){
   }catch(e){
     if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
     shell('Speakers','<p class="err">Could not load speakers ('+esc(e.message)+').</p>');
+  }
+}
+
+// ---- Stats (#stats Executive Dashboard + Annual / PACE Report) ----
+function currentFyPac(date){
+  const d=date?new Date(date):new Date();
+  const p=pacParts(isNaN(d.getTime())?new Date().toISOString():d.toISOString());
+  const start=+p.month>=7?+p.year:+p.year-1;
+  return start+'-'+(start+1);
+}
+const stUsdFmt=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const stUsd=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':stUsdFmt.format(Number(v));
+const stInt=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':Math.round(Number(v)).toLocaleString('en-US');
+const stPct=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(1).replace(/\.0$/,'')+'%';
+const stRat=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(2).replace(/\.00$/,'').replace(/(\.\d)0$/,'$1');
+const stHrs=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':Number(v).toFixed(1).replace(/\.0$/,'');
+const stSigned=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':(Number(v)>0?'+':'')+Math.round(Number(v)).toLocaleString('en-US');
+function stShortLabel(l){
+  const d=String(l&&l.date||'').trim();
+  if(/^\d{4}-\d{2}-\d{2}/.test(d))return d.slice(5,10);
+  const n=String(l&&l.name||l&&l.eventId||'').trim();
+  return n.length>8?n.slice(0,8)+'…':(n||'—');
+}
+function statsAttendanceSvg(luncheons){
+  const list=Array.isArray(luncheons)?luncheons:[];
+  if(!list.length)return '<p class="small">No luncheons recorded for this fiscal year yet.</p>';
+  const n=list.length,W=Math.max(460,n*64+56),H=185,padL=36,padR=12,padT=18,padB=32,plotW=W-padL-padR,plotH=H-padT-padB;
+  const maxRaw=Math.max(1,...list.flatMap(l=>[Number(l.registered)||0,Number(l.checkedIn)||0]));
+  const yMax=Math.max(5,Math.ceil(maxRaw/5)*5);
+  const slotW=plotW/n,barW=Math.min(18,Math.max(6,(slotW-10)/2));
+  const grid=[0,0.5,1].map(f=>{
+    const y=(padT+plotH*(1-f)).toFixed(1),val=Math.round(yMax*f);
+    return '<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--line)" stroke-width="1"/>'
+      +'<text x="'+(padL-6)+'" y="'+(+y+3)+'" text-anchor="end" font-size="10" fill="var(--muted)">'+val+'</text>';
+  }).join('');
+  const bars=list.map((l,i)=>{
+    const cx=padL+i*slotW+slotW/2;
+    const reg=l.registered==null?null:Math.max(0,Number(l.registered)||0);
+    const chk=l.checkedIn==null?null:Math.max(0,Number(l.checkedIn)||0);
+    const regH=reg==null?0:(reg/yMax)*plotH,chkH=chk==null?0:(chk/yMax)*plotH;
+    const lbl=stShortLabel(l);
+    return (reg!=null?'<rect x="'+(cx-barW-1).toFixed(1)+'" y="'+(padT+plotH-regH).toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+regH.toFixed(1)+'" rx="2" fill="var(--teal)"><title>'+esc((l.name||lbl)+' Registered: '+reg)+'</title></rect>':'')
+      +(chk!=null?'<rect x="'+(cx+1).toFixed(1)+'" y="'+(padT+plotH-chkH).toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+chkH.toFixed(1)+'" rx="2" fill="var(--navy)"><title>'+esc((l.name||lbl)+' Checked in: '+chk)+'</title></rect>':'')
+      +'<text x="'+cx.toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+esc(lbl)+'</text>';
+  }).join('');
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc('Bar chart of checked-in versus registered attendees across '+n+' luncheons')+'" style="width:100%;height:auto;display:block">'+grid+bars+'</svg>';
+}
+function statsNetSvg(luncheons){
+  const list=Array.isArray(luncheons)?luncheons:[];
+  if(!list.length)return '<p class="small">No revenue data recorded for this fiscal year yet.</p>';
+  const n=list.length,W=Math.max(460,n*64+68),H=185,padL=48,padR=12,padT=20,padB=32,plotW=W-padL-padR,plotH=H-padT-padB;
+  const vals=list.map(l=>l.totalNet==null?0:(Number(l.totalNet)||0));
+  const maxPos=Math.max(100,...vals,0),minNeg=Math.min(0,...vals),span=Math.max(1,maxPos-minNeg);
+  const zeroY=padT+(maxPos/span)*plotH,slotW=plotW/n,barW=Math.min(28,Math.max(10,slotW*0.55));
+  const grid=[0,0.5,1].map(f=>{
+    const v=minNeg+span*f,y=(padT+plotH*(1-f)).toFixed(1);
+    const lbl=Math.abs(v)>=1000?'$'+(v/1000).toFixed(1).replace(/\.0$/,'')+'k':'$'+Math.round(v);
+    return '<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" stroke="var(--line)" stroke-width="1"/>'
+      +'<text x="'+(padL-6)+'" y="'+(+y+3)+'" text-anchor="end" font-size="10" fill="var(--muted)">'+esc(lbl)+'</text>';
+  }).join('');
+  const pts=[];
+  const bars=list.map((l,i)=>{
+    const cx=padL+i*slotW+slotW/2,lbl=stShortLabel(l);
+    const v=l.totalNet==null?null:(Number(l.totalNet)||0);
+    let rect='';
+    if(v!=null){
+      const yVal=padT+((maxPos-v)/span)*plotH;
+      const y=Math.min(yVal,zeroY),h=Math.max(2,Math.abs(zeroY-yVal));
+      pts.push(cx.toFixed(1)+','+yVal.toFixed(1));
+      rect='<rect x="'+(cx-barW/2).toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2" fill="'+(v>=0?'var(--green)':'var(--accent)')+'"><title>'+esc((l.name||lbl)+' Total net: '+stUsd(v))+'</title></rect>';
+    }
+    return rect+'<text x="'+cx.toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+esc(lbl)+'</text>';
+  }).join('');
+  const line=pts.length>1?'<polyline fill="none" stroke="var(--navy)" stroke-width="2" points="'+pts.join(' ')+'"/>':'';
+  const dots=pts.map(pt=>{const xy=pt.split(',');return '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="3" fill="var(--navy)"/>'}).join('');
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc('Total net revenue chart across '+n+' luncheons')+'" style="width:100%;height:auto;display:block">'+grid+'<line x1="'+padL+'" y1="'+zeroY.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+zeroY.toFixed(1)+'" stroke="var(--muted)" stroke-width="1"/>'+bars+line+dots+'</svg>';
+}
+function statsPrintHtml(data){
+  const d=data&&typeof data==='object'?data:{};
+  const t=d.totals&&typeof d.totals==='object'?d.totals:{};
+  const luncheons=Array.isArray(d.luncheons)?d.luncheons:[];
+  const fy=String(d.fy||currentFyPac());
+  const genStr=d.generatedAt?fmtPacFull(d.generatedAt):fmtPacFull(new Date().toISOString());
+  const lsGrowth=(t.listservNet==null&&t.listservJoins==null&&t.listservLeaves==null)
+    ?'—'
+    :stSigned(t.listservNet)+' (+'+stInt(t.listservJoins)+' / −'+stInt(t.listservLeaves)+')';
+  const kpiRows=[
+    ['Luncheons held',stInt(t.luncheons)],
+    ['Attendance (checked in / registered)',(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered)],
+    ['No-show rate',stPct(t.noShowPct)],
+    ['PDH hours issued',stHrs(t.pdhHours)],
+    ['Net ticket revenue',stUsd(t.netTickets)],
+    ['Sponsor revenue',stUsd(t.sponsorRevenue)],
+    ['Sponsors paid',stInt(t.sponsorsPaid)],
+    ['Total net',stUsd(t.totalNet)],
+    ['Avg overall rating',stRat(t.avgOverall)],
+    ['Avg speaker rating',stRat(t.avgSpeaker)],
+    ['Feedback responses',stInt(t.feedbackCount)],
+    ['Listserv growth (+joins / −leaves)',lsGrowth],
+    ['Bounced addresses',stInt(t.bounced)],
+    ['Active jobs',stInt(t.jobsActive)]
+  ];
+  if(t.gcViews!=null)kpiRows.push(['Card / site page views (GoatCounter)',stInt(t.gcViews)]);
+  const finRows=[
+    ['Gross ticket revenue',stUsd(t.grossTickets)],
+    ['Square processing fees',stUsd(t.squareFees)],
+    ['Ticket refunds',stUsd(t.refunds)],
+    ['Net ticket revenue',stUsd(t.netTickets)],
+    ['Sponsorship revenue',stUsd(t.sponsorRevenue)],
+    ['Total net revenue',stUsd(t.totalNet)]
+  ];
+  if(d.payoutsTotal!=null)finRows.push(['Square payouts total (reconciliation)',stUsd(d.payoutsTotal)]);
+  const hiRows=[
+    ['Luncheons held',stInt(t.luncheons)],
+    ['Attendees (checked in / registered)',(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered)],
+    ['PDH hours issued',stHrs(t.pdhHours)],
+    ['Sponsors paid',stInt(t.sponsorsPaid)],
+    ['Average speaker score',stRat(t.avgSpeaker)],
+    ['Listserv net growth',lsGrowth],
+    ['Active jobs posted',stInt(t.jobsActive)]
+  ];
+  const tblRows=luncheons.map(l=>'<tr>'
+    +'<td>'+esc(l.date||'—')+'</td>'
+    +'<td>'+esc(l.name||l.eventId||'—')+'</td>'
+    +'<td>'+esc(stInt(l.registered))+'</td>'
+    +'<td>'+esc(stInt(l.checkedIn))+'</td>'
+    +'<td>'+esc(stPct(l.noShowPct))+'</td>'
+    +'<td>'+esc(stUsd(l.grossTickets))+'</td>'
+    +'<td>'+esc(stUsd(l.squareFees))+'</td>'
+    +'<td>'+esc(stUsd(l.refunds))+'</td>'
+    +'<td>'+esc(stUsd(l.netTickets))+'</td>'
+    +'<td>'+esc(stUsd(l.sponsorRevenue))+'</td>'
+    +'<td>'+esc(stUsd(l.totalNet))+'</td>'
+    +'<td>'+esc(stHrs(l.pdhIssued))+'</td>'
+    +'<td>'+esc(stRat(l.avgOverall))+'</td>'
+    +'</tr>').join('')||'<tr><td colspan="13">No luncheons recorded for this fiscal year.</td></tr>';
+  const rowHtml=r=>'<tr><th>'+esc(r[0])+'</th><td>'+esc(r[1])+'</td></tr>';
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    +'<title>APWA Northern Nevada — FY '+esc(fy)+' Annual &amp; PACE Report</title>'
+    +'<style>'
+    +'body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#14233F;margin:24px;font-size:13px;line-height:1.4}'
+    +'h1{margin:0 0 4px;font-size:22px;color:#1B3A6B}h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#0E8FB0;border-bottom:1px solid #D5DCE8;padding-bottom:4px;margin:18px 0 8px}'
+    +'.meta{color:#5A6882;margin:0 0 14px;font-size:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}'
+    +'table{width:100%;border-collapse:collapse;margin-bottom:8px}th,td{padding:5px 7px;border-bottom:1px solid #E1E7F1;text-align:left}'
+    +'.kv th{color:#5A6882;font-weight:500;width:62%}.kv td{text-align:right;font-weight:600}'
+    +'.ev th{background:#EEF1F6;color:#1B3A6B;font-size:11px;text-align:right}.ev th:first-child,.ev td:first-child,.ev th:nth-child(2),.ev td:nth-child(2){text-align:left}'
+    +'.ev td{text-align:right}.ev td:nth-child(2){font-weight:600}'
+    +'footer{margin-top:20px;padding-top:10px;border-top:1px solid #D5DCE8;color:#5A6882;font-size:11px;text-align:center}'
+    +'@media print{body{margin:12px}h2{break-after:avoid}tr{break-inside:avoid}}'
+    +'</style></head><body>'
+    +'<h1>APWA Nevada Chapter — Northern Branch</h1>'
+    +'<p class="meta">Executive Summary &amp; Annual / PACE Report · Fiscal Year '+esc(fy)+' (July 1 – June 30) · Generated '+esc(genStr)+'</p>'
+    +'<div class="grid">'
+    +'<div><h2>Financial Summary</h2><table class="kv">'+finRows.map(rowHtml).join('')+'</table></div>'
+    +'<div><h2>Program Highlights</h2><table class="kv">'+hiRows.map(rowHtml).join('')+'</table></div>'
+    +'</div>'
+    +'<h2>KPI Summary</h2><table class="kv">'+kpiRows.map(rowHtml).join('')+'</table>'
+    +'<h2>Per-Luncheon Breakdown</h2>'
+    +'<table class="ev"><thead><tr><th>Date</th><th>Luncheon</th><th>Reg</th><th>In</th><th>No-Show</th><th>Gross</th><th>Fees</th><th>Refunds</th><th>Net Tix</th><th>Sponsors</th><th>Total Net</th><th>PDH</th><th>Rating</th></tr></thead><tbody>'+tblRows+'</tbody></table>'
+    +'<footer>Prepared for Nevada Chapter Board / Treasurer reconciliation / APWA PACE Award</footer>'
+    +'</body></html>';
+}
+let STATS_FY='';
+function renderStats(data,notice){
+  const d=data&&typeof data==='object'?data:{};
+  const t=d.totals&&typeof d.totals==='object'?d.totals:{};
+  const luncheons=Array.isArray(d.luncheons)?d.luncheons:[];
+  const fy=String(d.fy||STATS_FY||currentFyPac());
+  STATS_FY=fy;
+  const optsRaw=Array.isArray(d.fyOptions)&&d.fyOptions.length?d.fyOptions:[fy];
+  const opts=optsRaw.includes(fy)?optsRaw:[fy,...optsRaw];
+  const updatedStr=d.generatedAt?fmtPacFull(d.generatedAt):'—';
+  const base=(CK||'').replace(/\/+$/,'');
+  const exportUrl=base+'/stats/export?fy='+encodeURIComponent(fy);
+  const attText=(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered);
+  const lsHasAny=t.listservNet!=null||t.listservJoins!=null||t.listservLeaves!=null;
+  const lsMain=t.listservNet!=null?stSigned(t.listservNet):(lsHasAny?'—':'—');
+  const lsSub=lsHasAny?'+'+stInt(t.listservJoins)+' / −'+stInt(t.listservLeaves):'';
+  const tiles=[
+    ['Luncheons',stInt(t.luncheons),''],
+    ['Attendance',attText,'checked in / reg'],
+    ['No-show %',stPct(t.noShowPct),''],
+    ['PDH hours',stHrs(t.pdhHours),'issued'],
+    ['Net tickets',stUsd(t.netTickets),''],
+    ['Sponsors',stUsd(t.sponsorRevenue),t.sponsorsPaid!=null?stInt(t.sponsorsPaid)+' paid':''],
+    ['Total net',stUsd(t.totalNet),d.payoutsTotal!=null?'Payouts: '+stUsd(d.payoutsTotal):'','hi'],
+    ['Avg overall',stRat(t.avgOverall),t.feedbackCount!=null?stInt(t.feedbackCount)+' responses':''],
+    ['Avg speaker',stRat(t.avgSpeaker),''],
+    ['Listserv net',lsMain,lsSub],
+    ['Bounced',stInt(t.bounced),''],
+    ['Active jobs',stInt(t.jobsActive),'']
+  ];
+  if(t.gcViews!=null)tiles.push(['Page views',stInt(t.gcViews),'GoatCounter']);
+  const tblRows=luncheons.map(l=>'<tr>'
+    +'<td>'+esc(l.date||'—')+'</td>'
+    +'<td>'+esc(l.name||l.eventId||'—')+'</td>'
+    +'<td>'+esc(stInt(l.registered))+'</td>'
+    +'<td>'+esc(stInt(l.checkedIn))+'</td>'
+    +'<td>'+esc(stPct(l.noShowPct))+'</td>'
+    +'<td>'+esc(stUsd(l.grossTickets))+'</td>'
+    +'<td>'+esc(stUsd(l.squareFees))+'</td>'
+    +'<td>'+esc(stUsd(l.refunds))+'</td>'
+    +'<td>'+esc(stUsd(l.netTickets))+'</td>'
+    +'<td>'+esc(stUsd(l.sponsorRevenue))+'</td>'
+    +'<td>'+esc(stUsd(l.totalNet))+'</td>'
+    +'<td>'+esc(stHrs(l.pdhIssued))+'</td>'
+    +'<td>'+esc(stRat(l.avgOverall))+'</td>'
+    +'</tr>').join('')||'<tr><td colspan="13" style="text-align:center">No luncheons recorded for FY '+esc(fy)+'.</td></tr>';
+  shell('Stats',
+    (notice?'<div class="notice">'+esc(notice)+'</div>':'')
+    +'<div class="st-ctrl">'
+    +'<select id="st-fy" aria-label="Fiscal Year">'+opts.map(o=>'<option value="'+esc(o)+'"'+(o===fy?' selected':'')+'>FY '+esc(o)+'</option>').join('')+'</select>'
+    +'<button type="button" class="act" id="st-refresh">Refresh Stats</button>'
+    +'</div>'
+    +'<div class="small" id="st-updated">Updated '+esc(updatedStr)+'</div>'
+    +'<p class="small" id="st-msg" style="min-height:1.2em"></p>'
+    +'<div class="st-tiles" id="st-tiles">'+tiles.map(x=>'<div class="tile2'+(x[3]?' '+x[3]:'')+'"><b>'+esc(x[1])+'</b><span>'+esc(x[0])+'</span>'+(x[2]?'<span class="st-sub">'+esc(x[2])+'</span>':'')+'</div>').join('')+'</div>'
+    +'<div class="st-chart">'
+    +'<div class="st-chart-t"><span>Attendance per Luncheon</span><span class="st-leg"><span><i style="background:var(--teal)"></i>Registered</span><span><i style="background:var(--navy)"></i>Checked in</span></span></div>'
+    +statsAttendanceSvg(luncheons)
+    +'</div>'
+    +'<div class="st-chart">'
+    +'<div class="st-chart-t"><span>Total Net Revenue per Luncheon</span><span class="st-leg"><span><i style="background:var(--green)"></i>Net revenue</span></span></div>'
+    +statsNetSvg(luncheons)
+    +'</div>'
+    +'<h2>Per-Luncheon Breakdown <span>'+esc(luncheons.length)+' event'+(luncheons.length===1?'':'s')+'</span></h2>'
+    +'<div class="st-tbl-wrap"><table class="st-tbl"><thead><tr><th>Date</th><th>Name</th><th>Reg</th><th>Checked in</th><th>No-show %</th><th>Gross</th><th>Fees</th><th>Refunds</th><th>Net tickets</th><th>Sponsors</th><th>Total net</th><th>PDH</th><th>Avg rating</th></tr></thead><tbody>'+tblRows+'</tbody></table></div>'
+    +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">'
+    +'<a class="act" id="st-export" href="'+esc(exportUrl)+'">Download CSV</a>'
+    +'<button type="button" class="act" id="st-print">Print Annual / PACE Report</button>'
+    +'</div>'
+  );
+  $('#st-fy').onchange=e=>showStats(e.target.value);
+  $('#st-refresh').onclick=async()=>{
+    const btn=$('#st-refresh'),msg=$('#st-msg');
+    btn.disabled=true;
+    if(msg){msg.className='small';msg.textContent='Refreshing stats…'}
+    try{
+      const res=await call('stats-refresh',{fy});
+      if(!res.ok)throw new Error(res.error||'Refresh failed');
+      renderStats(res,'');
+    }catch(e){
+      btn.disabled=false;
+      if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+      if(msg){msg.className='small err';msg.textContent='Could not refresh stats: '+e.message}
+    }
+  };
+  $('#st-print').onclick=()=>{
+    const html=statsPrintHtml(d);
+    const opener=(typeof window!=='undefined'&&typeof window.open==='function')?window.open:(typeof open==='function'?open:null);
+    const w=opener?opener('','_blank'):null;
+    if(w&&w.document){
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      if(typeof w.focus==='function')w.focus();
+      if(typeof w.print==='function')w.print();
+      return;
+    }
+    const msg=$('#st-msg');
+    if(msg){msg.className='small err';msg.textContent='Allow popups to open the printable Annual / PACE Report.'}
+  };
+}
+async function showStats(fy){
+  if(!ACCESS_MODE){
+    shell('Stats',
+      '<div class="notice">Executive dashboard stats and printable Annual / PACE reports on <code>#stats</code> require the Cloudflare Worker (<code>/api/board</code>) connection.</div>'
+      +'<p class="addr">In legacy GAS passphrase mode, review raw spreadsheets directly in Google Drive (<b>Luncheon Registration</b> and <b>Sponsors List</b>).</p>'
+    );
+    return;
+  }
+  const targetFy=fy||STATS_FY||currentFyPac();
+  STATS_FY=targetFy;
+  shell('Stats','<p class="small">Loading stats for FY '+esc(targetFy)+'…</p>');
+  try{
+    const res=await call('stats-get',{fy:targetFy});
+    if(!res.ok)throw new Error(res.error||'Failed to load stats');
+    renderStats(res,'');
+  }catch(e){
+    if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+    shell('Stats','<p class="err">Could not load stats ('+esc(e.message)+').</p>');
   }
 }
 addEventListener('hashchange',()=>{const t=tabOf(location.hash);if(t===TAB)return;TAB=t;if(KEY||ACCESS_MODE)show()});
