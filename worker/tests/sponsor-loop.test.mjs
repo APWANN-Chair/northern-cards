@@ -93,6 +93,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
     SPONSORS_SHEET_ID: 'sponsors',
     SQUARE_TOKEN: 'sq-tok-test',
     SQUARE_ENV: 'sandbox',
+    SPONSOR_BENEFITS: 'Public acknowledgement; Publicity;',
     SPONSOR_FLAT_FEE: '250',
     SPONSOR_CC_EMAIL: 'admin@apwann.org',
     CHECK_MAILING_ADDRESS: 'APWA NN, PO Box 1234, Reno, NV 89501',
@@ -133,7 +134,8 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
       }
       if (path === '/invoices') {
         assert.equal(body.invoice.custom_fields, undefined, 'custom fields need a paid Square plan');
-        assert.match(body.invoice.description, /^Sponsor ID: /);
+        assert.match(body.invoice.description, /^Monthly APWA Northern Nevada Branch Professional Luncheon Sponsorship\n.*\n\nYour sponsorship includes:\n- Public acknowledgement\n- Publicity\n\n/);
+        assert.match(body.invoice.description, /\nSponsor ID: SP-[a-f0-9]{8}$/);
         return new Response(JSON.stringify({
           invoice: { id: 'INV_SP_1', version: 0, ...body.invoice },
         }), { status: 200 });

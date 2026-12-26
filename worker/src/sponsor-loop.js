@@ -187,6 +187,21 @@ async function findOrCreateSquareCustomer(env, { email, company, contact, phone,
   return customerId;
 }
 
+function invoiceDescription(env, { sponsorId, luncheon }) {
+  const benefits = String(env?.SPONSOR_BENEFITS || '').split(';').map((s) => s.trim()).filter(Boolean);
+  const treasurer = String(env?.TREASURER_EMAIL || '').trim();
+  return [
+    'Monthly APWA Northern Nevada Branch Professional Luncheon Sponsorship',
+    ...(luncheon ? [shortLuncheon(luncheon)] : []),
+    ...(benefits.length ? ['', 'Your sponsorship includes:', ...benefits.map((b) => `- ${b}`)] : []),
+    '',
+    ...(treasurer ? [`Questions about this invoice? Contact the APWA Northern Nevada Treasurer: ${treasurer}`] : []),
+    'Thank you for your support!',
+    '',
+    `Sponsor ID: ${sponsorId}`,
+  ].join('\n');
+}
+
 async function createAndPublishSquareInvoice(env, {
   sponsorId,
   company,
@@ -220,7 +235,7 @@ async function createAndPublishSquareInvoice(env, {
         },
         line_items: [
           {
-            name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
+            name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
             quantity: '1',
             base_price_money: {
               amount: amountCents,
@@ -255,9 +270,9 @@ async function createAndPublishSquareInvoice(env, {
           },
         ],
         delivery_method: 'SHARE_MANUALLY',
-        title: `APWA Northern Nevada Sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
+        title: `APWA Northern Nevada Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
         // Not custom_fields: Square refuses those without a paid Invoices Plus plan. Payments are matched by invoice ID.
-        description: `Sponsor ID: ${sponsorId}`,
+        description: invoiceDescription(env, { sponsorId, luncheon }),
         accepted_payment_methods: {
           card: true,
           square_gift_card: false,
