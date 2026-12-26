@@ -1,5 +1,5 @@
 import { callRosterLock } from './roster-lock.js';
-import { base64Encode, constantTimeEqual, jsonResponse, utf8Encode } from './utils.js';
+import { base64Encode, base64UrlDecode, constantTimeEqual, jsonResponse, utf8Encode } from './utils.js';
 
 const SQUARE_VERSION = '2025-01-23';
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
@@ -185,6 +185,19 @@ export async function squareFetch(env, path, body, deps = {}) {
     throw new Error(`Square ${path.split('?')[0]} returned ${res.status}${code ? ` ${code}` : ''}`);
   }
   return data;
+}
+
+/** Adds a PDF to a Square invoice; the customer can open it on the payment page. */
+export async function attachSquarePdf(env, invoiceId, { filename, data, description }, deps = {}) {
+  const form = new FormData();
+  form.append('request', JSON.stringify({ idempotency_key: crypto.randomUUID(), description }));
+  form.append('file', new File([base64UrlDecode(data)], filename, { type: 'application/pdf' }));
+  const res = await (deps.fetchImpl || globalThis.fetch)(`${squareBaseUrl(env)}/invoices/${encodeURIComponent(invoiceId)}/attachments`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.SQUARE_TOKEN || ''}`, 'Square-Version': SQUARE_VERSION },
+    body: form,
+  });
+  if (!res.ok) throw new Error(`Square attachment returned ${res.status}`);
 }
 
 export async function resolveEventsAndVariations(env, deps = {}) {

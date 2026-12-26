@@ -267,6 +267,31 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal((await invFile('26/27-99', authHeaders)).status, 404);
   assert.match((await invFile(invRes.invoiceNumber, authHeaders)).headers.get('Content-Disposition'), /^attachment; filename="APWA Invoice .*Beta Geo\.docx"$/);
 
+  // 2c. Square: the same number and PDF go on the Square invoice; a number Square already has gets -2
+  const numbers = [];
+  const attached = [];
+  const pdfLock = { async dispatch(op, p) { return op === 'invoice-pdf' ? { ok: true, pdf: 'JVBERg==' } : new RosterLock({}, invEnv, { sheets }).dispatch(op, p); } };
+  let attachFails = false;
+  const sqHandler = createHandler({ sheets, events, nowMs, rosterLock: pdfLock, sendEmail: async (m) => { invMails.push(m); }, fetchImpl: async (url, init) => {
+    if (String(url).endsWith('/attachments')) { attached.push([String(url).split('/v2')[1], init.body.get('file').name, init.body.get('file').type]); return Response.json({}, { status: attachFails ? 500 : 200 }); }
+    if (String(url).endsWith('/v2/invoices')) { const n = JSON.parse(init.body).invoice.invoice_number; numbers.push(n); return numbers.length === 1 ? Response.json({ errors: [{ code: 'BAD_REQUEST' }] }, { status: 400 }) : Response.json({ invoice: { id: 'INV_SP_1', version: 0 } }); }
+    return fetchImpl(url, init);
+  } });
+  const sendSquare = async () => (await sqHandler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify({ sponsorId: 'SP-existing1', paymentMethod: 'square', amount: 300 }),
+  }), invEnv)).json();
+  const squared = await sendSquare();
+  assert.equal(squared.invoiceNumber, invRes.invoiceNumber, 'the sponsor keeps its number');
+  assert.deepEqual(numbers, [squared.invoiceNumber, `${squared.invoiceNumber}-2`]);
+  assert.equal(attached[0][0], '/invoices/INV_SP_1/attachments');
+  assert.match(attached[0][1], /^APWA Invoice .*\.pdf$/);
+  assert.equal(attached[0][2], 'application/pdf');
+  assert.equal(invMails.at(-1).attachments[0].mimeType, 'application/pdf');
+  assert.match(invMails.at(-1).text, /is attached\.[\s\S]*Pay online via Square Invoice: https/);
+  attachFails = true;
+  assert.equal((await sendSquare()).ok, true, 'still sent when Square refuses the PDF');
+  sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C['Invoice ID']] = '';
+
   // 3. No logo storage set up: still confirms and saves the amount, and asks for the logo by email
   const noLogo = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
     method: 'POST',

@@ -391,7 +391,7 @@ function sponsors(){
       if(res.logoUploadUrl)s.logoUploadUrl=res.logoUploadUrl;
       if(res.sponsorId)s.sponsorId=res.sponsorId;
       if(res.invoiceNumber&&spInvoice(s)!==res.invoiceNumber)s.notes=(s.notes?s.notes+'; ':'')+'Invoice '+res.invoiceNumber;
-      s._confirmMsg=pm==='square'?'Square Invoice sent.':'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
+      s._confirmMsg=pm==='square'?'Square Invoice sent.'+(res.invoiceNumber?' Number '+res.invoiceNumber+'.':''):'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
       saveCache();
       sponsors();
     }catch(e){
