@@ -152,16 +152,17 @@ function openInGmail(e){
   const account=SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
   if(!a||!account||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
   e.preventDefault();
-  if(a.dataset&&a.dataset.spMail)return openSponsorDraft(a,account);
+  if(a.dataset&&a.dataset.spMail)return openDraft(a,account,'sponsors-draft',a.dataset.spMail);
+  if(a.dataset&&a.dataset.fbMail)return openDraft(a,account,'feedback-draft',a.dataset.fbMail);
   window.open(gmailUrl(a.getAttribute('href'),account),'_blank','noopener');
 }
 // Saves a draft in the chapter Gmail, then opens that mailbox at the draft. If that fails, a plain new message opens instead.
-async function openSponsorDraft(a,account){
+async function openDraft(a,account,op,row){
   const w=window.open('','_blank');   // opened now: browsers block a tab opened after waiting
   if(w){w.opener=null;try{w.document.body.textContent='Starting your draft in Gmail…'}catch(_){}}
   let url=gmailUrl(a.getAttribute('href'),account);
   try{
-    const j=await call('sponsors-draft',{row:a.dataset.spMail});
+    const j=await call(op,{row});
     if(j.ok)url='https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'#drafts'+(/^[a-z0-9]+$/i.test(j.threadId||'')?'/'+j.threadId:'');
   }catch(_){}
   if(w)w.location.replace(url);else location.href=url;
@@ -177,7 +178,7 @@ function boardFetch(op,payload){
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -190,7 +191,9 @@ async function call(op,extra){
   return j;
 }
 // Google takes a second or two per request, so: show the last copy at once, load both tabs together, refresh quietly.
-function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:FB}))}catch(_){}}
+// Names and emails of people who left feedback are not kept on the phone; they appear once the refresh is done.
+const fbNoNames=fb=>Object.assign({},fb,{luncheons:(fb.luncheons||[]).map(l=>Object.assign({},l,{comments:(l.comments||[]).map(c=>({at:c.at,overall:c.overall,text:c.text}))}))});
+function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:fbNoNames(FB)}))}catch(_){}}
 function loadBoard(){
   const seen=EDITS;
   if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(!SP||(PENDING===0&&EDITS===seen))SP=sp;FB=fb;FRESH=true;saveCache()}).finally(()=>{LOADING=null});
@@ -482,12 +485,18 @@ function showSponsors(){
   };
 }
 const bar=v=>'<div class="bar"><i style="width:'+Math.round((v||0)/5*100)+'%"></i></div>';
+// Name and Reply come from the Worker only; the older passphrase web app sends neither.
+function fbComment(c){
+  const r=c.reply||{};
+  return '<blockquote class="cm">'+(c.text?esc(c.text):'<span class="mt">No comment</span>')+' <span class="mt">'+c.overall+'/5'+(c.name?' · '+esc(c.name):'')+(c.email?' · '+esc(c.email):'')+'</span>'
+    +(c.email?'<div class="b"><a class="act" data-fb-mail="'+esc(c.key)+'" href="mailto:'+encodeURIComponent(c.email)+'?subject='+encodeURIComponent(r.subject||'')+'&amp;body='+encodeURIComponent(r.text||'')+'">Reply</a></div>':'')+'</blockquote>';
+}
 function showFeedback(){
   shell('Feedback',(FB.luncheons.map(l=>'<h2>'+esc(l.name||l.id)+' <span>'+l.responses+' response'+(l.responses===1?'':'s')+'</span></h2><div class="fbk">'
     +'<div class="rt"><b>'+l.overall+'</b><span>Overall</span>'+bar(l.overall)+'</div>'
     +'<div class="rt"><b>'+(l.speaker==null?'–':l.speaker)+'</b><span>Speaker / topic</span>'+bar(l.speaker)+'</div></div>'
     +(l.topics.length?'<div class="cm"><div class="k">Topics wanted</div>'+l.topics.map(t=>'<span class="pill">'+esc(t)+'</span>').join('')+'</div>':'')
-    +l.comments.map(c=>'<blockquote class="cm">'+esc(c.text)+' <span class="mt">'+c.overall+'/5</span></blockquote>').join('')).join(''))||'<p class="addr">No feedback yet.</p>');
+    +l.comments.map(fbComment).join('')).join(''))||'<p class="addr">No feedback yet.</p>');
 }
 function boardTab(){
   if(!CK){shell(TAB==='feedback'?'Feedback':'Sponsors','<p class="addr">The check-in address is not set up.</p>');return}

@@ -409,13 +409,36 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   removed[13] = invoice;
   spRows().splice(1, 0, removed);
 
-  // GET /api/board/feedback omits personal names/emails
+  // GET /api/board/feedback names people who left their name or email, behind Access only
+  assert.equal((await handler.fetch(new Request('https://apwann.org/api/board/feedback'), env)).status, 401);
   const fbGet = await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env);
   assert.equal(fbGet.status, 200);
   assert.equal(fbGet.headers.get('Cache-Control'), 'private, no-store');
   const fbJson = await fbGet.json();
   assert.equal(fbJson.luncheons[0].overall, 5);
-  assert.equal(JSON.stringify(fbJson).includes('hidden@nv.gov'), false);
+  const [said] = fbJson.luncheons[0].comments;
+  assert.deepEqual([said.text, said.name, said.email], ['Great talk', 'Hidden Name', 'hidden@nv.gov']);
+  const fbTab = sheets.sheets.get('checkin!Feedback');
+  fbTab.push(['2027-01-22T10:05:00Z', 'EVT1', 'Jan Luncheon', 3, '', '', '', '', ''],
+    ['2027-01-22T10:06:00Z', 'EVT1', 'Jan Luncheon', 4, '', '', '', '', 'quiet@nv.gov']);
+  const later = (await (await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env)).json()).luncheons[0];
+  assert.equal(later.responses, 3);
+  assert.deepEqual(later.comments.map((c) => [c.text, c.email]), [['', 'quiet@nv.gov'], ['Great talk', 'hidden@nv.gov']], 'a rating alone is listed only with an email');
+
+  // Reply: a draft to the address on the row, whatever the request says
+  const fbDraft = (body, headers = authHeaders, e = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k' }) => mailer.fetch(new Request('https://apwann.org/api/board/feedback/draft', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }), e);
+  assert.deepEqual(await (await fbDraft({ row: said.key, to: 'other@evil.test' })).json(), { ok: true, threadId: '19ab' });
+  const reply = relayed.at(-1);
+  assert.deepEqual([reply.op, reply.to, reply.keep], ['draft-email', 'hidden@nv.gov', true]);
+  assert.match(reply.body, /^Hi Hidden,\n\nThank you for your feedback on the Jan Luncheon\. You wrote:\n\n"Great talk"\n\nTopics you would like next: "Bridge design"\n\n$/);
+  assert.equal((await fbDraft({ row: 'nope' })).status, 404);
+  assert.equal((await fbDraft({})).status, 400);
+  assert.equal((await fbDraft({ row: said.key }, {})).status, 401);
+  assert.equal((await fbDraft({ row: said.key }, authHeaders, { ...env, CHECKIN_URL: '', DRAFT_API_KEY: '' })).status, 503);
 });
 
 test('sync-access-policy extracts officer emails, honors access_email, and always includes apwann.chair@gmail.com', () => {

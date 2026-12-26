@@ -331,6 +331,49 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
   return boardJson(res, res.ok === false ? (res.status || 400) : 200);
 }
 
+/** Names one response for the board without putting its email in the key. */
+async function feedbackKey(r) {
+  const id = [r[0], r[1], normalizeEmail(stripQuote(r[8]))].map((x) => String(x ?? '').trim()).join('|');
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+  return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The start of a reply to someone who left an email with their feedback. */
+function feedbackReply(r) {
+  const first = stripQuote(r[7]).trim().split(/\s+/)[0];
+  const luncheon = shortLuncheon(stripQuote(r[2]));
+  const comment = stripQuote(r[5]).trim();
+  const topics = stripQuote(r[6]).trim();
+  const wrote = [comment && `"${comment}"`, topics && `Topics you would like next: "${topics}"`].filter(Boolean);
+  return {
+    subject: `Your APWA luncheon feedback${luncheon ? ` — ${luncheon}` : ''}`,
+    text: `${first ? `Hi ${first},` : 'Hello,'}\n\nThank you for your feedback${luncheon ? ` on the ${luncheon}` : ''}.${wrote.length ? ` You wrote:\n\n${wrote.join('\n\n')}` : ''}\n\n`,
+  };
+}
+
+/** Starts a reply to a feedback response as a draft in the chapter Gmail; nothing is sent. The address comes from the Sheet, not the request. */
+async function handlePostFeedbackDraft(request, env, deps) {
+  const body = await request.json().catch(() => null);
+  const key = String(body?.row || '').trim();
+  if (!key) return boardJson({ ok: false, error: 'Missing response identifier' }, 400);
+  const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
+  if (!draftEmail) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
+
+  const sheets = deps.sheets || defaultSheets;
+  const rows = await sheets.getValues(env, sheetIds(env).checkin, `${SHEET_FEEDBACK}!A:I`, { fetchImpl: deps.fetchImpl });
+  for (const r of rows.slice(1)) {
+    const to = normalizeEmail(stripQuote(r[8]));
+    if (!to || (await feedbackKey(r)) !== key) continue;
+    try {
+      const draft = await draftEmail({ to, ...feedbackReply(r), draftKey: `feedback_${key}`, keep: true });
+      return boardJson({ ok: true, threadId: String(draft?.threadId || '') });
+    } catch (err) {
+      return boardJson({ ok: false, error: err?.message || 'draft_failed' }, 502);
+    }
+  }
+  return boardJson({ ok: false, error: 'missing' }, 404);
+}
+
 async function handleGetFeedback(env, deps) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl };
@@ -369,9 +412,19 @@ async function handleGetFeedback(env, deps) {
     }
     const when = String(r[0] || '');
     const commentText = stripQuote(r[5]).trim();
-    if (commentText) entry.comments.push({ at: when, overall, text: commentText });
     const topicText = stripQuote(r[6]).trim();
     if (topicText) entry.topics.push(topicText);
+    // Someone who left an email may want a reply, so they are listed even without a comment.
+    const email = normalizeEmail(stripQuote(r[8]));
+    if (commentText || email) {
+      entry.comments.push({
+        at: when,
+        overall,
+        text: commentText || (topicText ? `Topics wanted: ${topicText}` : ''),
+        name: stripQuote(r[7]).trim(),
+        ...(email ? { email, key: await feedbackKey(r), reply: feedbackReply(r) } : {}),
+      });
+    }
     if (when > entry.last) entry.last = when;
   }
 
@@ -954,6 +1007,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/feedback' && request.method === 'GET') {
     return handleGetFeedback(env, deps);
+  }
+  if (path === '/api/board/feedback/draft' && request.method === 'POST') {
+    return handlePostFeedbackDraft(request, env, deps);
   }
   if (path === '/api/board/headcount' && request.method === 'GET') {
     return handleGetHeadcount(url, env, deps);
