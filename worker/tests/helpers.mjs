@@ -96,7 +96,7 @@ export function createMockSheets(initial = {}) {
       const result = [];
       for (const k of sheets.keys()) {
         if (k.startsWith(prefix)) {
-          result.push({ properties: { title: k.slice(prefix.length) } });
+          result.push({ properties: { title: k.slice(prefix.length), sheetId: [...sheets.keys()].indexOf(k) } });
         }
       }
       return { sheets: result };
@@ -104,6 +104,8 @@ export function createMockSheets(initial = {}) {
     async batchUpdateSpreadsheet(env, spreadsheetId, requests) {
       this.calls.push({ op: 'batchUpdateSpreadsheet', spreadsheetId, requests });
       for (const req of requests || []) {
+        const del = req?.deleteDimension?.range;
+        if (del) sheets.get([...sheets.keys()][del.sheetId]).splice(del.startIndex, del.endIndex - del.startIndex);
         const title = req?.addSheet?.properties?.title;
         if (title) {
           const key = `${spreadsheetId}!${title}`;

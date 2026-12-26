@@ -11,7 +11,7 @@ const paid = (Company, id, o = {}) => row({
 
 function world(rows, settings) {
   const sheets = createMockSheets({ 'sponsors!Sponsors': [SP_HEAD, ...rows], ...(settings ? { 'checkin!PDH Settings': settings } : {}) });
-  const env = { APWA_KV: createMemoryKV(), CHECKIN_SHEET_ID: 'checkin', SPONSORS_SHEET_ID: 'sponsors', CHAIR_EMAIL: 'chair@apwann.org' };
+  const env = { APWA_KV: createMemoryKV(), CHECKIN_SHEET_ID: 'checkin', SPONSORS_SHEET_ID: 'sponsors', CHAIR_EMAIL: 'chair@apwann.org', SPONSOR_THANKS_MODE: 'send' };
   const sent = [];
   const deps = {
     sheets,
@@ -50,6 +50,33 @@ test('sponsor thank-yous go to Paid sponsors the morning after the luncheon, onc
 
   await w.run('2027-01-23T17:00:00Z');
   assert.equal(w.sent.length, 2, 'nobody is thanked twice');
+});
+
+test('sponsor thank-yous are only drafts unless sending is turned on', async () => {
+  const w = world([paid('Acme', 'JAN', { 'Sponsor ID': 'sp_1', Notes: 'Paying by check' })]);
+  const asked = [];
+  Object.assign(w.env, { SPONSOR_THANKS_MODE: 'draft', CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k' });
+  let up = false;
+  w.deps.fetchImpl = async (url, init) => { asked.push(JSON.parse(init.body)); return new Response(JSON.stringify(up ? { ok: true } : { ok: false, error: 'busy' })); };
+  const thanks = () => asked.filter((b) => b.op === 'draft-email');
+
+  assert.deepEqual(await w.run('2027-01-22T17:00:00Z'), [{ company: 'Acme', status: 'failed' }]);
+  up = true;
+  assert.deepEqual(await w.run('2027-01-23T17:00:00Z'), [{ company: 'Acme', status: 'drafted' }]);
+  assert.equal(thanks().length, 2);
+  assert.deepEqual([thanks()[1].to, thanks()[1].eventKey], ['acme@x.com', 'thanks_sp_1']);
+  assert.match(thanks()[1].body, /^Hi Pat,/);
+  assert.equal(w.sent.length, 0, 'nothing is emailed');
+  assert.deepEqual(w.status(), ['Paid']);
+  assert.equal(w.sheets.sheets.get('sponsors!Sponsors')[1][SP_C.Notes], 'Paying by check; Thank-you draft saved in Gmail 2027-01-23');
+
+  // One draft only, and turning sending on later does not email someone who already has one.
+  await w.run('2027-01-24T17:00:00Z');
+  w.env.SPONSOR_THANKS_MODE = 'send';
+  await w.run('2027-01-25T17:00:00Z');
+  assert.equal(thanks().length, 2);
+  assert.equal(w.sent.length, 0);
+  assert.deepEqual(w.status(), ['Paid']);
 });
 
 test('sponsor thank-yous are signed even when the message on PDH Settings has no signer', async () => {

@@ -112,7 +112,7 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 
 - **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send to Venue**, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
 - **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
-- **Sponsor thank-yous** go out by themselves at 9 AM the morning after the luncheon to sponsors marked **Paid** (README: Sponsors).
+- **Sponsor thank-yous** are saved as drafts in the chapter Gmail at 9 AM the morning after the luncheon, for sponsors marked **Paid**. Review, send, then mark them Thanked. `SPONSOR_THANKS_MODE = "send"` in `worker/wrangler.toml` sends them instead (README: Sponsors).
 - **Newsletters and announcements to the full list:** use **List Sender** or the **APWA Newsletter** menu in the **APWA Members** Sheet. **Confirm & Send Batch** on `/board/#email` stays off without Amazon SES.
 - **Bounced addresses** are not removed automatically; delete them from **APWA Members** by hand.
 - **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page answers normally but sends no link.

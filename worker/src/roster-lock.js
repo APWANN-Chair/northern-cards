@@ -113,6 +113,9 @@ export class RosterLock {
     if (op === 'checkin-set') {
       return this.handleCheckinSet(payload, sheets, opts);
     }
+    if (op === 'sponsor-delete') {
+      return this.handleSponsorDelete(payload, sheets, opts);
+    }
     if (op === 'sponsor-status') {
       return this.handleSponsorStatus(payload, sheets, opts);
     }
@@ -373,6 +376,28 @@ export class RosterLock {
     }
 
     return { ok: true, checks, now: new Date().toISOString() };
+  }
+
+  /** Removes one Inquiry or Declined row that has no Square invoice. Anything further along must be Declined first. */
+  async handleSponsorDelete(payload, sheets, opts) {
+    const ids = sheetIds(this.env);
+    const rows = await sheets.getValues(this.env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts);
+    const key = String(payload.row || '').trim();
+    const matches = rows.map((r, i) => i).filter((i) => i > 0 && key && sponsorRowKey(padRow(rows[i], SP_HEAD.length)) === key);
+    if (!matches.length) return { ok: false, status: 404, error: 'missing' };
+    if (matches.length > 1) return { ok: false, status: 409, error: 'duplicate' };
+    const row = padRow(rows[matches[0]], SP_HEAD.length);
+    const status = String(row[SP_C.Status] || '').trim();
+    if (!['Inquiry', 'Declined'].includes(status) || String(row[SP_C['Invoice ID']] || '').trim()) {
+      return { ok: false, status: 409, error: 'in_use' };
+    }
+    const meta = await sheets.getSpreadsheetMeta(this.env, ids.sponsors, opts);
+    const sheetId = (meta?.sheets || []).find((s) => s?.properties?.title === SHEET_SPONSORS)?.properties?.sheetId;
+    if (sheetId === undefined) return { ok: false, status: 404, error: 'missing' };
+    await sheets.batchUpdateSpreadsheet(this.env, ids.sponsors, [
+      { deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: matches[0], endIndex: matches[0] + 1 } } },
+    ], opts);
+    return { ok: true };
   }
 
   async handleSponsorStatus(payload, sheets, opts) {

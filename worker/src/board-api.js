@@ -217,6 +217,14 @@ async function handleGetSponsors(env, deps) {
   });
 }
 
+async function handlePostSponsorDelete(request, auth, env, deps) {
+  const body = await request.json().catch(() => null);
+  if (!body?.row) return boardJson({ ok: false, error: 'Missing sponsor identifier' }, 400);
+  const res = await callRosterLock(env, 'sponsor-delete', { row: body.row, updatedBy: auth.email }, deps);
+  if (res.ok !== false) await forgetStats(env, deps);
+  return boardJson(res, res.ok === false ? res.status || 400 : 200);
+}
+
 async function handlePostSponsorStatus(request, auth, env, deps) {
   let body;
   try {
@@ -852,6 +860,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/sponsors/status' && request.method === 'POST') {
     return handlePostSponsorStatus(request, auth, env, deps);
+  }
+  if (path === '/api/board/sponsors/delete' && request.method === 'POST') {
+    return handlePostSponsorDelete(request, auth, env, deps);
   }
   if (path === '/api/board/sponsors/confirm' && request.method === 'POST') {
     return handlePostBoardSponsorConfirm(request, auth, env, deps);

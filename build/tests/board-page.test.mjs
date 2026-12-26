@@ -1101,6 +1101,22 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   await change('select.sp-ev', { k: 'k1' }, '');
   assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
 
+  // Delete: offered for inquiries and declined sponsors only, asks first, then drops the card
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Inquiry' }, { key: 'k1', company: 'Real', status: 'Paid' }] });
+  b.showSponsors();
+  assert.match(slEl.innerHTML, /data-sp-del="k0">/);
+  assert.match(slEl.innerHTML, /data-sp-del="k1" style="display:none"/);
+  const del = () => slEl.onclick({ target: { closest: () => ({ dataset: { spDel: 'k0' } }) } });
+  const sentBefore = calls.length;
+  ctx.confirm = () => false;
+  await del();
+  assert.equal(calls.length, sentBefore, 'Cancel deletes nothing');
+  ctx.confirm = () => true;
+  await del();
+  assert.equal(calls.at(-1).url, '/api/board/sponsors/delete');
+  assert.deepEqual(lastBody(), { row: 'k0' });
+  assert.deepEqual(b.getSP().sponsors.map((s) => s.key), ['k1']);
+
   // A list read before a change does not bring the old status back, and a failed save restores the count
   let release;
   const realFetch = ctx.fetch;

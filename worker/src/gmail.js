@@ -37,27 +37,57 @@ export function createGmailEmailer(env, deps = {}) {
       ...(msg.html ? { htmlBody: String(msg.html) } : {}),
     });
 
-    const fetchImpl = deps.fetchImpl || globalThis.fetch;
-    let problem = '';
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let data = null;
-      try {
-        const res = await fetchImpl(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        });
-        // Google answers with an HTML page when the script is briefly unavailable.
-        data = await res.json().catch(() => null);
-        problem = `HTTP ${res.status}`;
-      } catch (err) {
-        problem = err?.message || 'network';
-      }
-      if (data?.ok === true) return { ok: true, messageId: id };
-      if (data?.ok === false) throw new Error(`Gmail send failed: ${data.error || 'unknown'}`);
-    }
-    throw new Error(`Gmail send failed: ${problem}`);
+    await post(url, body, deps, 'send');
+    return { ok: true, messageId: id };
   };
+}
+
+/**
+ * Saves a message in the chapter Gmail's Drafts (`op: 'draft-email'`); nothing is sent.
+ * `draftKey` makes a retry update the same draft instead of adding a second one.
+ */
+export function createGmailDrafter(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  if (!url || !key) return null;
+
+  return async function draftEmail(msg = {}) {
+    const to = addressList(msg.to);
+    if (!to) throw new Error('Missing valid recipient address');   // the script would fall back to the social media address
+    const replyTo = addressList(msg.replyTo);
+    return post(url, JSON.stringify({
+      op: 'draft-email',
+      key,
+      to,
+      ...(replyTo ? { replyTo } : {}),
+      subject: String(msg.subject || ''),
+      body: String(msg.text ?? ''),
+      ...(msg.draftKey ? { eventKey: msg.draftKey } : {}),
+    }), deps, 'draft');
+  };
+}
+
+async function post(url, body, deps, what) {
+  const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  let problem = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let data = null;
+    try {
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      // Google answers with an HTML page when the script is briefly unavailable.
+      data = await res.json().catch(() => null);
+      problem = `HTTP ${res.status}`;
+    } catch (err) {
+      problem = err?.message || 'network';
+    }
+    if (data?.ok === true) return data;
+    if (data?.ok === false) throw new Error(`Gmail ${what} failed: ${data.error || 'unknown'}`);
+  }
+  throw new Error(`Gmail ${what} failed: ${problem}`);
 }
 
 /** Amazon SES when its keys are set, otherwise the chapter Gmail, otherwise `null`. */
