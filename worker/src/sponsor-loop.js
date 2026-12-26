@@ -6,6 +6,7 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
+import { makeSponsorInvoice, savedInvoice } from './invoice.js';
 import { resolveSendEmail } from './public-forms.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
@@ -190,17 +191,24 @@ async function findOrCreateSquareCustomer(env, { email, company, contact, phone,
 
 const checkPayableTo = (env) => String(env?.CHECK_PAYABLE_TO || '').trim() || 'APWA Northern Nevada';
 
-/** The luncheon's Pacific date, when it is known and not over; otherwise ''. Also finds the event for a month chosen before it existed (m202703). */
-export function luncheonDueDate(events, eventId, nowMs) {
-  const pacific = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
+const pacific = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
+
+/** When the luncheon starts, or null. Also finds the event for a month chosen before it existed (m202703). */
+export function luncheonStart(events, eventId) {
   const month = /^m(\d{4})(\d{2})$/.exec(eventId);
   for (const ev of events || []) {
     const start = new Date(ev.start || ev.date || NaN);
     if (Number.isNaN(start.getTime())) continue;
-    const date = pacific(start);
-    if (month ? date.startsWith(`${month[1]}-${month[2]}`) : ev.id === eventId) return date >= pacific(new Date(nowMs)) ? date : '';
+    if (month ? pacific(start).startsWith(`${month[1]}-${month[2]}`) : ev.id === eventId) return start;
   }
-  return '';
+  return null;
+}
+
+/** The luncheon's Pacific date, when it is known and not over; otherwise ''. */
+export function luncheonDueDate(events, eventId, nowMs) {
+  const start = luncheonStart(events, eventId);
+  const date = start ? pacific(start) : '';
+  return date >= pacific(new Date(nowMs)) ? date : '';
 }
 
 function invoiceDescription(env, { sponsorId, luncheon }) {
@@ -438,6 +446,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   let invoiceId = '';
   let publicUrl = '';
   let lockPayload;
+  let invoice = null;   // the filled-in invoice a sponsor paying by check gets
 
   if (paymentMethod === 'square') {
     try {
@@ -471,12 +480,21 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       updatedBy: auth.email,
     };
   } else {
+    if (email && env?.INVOICE_TEMPLATE_ID) {
+      try {
+        invoice = await makeSponsorInvoice(env, withFallbackRosterLock(env, deps), {
+          notes: matchedRow[SP_C.Notes], contact, company, amount, eventId, nowMs, luncheonStart: luncheonStart(events, eventId),
+        });
+      } catch (err) {
+        console.warn('Sponsor invoice not made:', err?.message || err);
+      }
+    }
     lockPayload = {
       row: resolvedRowKey,
       sponsorId: resolvedSponsorId,
       status: 'Confirmed',
       amount,
-      noteAppend: 'Paying by check',
+      noteAppend: `Paying by check${invoice ? `; Invoice ${invoice.number}` : ''}`,
       updatedBy: auth.email,
     };
   }
@@ -501,6 +519,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
         `Pay online via Square Invoice: ${publicUrl || '(see attached invoice)'}`,
       ]
       : [
+        ...(invoice ? [`Your invoice (${invoice.number}) is attached.`] : []),
         `Sponsorship Amount: $${amount.toFixed(2)}`,
         `Please make checks payable to "${checkPayableTo(env)}" and mail to:`,
         checkAddress || '(Mailing address will be provided separately by our Treasurer)',
@@ -523,7 +542,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     ].join('\n');
 
     try {
-      await sendEmail({ to: email, cc: String(env?.SPONSOR_CC_EMAIL || '').trim(), replyTo, subject, text });
+      await sendEmail({ to: email, cc: String(env?.SPONSOR_CC_EMAIL || '').trim(), replyTo, subject, text, ...(invoice ? { attachments: [invoice.attachment] } : {}) });
       emailSent = true;
     } catch (err) {
       console.warn('Sponsor confirmation email failed:', err?.message || err);
@@ -540,6 +559,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     status: 'Confirmed',
     logoUploadUrl,
     ...(invoiceId ? { invoiceId, publicUrl } : {}),
+    ...(invoice ? { invoiceNumber: invoice.number } : {}),
     emailSent,
   }, 200, BOARD_HEADERS);
 }
@@ -674,6 +694,15 @@ export async function handleGetBoardSponsorLogo(url, env) {
   // Always a download, never shown: an SVG from outside could carry a script.
   return new Response(bytes, {
     headers: { ...BOARD_HEADERS, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename="${slug}.${ext}"` },
+  });
+}
+
+/** GET /api/board/sponsors/invoice?number=26/27-04: downloads the invoice that was emailed. */
+export async function handleGetBoardSponsorInvoice(url, env) {
+  const saved = await savedInvoice(env, url.searchParams.get('number'));
+  if (!saved) return jsonResponse({ ok: false, error: 'missing' }, 404, BOARD_HEADERS);
+  return new Response(saved.bytes, {
+    headers: { ...BOARD_HEADERS, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename="${saved.filename}"` },
   });
 }
 

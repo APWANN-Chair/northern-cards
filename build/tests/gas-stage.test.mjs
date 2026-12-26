@@ -421,12 +421,19 @@ test('send-email op: Worker key only, validates, sends once per id, and stops at
   assert.equal(s.log.sent.length, 1, 'a retried id is not sent twice');
   assert.equal(props['SITE_SENT_2020-01-01'], undefined, 'earlier days are cleared');
 
+  const pdf = { filename: 'APWA Invoice 2026-12-26-04 - A & B.pdf', data: 'JVBERg==' };
+  for (const [a, error] of [['x', 'attachments'], [[pdf, pdf, pdf], 'attachments'], [[{ ...pdf, filename: 'run.exe' }], 'attachment-filename'], [[{ ...pdf, filename: '../a.pdf' }], 'attachment-filename'], [[{ ...pdf, data: '' }], 'attachment-data']]) {
+    assert.deepEqual(post(gs, msg({ id: 'message-1b', attachments: a })), { ok: false, error });
+  }
+  assert.equal(post(gs, msg({ id: 'message-1b', attachments: [pdf] })).ok, true);
+  assert.equal(s.log.sent.pop().attachments.length, 1);
+
   s.g.MailApp.getRemainingDailyQuota = () => 2;
   assert.deepEqual(post(gs, msg({ id: 'message-2' })), { ok: false, error: 'busy' });
   s.g.MailApp.getRemainingDailyQuota = () => 100;
-  for (let i = 0; i < 49; i++) assert.equal(post(gs, msg({ id: 'message-n' + i })).ok, true);
+  for (let i = 0; i < 48; i++) assert.equal(post(gs, msg({ id: 'message-n' + i })).ok, true);
   assert.deepEqual(post(gs, msg({ id: 'message-last' })), { ok: false, error: 'busy' });
-  assert.equal(s.log.sent.length, 50);
+  assert.equal(s.log.sent.length, 49);
 });
 
 test('the Worker sends through the same check-in web app as officers.yml', () => {
