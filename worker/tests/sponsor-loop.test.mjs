@@ -132,6 +132,8 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
         }), { status: 200 });
       }
       if (path === '/invoices') {
+        assert.equal(body.invoice.custom_fields, undefined, 'custom fields need a paid Square plan');
+        assert.match(body.invoice.description, /^Sponsor ID: /);
         return new Response(JSON.stringify({
           invoice: { id: 'INV_SP_1', version: 0, ...body.invoice },
         }), { status: 200 });
