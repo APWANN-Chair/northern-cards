@@ -65,7 +65,8 @@ test('sponsor thank-yous are only drafts unless sending is turned on', async () 
   assert.deepEqual(await w.run('2027-01-23T17:00:00Z'), [{ company: 'Acme', status: 'drafted' }]);
   assert.equal(thanks().length, 2);
   assert.deepEqual([thanks()[1].to, thanks()[1].eventKey], ['acme@x.com', 'thanks_sp_1']);
-  assert.match(thanks()[1].body, /^Hi Pat,/);
+  assert.match(thanks()[1].body, /^Hi Pat,[\s\S]*at a luncheon soon\.$/, 'the Gmail signature signs it, not the message');
+  assert.match(thanks()[1].signoff, /, PE\nBranch Chair, /, 'for an account without a signature');
   assert.equal(w.sent.length, 0, 'nothing is emailed');
   assert.deepEqual(w.status(), ['Paid']);
   assert.equal(w.sheets.sheets.get('sponsors!Sponsors')[1][SP_C.Notes], 'Paying by check; Thank-you draft saved in Gmail 2027-01-23');

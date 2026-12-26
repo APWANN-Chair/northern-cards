@@ -60,9 +60,11 @@ export async function runSponsorThanks({ today, events, env, deps, sendEmail, re
     if (plain(k) && plain(v)) settings[plain(k)] = plain(v);
   }
 
-  // Drafts made from the Sheet's menu get the Gmail signature; these emails do not, so sign them here.
+  // A draft ends with the Gmail signature, so its signer lines come off; a sent email is signed here.
+  const SIGNOFF = '{{SIGNER}}\n{{SIGNER_TITLE}}, {{PROVIDER}}';
   let message = settings['Sponsor thank-you message'];
-  if (!message.includes('{{SIGNER}}')) message += '\n\n{{SIGNER}}\n{{SIGNER_TITLE}}, {{PROVIDER}}';
+  if (!sending) message = message.split('\n').filter((l) => !/\{\{SIGNER(_TITLE)?\}\}/.test(l)).join('\n').trimEnd();
+  else if (!message.includes('{{SIGNER}}')) message += `\n\n${SIGNOFF}`;
 
   const lockDeps = deps.rosterLock || env?.ROSTER_LOCK ? deps : { ...deps, rosterLock: new RosterLock({}, env, deps) };
   const results = [];
@@ -92,6 +94,7 @@ export async function runSponsorThanks({ today, events, env, deps, sendEmail, re
           subject: fill(settings['Sponsor thank-you subject'], map),
           text: fill(message, map),
           nudgeType: 'sponsor_thanks',
+          ...(sending ? {} : { signoff: fill(SIGNOFF, map) }),
           ...(!sending && id ? { draftKey: `thanks_${id}` } : {}),
         });
         if (kv) await kv.put(sending ? sentKey : draftKey, now.toISOString(), { expirationTtl: SENT_TTL_SEC });

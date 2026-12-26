@@ -578,8 +578,12 @@ function draftEmail_(b) {
       blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), 'image/png', filename));
     }
   }
+  // Gmail adds its signature only to messages started in Gmail, so add it here.
+  const sig = draftSignature_();
+  const text = sig ? body + '\n\n' + draftPlain_(sig) : body + (b.signoff ? '\n\n' + String(b.signoff) : '');
   const opts = { name: LS_FROM };
-  if (htmlBody) opts.htmlBody = htmlBody;
+  if (sig) opts.htmlBody = (htmlBody || draftHtml_(body)) + '<br><br>' + sig;
+  else if (htmlBody) opts.htmlBody = htmlBody + (b.signoff ? '<br><br>' + draftHtml_(b.signoff) : '');
   if (blobs.length) opts.attachments = blobs;
   if (b.replyTo != null && String(b.replyTo).trim() !== '') {
     const rt = lsEmail_(b.replyTo);
@@ -593,15 +597,33 @@ function draftEmail_(b) {
     try {
       const existing = GmailApp.getDraft(savedId);
       if (existing) {
-        draft = existing.update(to, subject, body, opts) || existing;
+        draft = existing.update(to, subject, text, opts) || existing;
         updated = true;
       }
     } catch (e) { /* draft was deleted or inaccessible; create a new one */ }
   }
-  if (!draft) draft = GmailApp.createDraft(to, subject, body, opts);
+  if (!draft) draft = GmailApp.createDraft(to, subject, text, opts);
   const draftId = draft.getId();
   if (propKey && draftId) props.setProperty(propKey, draftId);
   return { ok: true, draftId: draftId, updated: updated, eventKey: eventKey || '' };
+}
+
+// This account's default Gmail signature (HTML), or '' when there is none or it cannot be read.
+function draftSignature_() {
+  if (typeof Gmail === 'undefined' || !Gmail.Users || !Gmail.Users.Settings) return '';
+  try {
+    const list = Gmail.Users.Settings.SendAs.list('me').sendAs || [];
+    const me = list.filter(function (a) { return a.isDefault; })[0] || list.filter(function (a) { return a.isPrimary; })[0] || list[0];
+    return me && me.signature ? String(me.signature) : '';
+  } catch (e) { return ''; }
+}
+function draftPlain_(html) {
+  return String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+function draftHtml_(text) {
+  return String(text).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/\r?\n/g, '<br>');
 }
 
 // ---- Send op (authenticated: DRAFT_API_KEY only) ---------------------------------------------------
