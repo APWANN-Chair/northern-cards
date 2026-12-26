@@ -4,7 +4,7 @@ import { clearJwksCache } from '../src/auth.js';
 import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
 import { isPaidTicketOrder } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
@@ -135,6 +135,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
       if (path === '/invoices') {
         assert.equal(body.invoice.custom_fields, undefined, 'custom fields need a paid Square plan');
         assert.match(body.invoice.description, /^Monthly APWA Northern Nevada Branch Professional Luncheon Sponsorship\n.*\n\nYour sponsorship includes:\n- Public acknowledgement\n- Publicity\n\n/);
+        assert.match(body.invoice.description, /\nPaying by check\? Make it payable to APWA Northern Nevada and mail it to: APWA NN, PO Box 1234/);
         assert.match(body.invoice.description, /\nSponsor ID: SP-[a-f0-9]{8}$/);
         return new Response(JSON.stringify({
           invoice: { id: 'INV_SP_1', version: 0, ...body.invoice },
@@ -244,6 +245,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.match(updatedBeta[SP_C.Notes], /PO Box 1234/);
   assert.equal(sentEmails.length, 2);
   assert.match(sentEmails[1].text, /PO Box 1234, Reno, NV 89501/);
+  assert.match(sentEmails[1].text, /payable to "APWA Northern Nevada" and mail/);
   assert.equal(sentEmails[1].cc, 'admin@apwann.org');
   assert.match(sentEmails[1].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
 
@@ -261,6 +263,17 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal(shortLuncheon('APWA Northern Nevada January 2027 Luncheon (Thu, Jan 21)'), 'January 2027 Luncheon (Thu, Jan 21)');
   assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C.Notes].match(/Paying by check/g).length, 1, 'confirming again does not repeat the note');
   assert.doesNotMatch(sentEmails[2].text, /token=/);
+});
+
+test('a Square invoice is due on the luncheon date once it is known', () => {
+  const events = [{ id: 'JAN', start: '2027-01-21T19:30:00Z' }, { id: 'MAR', start: '2027-03-18T17:30:00-07:00' }, { id: 'X' }];
+  const now = Date.parse('2027-01-02T18:00:00Z');
+  assert.equal(luncheonDueDate(events, 'JAN', now), '2027-01-21');
+  assert.equal(luncheonDueDate(events, 'MAR', now), '2027-03-18', 'Pacific date, not UTC');
+  assert.equal(luncheonDueDate(events, 'm202703', now), '2027-03-18');
+  assert.equal(luncheonDueDate(events, 'm202705', now), '');
+  assert.equal(luncheonDueDate(events, '', now), '');
+  assert.equal(luncheonDueDate(events, 'JAN', Date.parse('2027-01-23T18:00:00Z')), '', 'over');
 });
 
 test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200KB, store in KV, serve publicly, and update Sheet via RosterLock', async () => {
