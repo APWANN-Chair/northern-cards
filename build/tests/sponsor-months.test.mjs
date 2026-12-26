@@ -21,7 +21,18 @@ test('months: a month with a Square event gets no placeholder; past events and a
   const feb = { id: 'F', name: 'Feb', when: 'Thu, Feb 18', start: '2027-02-18T19:30:00Z', end: '2027-02-18T21:00:00Z' };
   assert.ok(!sponsorMonths([...EV, feb], CFG, NOW).some(x => x.id === 'm202702'));
   assert.ok(!sponsorMonths(EV, CFG, new Date('2026-12-20T05:00:00Z')).some(x => x.id === 'D'));
-  assert.equal(sponsorMonths(EV, { ...CFG, fiscal_year_end: '2027-03-31' }, NOW).at(-1).id, 'm202703');
+  assert.equal(sponsorMonths(EV, { ...CFG, fiscal_year_end: '2027-12-31' }, NOW).at(-1).id, 'm202712');
+});
+
+test('months: a luncheon that is over is not offered again, and six luncheons are always ahead', () => {
+  const ids = (events, now, cfg = CFG) => sponsorMonths(events, cfg, new Date(now)).map(x => x.id);
+  // December is over and gone from Square: it stays gone, and July is added past the fiscal year end.
+  assert.deepEqual(ids([EV[1]], '2026-12-26T17:00:00Z'), ['J', 'm202702', 'm202703', 'm202705', 'm202706', 'm202707']);
+  assert.deepEqual(ids([], '2027-01-22T17:00:00Z'), ['m202702', 'm202703', 'm202705', 'm202706', 'm202707', 'm202710']);
+  // Still six when fiscal_year_end is missing or was not updated.
+  assert.equal(ids([], '2027-07-20T17:00:00Z').length, 6);
+  assert.equal(ids([], '2027-07-20T17:00:00Z', {}).length, 6);
+  assert.deepEqual(ids([], '2027-07-20T17:00:00Z', { no_luncheon_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }), []);
 });
 
 test('months: sponsors who signed up under a placeholder are matched to the real event', () => {
