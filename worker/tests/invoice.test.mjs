@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SHEET_SPONSORS, SP_C, SP_HEAD } from '../src/constants.js';
-import { convertInvoicePdf, fillTemplate, invoiceNumber, invoiceYear, makeSponsorInvoice, pipe, readZip, savedInvoice, writeZip } from '../src/invoice.js';
+import { convertInvoicePdf, fileInvoices, fillTemplate, invoiceNumber, invoiceYear, makeSponsorInvoice, pipe, readZip, savedInvoice, writeZip } from '../src/invoice.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { base64Encode, base64UrlDecode, utf8Decode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets } from './helpers.mjs';
@@ -82,6 +82,21 @@ test('the PDF comes from the scratch document, only when it holds this invoice',
   assert.ok(calls.some(([m, u]) => m === 'PATCH' && u.includes('/upload/drive/v3/files/DOC?')));
   inDoc = 'INVOICE # 26/27-03';
   await assert.rejects(convertInvoicePdf(payload, env, { fetchImpl }), /not of this invoice/);
+});
+
+test('each kept invoice is filed in Drive once, and tried again after a failure', async () => {
+  const env = { APWA_KV: createMemoryKV(), CHECKIN_URL: 'https://x.test', DRAFT_API_KEY: 'k', SPONSORS_FOLDER_ID: 'F' };
+  await env.APWA_KV.put('invoice:26/27-04', utf8Encode('%PDF'), { metadata: { filename: 'a.pdf' } });
+  const posts = [];
+  let ok = false;
+  const deps = { fetchImpl: async (_, init) => { posts.push(JSON.parse(init.body)); return Response.json(ok ? { ok } : { ok, error: 'drive' }); } };
+  await assert.rejects(fileInvoices(env, deps), /drive/);
+  ok = true;
+  assert.equal(await fileInvoices(env, deps), 1);
+  assert.deepEqual(posts[1], { op: 'file-invoice', key: 'k', folderId: 'F', year: '2026-27', filename: 'a.pdf', data: 'JVBERg==' });
+  assert.equal(await fileInvoices(env, deps), 0);
+  assert.equal(utf8Decode((await savedInvoice(env, '26/27-04')).bytes), '%PDF');
+  assert.equal(await fileInvoices({ ...env, SPONSORS_FOLDER_ID: '' }, deps), 0);
 });
 
 test('the invoice number is added to notes that already say paying by check', async () => {

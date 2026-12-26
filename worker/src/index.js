@@ -6,6 +6,7 @@ import { runRunbookCrons } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
+import { fileInvoices } from './invoice.js';
 import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { runNightlyStats } from './stats.js';
@@ -142,6 +143,13 @@ export function createHandler(deps = {}) {
           reconcileSquare(env, effectiveDeps).catch((err) => {
             console.error('Scheduled Square reconciliation failed:', err?.message || err);
             throw err;
+          }),
+        );
+      }
+      if (cron.startsWith('15 ')) {
+        tasks.push(
+          fileInvoices(env, effectiveDeps).catch((err) => {
+            console.error('Filing invoices in Drive failed:', err?.message || err);
           }),
         );
       }
