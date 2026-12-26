@@ -4,3 +4,4 @@ build/social.out.html
 gas/*/Code.gs
 gas/*/newsletter.gs
 gas/*/.clasp.json
+.wrangler/

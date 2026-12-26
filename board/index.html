@@ -845,7 +845,7 @@ function renderHeadcount(st,notice){
     +'<a class="act" id="hc-mailto" href="#">Open Venue Email (Treasurer)</a>'
     +'<button type="button" class="act" id="hc-copy">Copy Full Email</button>'
     +'<button type="button" class="act" id="hc-sent">Mark Sent to Venue</button>'
-    +(ACCESS_MODE?'<button type="button" class="act" id="hc-ses-send">Send via SES (Treasurer)</button>':'')
+    +(ACCESS_MODE?'<button type="button" class="act" id="hc-ses-send">Send to Venue (Treasurer)</button>':'')
     +'</div>'
     +'<p id="hc-act-msg" class="small" style="min-height:1.2em"></p>'
   );
@@ -976,14 +976,14 @@ function renderHeadcount(st,notice){
     const am=$('#hc-act-msg');
     const calc=hcCalc(st);
     const venueTo=st.venueEmail||'configured venue email';
-    if(typeof confirm==='function'&&!confirm('Send final guaranteed headcount of '+calc.total+' to '+venueTo+' via Amazon SES?'))return;
-    am.className='small';am.textContent='Sending headcount email via SES…';
+    if(typeof confirm==='function'&&!confirm('Send final guaranteed headcount of '+calc.total+' to '+venueTo+' by email?'))return;
+    am.className='small';am.textContent='Sending headcount email…';
     try{
       const res=await call('headcount-send',{eventId:st.eventId,expectedRevision:st.revision,revision:st.revision});
       if(!res.ok)throw new Error(res.error||'Send failed');
-      applySent(res,'Sent to '+venueTo+' via SES — 4:30 PM PT safety nudge disarmed.');
+      applySent(res,'Sent to '+venueTo+' — 4:30 PM PT safety nudge disarmed.');
     }catch(e){
-      am.className='small err';am.textContent='Could not send via SES: '+e.message;
+      am.className='small err';am.textContent='Could not send: '+e.message;
     }
   };
 }
@@ -1168,12 +1168,15 @@ function renderEmail(em){
   function updateEmailGates(){
     const hasPrev=Boolean(em.preview);
     const cnt=hasPrev?em.preview.count:0;
-    const canSend=hasPrev&&cnt>0&&em.confirmed&&!em.busy;
+    const noBulk=hasPrev&&em.preview.bulk===false;
+    const canSend=hasPrev&&cnt>0&&em.confirmed&&!em.busy&&!noBulk;
     $('#em-preview').disabled=em.busy;
     $('#em-test').disabled=!hasPrev||em.busy;
-    $('#em-confirm').disabled=!hasPrev||cnt<=0||em.busy;
+    $('#em-confirm').disabled=!hasPrev||cnt<=0||em.busy||noBulk;
     $('#em-confirm').checked=Boolean(em.confirmed&&hasPrev&&cnt>0);
-    $('#em-confirm-lbl').textContent=hasPrev
+    $('#em-confirm-lbl').textContent=noBulk
+      ?'Sending to the whole list from this page is off. Use List Sender, or the APWA Newsletter menu in the APWA Members Google Sheet.'
+      :hasPrev
       ?'I reviewed the preview and confirm sending to '+cnt+' recipient'+(cnt===1?'':'s')
       :'Preview the email first to confirm recipient count';
     $('#em-send').disabled=!canSend;
@@ -1250,7 +1253,7 @@ function renderEmail(em){
       const rawCnt=res.audienceCount!=null?res.audienceCount:(res.count!=null?res.count:(res.recipientCount!=null?res.recipientCount:0));
       const count=Math.max(0,Math.floor(Number(rawCnt)||0));
       const html=String(res.html!=null?res.html:(res.htmlBody!=null?res.htmlBody:(res.previewHtml!=null?res.previewHtml:'')));
-      em.preview={count,html};
+      em.preview={count,html,bulk:res.bulkEnabled};
       const fr=$('#em-frame');if(fr)fr.srcdoc=html;
       pm.className='small';pm.textContent=count?'Preview ready.':'No recipients match this audience.';
     }catch(e){
@@ -1299,7 +1302,7 @@ function renderEmail(em){
 async function showEmail(){
   if(!ACCESS_MODE){
     shell('Email',
-      '<div class="notice">Bulk SES email sending on <code>#email</code> activates once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>'
+      '<div class="notice">Email sending on <code>#email</code> activates once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>'
       +'<p class="addr">Meanwhile, use the <b>APWA Newsletter</b> menu inside the <b>APWA Members</b> Google Sheet to preview and send the monthly newsletter.</p>'
     );
     return;

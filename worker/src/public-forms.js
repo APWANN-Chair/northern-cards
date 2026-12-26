@@ -11,7 +11,7 @@ import {
 } from './constants.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
-import { createSesEmailer } from './ses.js';
+import { createEmailer } from './gmail.js';
 import { cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -137,7 +137,7 @@ function makeHexToken() {
 export function resolveSendEmail(env, deps) {
   if (typeof deps?.sendEmail === 'function') return deps.sendEmail;
   if (typeof env?.sendEmail === 'function') return env.sendEmail;
-  return createSesEmailer(env, deps);
+  return createEmailer(env, deps);
 }
 
 function withFallbackRosterLock(env, deps) {

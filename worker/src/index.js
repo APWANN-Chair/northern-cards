@@ -3,7 +3,7 @@ import { handlePdhLookup, handlePdhPdf, handlePdhRequest } from './pdh.js';
 import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons } from './runbook.js';
-import { createSesEmailer } from './ses.js';
+import { createEmailer } from './gmail.js';
 import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
 import { handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
@@ -16,7 +16,7 @@ export { RosterLock };
 
 function withDefaultDeps(env, deps = {}) {
   if (deps.sendEmail !== undefined) return deps;
-  return { ...deps, sendEmail: createSesEmailer(env, deps) };
+  return { ...deps, sendEmail: createEmailer(env, deps) };
 }
 
 async function proxyJobs(request, env, deps = {}) {

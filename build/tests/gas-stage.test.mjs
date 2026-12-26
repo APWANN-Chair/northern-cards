@@ -365,3 +365,39 @@ test('setup() in checkin.gs requests Gmail scope via GmailApp.getAliases()', () 
   gs.setup();
   assert.equal(s.log.gmailAliasesChecked, 1);
 });
+
+test('send-email op: Worker key only, validates, sends once per id, and stops at the daily limits', () => {
+  const props = { ATTENDEES_PASSPHRASE: 'board-secret', DRAFT_API_KEY: 'send-key', 'SITE_SENT_2020-01-01': 'old' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  const gs = loadGs(['checkin.gs'], s.g);
+  const msg = (o) => ({ op: 'send-email', key: 'send-key', id: 'message-1', to: 'a@nv.gov,b@nv.gov', cc: 'c@nv.gov', replyTo: 'd@nv.gov', subject: 'Head\r\ncount', body: 'Total: 40', ...o });
+
+  const passHash = crypto.createHash('sha256').update('apwa-checkin:board-secret').digest('hex');
+  for (const key of [undefined, 'wrong', passHash]) assert.deepEqual(post(gs, msg({ key })), { ok: false, error: 'key' });
+  for (const [o, error] of [
+    [{ id: '' }, 'id'], [{ subject: ' ' }, 'subject'], [{ to: '' }, 'to'], [{ to: 'a@nv.gov,nope' }, 'to'], [{ cc: 'nope' }, 'to'],
+    [{ replyTo: 'nope' }, 'replyTo'], [{ to: 'a@x.co,b@x.co,c@x.co,d@x.co,e@x.co' }, 'recipients'],
+  ]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
+  assert.equal(s.log.sent.length, 0);
+
+  assert.deepEqual(post(gs, msg()), { ok: true, id: 'message-1' });
+  assert.deepEqual(JSON.parse(JSON.stringify(s.log.sent)), [{
+    to: 'a@nv.gov,b@nv.gov', name: 'APWA Northern Nevada Branch', subject: 'Head count', body: 'Total: 40', cc: 'c@nv.gov', replyTo: 'd@nv.gov',
+  }]);
+  assert.equal(post(gs, msg()).repeat, true);
+  assert.equal(s.log.sent.length, 1, 'a retried id is not sent twice');
+  assert.equal(props['SITE_SENT_2020-01-01'], undefined, 'earlier days are cleared');
+
+  s.g.MailApp.getRemainingDailyQuota = () => 2;
+  assert.deepEqual(post(gs, msg({ id: 'message-2' })), { ok: false, error: 'busy' });
+  s.g.MailApp.getRemainingDailyQuota = () => 100;
+  for (let i = 0; i < 49; i++) assert.equal(post(gs, msg({ id: 'message-n' + i })).ok, true);
+  assert.deepEqual(post(gs, msg({ id: 'message-last' })), { ok: false, error: 'busy' });
+  assert.equal(s.log.sent.length, 50);
+});
+
+test('the Worker sends through the same check-in web app as officers.yml', () => {
+  const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
+  const site = /^checkin_url:\s*"([^"]*)"/m.exec(read('officers.yml'))[1];
+  assert.equal(/^CHECKIN_URL = "([^"]*)"/m.exec(read('worker/wrangler.toml'))[1], site);
+});
