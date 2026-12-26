@@ -571,6 +571,7 @@ async function handlePostEmailPreview(request, env, deps) {
     mode: composed.mode,
     audience,
     audienceCount: recipients.length,
+    bulkEnabled: typeof deps.sendBulkEmail === 'function' || Boolean(env?.SES_ACCESS_KEY && env?.SES_SECRET_KEY),
     subject: composed.subject,
     html: composed.html,
     text: composed.text,

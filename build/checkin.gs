@@ -33,8 +33,9 @@ function keyOk_(k) {
   if (!p || !k) return false;
   return constEq_(sha256Hex_('apwa-checkin:' + p), String(k));
 }
-function draftKeyOk_(k) {
-  if (keyOk_(k)) return true;
+function draftKeyOk_(k) { return keyOk_(k) || sendKeyOk_(k); }
+// Sending needs the Worker's own key: the board passphrase is not enough.
+function sendKeyOk_(k) {
   const p = PropertiesService.getScriptProperties().getProperty('DRAFT_API_KEY') || '';
   if (!p || typeof k !== 'string' || !k) return false;
   return constEq_(sha256Hex_(p), sha256Hex_(k));
@@ -71,6 +72,10 @@ function handle_(e) {
   if (b.op === 'draft-email') {
     if (!draftKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return draftEmail_(b); });
+  }
+  if (b.op === 'send-email') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return sendEmail_(b); });
   }
   if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
@@ -597,6 +602,39 @@ function draftEmail_(b) {
   const draftId = draft.getId();
   if (propKey && draftId) props.setProperty(propKey, draftId);
   return { ok: true, draftId: draftId, updated: updated, eventKey: eventKey || '' };
+}
+
+// ---- Send op (authenticated: DRAFT_API_KEY only) ---------------------------------------------------
+// Sends one message from this account for the apwann.org Worker: luncheon reminders, PDH links, speaker and sponsor
+// messages. Not for the full list: a regular Gmail account may email about 100 recipients a day from Apps Script, and
+// the listserv confirmations share that. The day's message ids are kept so a retried request is not sent twice.
+const SEND_DAILY_MAX = 50, SEND_MAX_RECIPIENTS = 5;
+function sendEmail_(b) {
+  const id = String(b.id || '');
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return { ok: false, error: 'id' };
+  const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 250);
+  if (!subject) return { ok: false, error: 'subject' };
+  const list = function (x) { return String(x == null ? '' : x).split(',').filter(function (s) { return s.trim(); }).map(lsEmail_); };
+  const to = list(b.to), cc = list(b.cc), replyTo = list(b.replyTo);
+  if (!to.length || to.concat(cc).some(function (x) { return !x; })) return { ok: false, error: 'to' };
+  if (replyTo.length > 1 || replyTo.some(function (x) { return !x; })) return { ok: false, error: 'replyTo' };
+  const n = to.length + cc.length;
+  if (n > SEND_MAX_RECIPIENTS) return { ok: false, error: 'recipients' };
+
+  const p = PropertiesService.getScriptProperties();
+  const k = 'SITE_SENT_' + Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd');
+  const sent = (p.getProperty(k) || '').split(',').filter(String);
+  if (sent.indexOf(id) >= 0) return { ok: true, id: id, repeat: true };
+  if (sent.length >= SEND_DAILY_MAX || MailApp.getRemainingDailyQuota() < n) return { ok: false, error: 'busy' };
+
+  const m = { to: to.join(','), name: LS_FROM, subject: subject, body: String(b.body || '') };
+  if (cc.length) m.cc = cc.join(',');
+  if (replyTo.length) m.replyTo = replyTo[0];
+  if (b.htmlBody) m.htmlBody = String(b.htmlBody);
+  MailApp.sendEmail(m);
+  if (!sent.length) p.getKeys().forEach(function (old) { if (old.indexOf('SITE_SENT_') === 0 && old !== k) p.deleteProperty(old); });
+  p.setProperty(k, sent.concat(id).join(','));
+  return { ok: true, id: id };
 }
 
 // Run this once from the editor (select setup, click Run) to create the tabs and grant access.

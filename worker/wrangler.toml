@@ -27,6 +27,10 @@ VENUE_NAME = ""
 VENUE_EMAIL = ""
 VENUE_NOTES = ""
 CHAPTER_SOCIAL_EMAIL = ""
+# Same address as checkin_url in officers.yml. With the DRAFT_API_KEY secret it lets the Worker send single emails
+# (reminders, PDH links, confirmations) and create drafts in the chapter Gmail. Empty = no Gmail sending.
+CHECKIN_URL = "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
+# Amazon SES (optional, not in use): only needed for bulk sending from the board's Email tab.
 SES_REGION = "us-west-2"
 SES_FROM_EMAIL = "news@apwann.org"
 # Required in production for POST /api/webhooks/ses: expected AWS SNS Topic ARN (or comma-separated ARNs) for SES bounce/complaint notifications
@@ -41,11 +45,9 @@ SNS_TOPIC_ARN = ""
 # - SQUARE_WEBHOOK_SIGNATURE_KEY
 # - TURNSTILE_SECRET
 # - DRAFT_API_KEY
-# - SES_ACCESS_KEY
-# - SES_SECRET_KEY
-# - UNSUB_SECRET
 # - PDH_TOKEN_SECRET
 # - LOGO_TOKEN_SECRET
+# Only for Amazon SES bulk sending: SES_ACCESS_KEY, SES_SECRET_KEY, UNSUB_SECRET
 # Optional: GOATCOUNTER_API_TOKEN (read-only statistics). SQUARE_TOKEN needs PAYOUTS_READ to show payouts.
 
 [[kv_namespaces]]

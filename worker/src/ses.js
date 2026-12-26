@@ -494,6 +494,31 @@ export async function sendBulkEmail(
 }
 
 /**
+ * Turns the listserv { kind: 'Join' | 'Leave', email, name, token } shape into a plain message;
+ * any other message is returned as it is. Shared by the SES and Gmail senders.
+ */
+export function expandListservMessage(msg = {}, env = {}, deps = {}) {
+  if (msg.kind !== 'Join' && msg.kind !== 'Leave') return msg;
+  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
+  const joining = msg.kind === 'Join';
+  const actionUrl = `${siteOrigin}/#${joining ? 'ls-confirm' : 'ls-bye'}=${encodeURIComponent(msg.token || '')}`;
+  return {
+    to: msg.email,
+    subject: joining
+      ? 'Confirm your APWA Northern Nevada listserv subscription'
+      : 'Confirm leaving the APWA Northern Nevada listserv',
+    text: [
+      msg.name ? `Hello ${msg.name},` : 'Hello,',
+      '',
+      `Please confirm your request to ${joining ? 'join' : 'leave'} the APWA Northern Nevada Branch mailing list:`,
+      actionUrl,
+      '',
+      'This confirmation link expires in 7 days. If you did not request this, you can ignore this email.',
+    ].join('\n'),
+  };
+}
+
+/**
  * Returns a `sendEmail` function for `public-forms.js` and `runbook.js` when SES credentials
  * are configured; returns `null` when unconfigured so public forms still fail closed.
  */
@@ -504,37 +529,7 @@ export function createSesEmailer(env, deps = {}) {
     return null;
   }
 
-  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
-
   return async function sendEmail(msg = {}) {
-    if (msg.kind === 'Join' || msg.kind === 'Leave') {
-      const actionParam = msg.kind === 'Join' ? 'ls-confirm' : 'ls-bye';
-      const actionUrl = `${siteOrigin}/#${actionParam}=${encodeURIComponent(msg.token || '')}`;
-      const greeting = msg.name ? `Hello ${msg.name},` : 'Hello,';
-      const subject = msg.kind === 'Join'
-        ? 'Confirm your APWA Northern Nevada listserv subscription'
-        : 'Confirm leaving the APWA Northern Nevada listserv';
-      const text = msg.kind === 'Join'
-        ? [
-          greeting,
-          '',
-          'Please confirm your request to join the APWA Northern Nevada Branch mailing list:',
-          actionUrl,
-          '',
-          'This confirmation link expires in 7 days. If you did not request this, you can ignore this email.',
-        ].join('\n')
-        : [
-          greeting,
-          '',
-          'Please confirm your request to leave the APWA Northern Nevada Branch mailing list:',
-          actionUrl,
-          '',
-          'This confirmation link expires in 7 days. If you did not request this, you can ignore this email.',
-        ].join('\n');
-
-      return sendSingleEmail(env, { to: msg.email, subject, text }, deps);
-    }
-
-    return sendSingleEmail(env, msg, deps);
+    return sendSingleEmail(env, expandListservMessage(msg, env, deps), deps);
   };
 }

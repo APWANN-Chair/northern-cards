@@ -86,7 +86,8 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 | `VENUE_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars or secret) | Venue/caterer contact address pre-filled in `To:` for **Open Venue Email (Treasurer)** |
 | `VENUE_NOTES` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default AV/setup notes (podium, lavalier mic, projector screen) pre-filled for new events |
 | `CHAPTER_SOCIAL_EMAIL` | Cloudflare Worker vars & `APWA Check-In` Script Properties | Nevada Chapter social media contact address pre-filled in `To:` on Promo Gmail drafts |
-| `DRAFT_API_KEY` | Cloudflare Worker Secret (`wrangler secret put DRAFT_API_KEY`) & `APWA Check-In` Script Properties | Shared secret authenticating Worker `POST` calls to `APWA Check-In` (`op: 'draft-email'`) to create/update Gmail drafts in `APWANN.Chair@gmail.com` |
+| `DRAFT_API_KEY` | Cloudflare Worker Secret (`wrangler secret put DRAFT_API_KEY`) & `APWA Check-In` Script Properties | Shared secret authenticating Worker `POST` calls to `APWA Check-In` : `op: 'draft-email'` creates/updates Gmail drafts and `op: 'send-email'` sends single emails from `APWANN.Chair@gmail.com` (section 9) |
+| `CHECKIN_URL` | Cloudflare Worker (`wrangler.toml`) | The `APWA Check-In` web app address; must match `checkin_url` in `officers.yml` (a build test checks) |
 | `R2_PUBLIC_BASE` | Cloudflare Worker vars & GitHub Actions vars/secrets | Public HTTPS base URL for the `apwa-nn-assets` Cloudflare R2 bucket serving generated social promo PNGs |
 
 ### Monday 3:00 PM PT Treasurer headcount workflow & 4:30 PM safety nudge
@@ -104,9 +105,22 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Card generation:** `build/social.mjs` (hash-gated) renders `1200×628` (LinkedIn/Facebook) and `1080×1080` (Square/Instagram) PNG cards for the upcoming Luncheon and weekly Jobs highlights, uploads them to R2 under `R2_PUBLIC_BASE`, and writes `promo.json` with image links and ready-to-paste captions.
 - **Gmail draft creation (never auto-sent):** On `/board/#promo`, officers can preview images, copy captions, or click **Create Chapter Email Draft** (`POST /api/board/promo/draft` in Worker mode, or `op: 'draft-email'` in legacy GAS mode). This creates or updates a Gmail draft in `APWANN.Chair@gmail.com` addressed to `CHAPTER_SOCIAL_EMAIL` with the caption and PNGs attached; the Chair reviews the draft in Gmail and clicks Send manually.
 
-## 9. Phase 4: Amazon SESv2 bulk email
+## 9. Email: chapter Gmail now, Amazon SES optional
 
-Bulk member newsletters, ad-hoc announcements, and optional direct-to-venue headcount emails send from **`apwann.org`** via **Amazon SESv2** in AWS region **`us-west-2`** (Oregon), controlled from `/board/#email` (and optionally **Send via SES (Treasurer)** on `/board/#headcount`).
+**How email goes out now.** No Amazon account is needed.
+
+- **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send to Venue**, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
+- **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
+- **Newsletters and announcements to the full list:** use **List Sender** or the **APWA Newsletter** menu in the **APWA Members** Sheet. **Confirm & Send Batch** on `/board/#email` stays off without Amazon SES.
+- **Bounced addresses** are not removed automatically; delete them from **APWA Members** by hand.
+- **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page answers normally but sends no link.
+- **To stop website email,** set `CHECKIN_URL = ""` in `worker/wrangler.toml` and merge.
+
+The rest of this section applies only if the branch later chooses Amazon SES. Once `SES_ACCESS_KEY` and `SES_SECRET_KEY` are set, SES takes over all Worker email.
+
+### Amazon SESv2 bulk email (optional, not in use)
+
+Bulk member newsletters, ad-hoc announcements, and optional direct-to-venue headcount emails send from **`apwann.org`** via **Amazon SESv2** in AWS region **`us-west-2`** (Oregon), controlled from `/board/#email` (and optionally **Send to Venue (Treasurer)** on `/board/#headcount`).
 
 ### AWS SES domain verification & DNS (`us-west-2`)
 
@@ -183,7 +197,7 @@ Phase 6 adds the **`/board/#stats`** Executive Dashboard and printable Annual / 
 
 - **How luncheons are counted:** the luncheon, attendance and no-show totals cover luncheons already held; money totals include tickets sold so far for upcoming ones. A luncheon where check-in was never used shows no no-show rate. Paid sponsors with no matching luncheon are added to the year's total and listed as *Sponsors not tied to a luncheon* in the CSV and on `FY Summary`.
 - **If Square or the Luncheon Registration or Sponsors List Sheet cannot be read,** the tab shows an error and `FY Summary` is left as it was, rather than showing zeros.
-- **Turning it on:** the Stats tab needs the Worker deployed (`cd worker`, then `npx wrangler deploy`). Pushing to GitHub does not deploy the Worker.
+- **Worker deploys:** Cloudflare (Workers Builds) deploys the Worker automatically on every push to `main`, usually within two minutes, using the variables in `worker/wrangler.toml`. `npx wrangler deploy` in `worker/` is only needed if that build fails.
 
 ### Exports & printable Annual / PACE report
 
