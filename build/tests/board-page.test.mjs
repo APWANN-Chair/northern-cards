@@ -114,7 +114,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -596,6 +596,24 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   assert.equal(st.revision, 7);
   assert.equal(st.sentAt, '2027-02-15T23:10:00Z');
   assert.equal(st.sentBy, 'treasurer@apwa.org');
+});
+
+test('board.html: Headcount lists past luncheons after the upcoming ones without opening Attendees first', async () => {
+  const roster = [
+    { id: 'NOV', name: 'November Luncheon', when: 'Thu, Nov 19', rows: [{ created: '9/30/2026' }] },
+    { id: 'DEC', name: 'December Luncheon', when: 'Thu, Dec 17', rows: [{ created: '12/4/2026' }] },
+  ];
+  const meta = [{ id: 'NEXT', name: 'Next Luncheon', when: 'Thu', start: '2099-01-21T19:30:00Z', end: '2099-01-21T21:15:00Z' }];
+  const b = loadBoardHelpers('/api/board', {
+    fetchImpl: async (url) => {
+      const body = String(url).includes('events.json') ? meta : { ok: true, events: roster, checks: {} };
+      return { ok: true, status: 200, redirected: false, async json() { return body; }, async text() { return JSON.stringify(body); } };
+    },
+  });
+  const evs = await b.loadHeadcountEvents();
+  assert.deepEqual([...evs].map((e) => [e.id, !!e.past]), [['NEXT', false], ['DEC', true], ['NOV', true]]);
+  // A luncheon still in events.json moves to the past once it ends.
+  assert.equal(b.hcSplitEvents(meta, Date.parse('2099-01-22T00:00:00Z'))[0].past, true);
 });
 
 test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-change reset, and legacy notice', async () => {

@@ -238,7 +238,7 @@ async function wipeCaches(){
   }
 }
 function lock(msg){
-  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;HC_EV='';FRESH=false;stopPoll();
+  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;HC_EV='';HC_ALL=null;FRESH=false;stopPoll();
   store(PASS,null);store(CACHE,null);
   const wiping=wipeCaches();
   if(ACCESS_MODE&&!msg){wiping.then(()=>{location.assign('/cdn-cgi/access/logout')});return}
@@ -896,7 +896,21 @@ function hcNormalize(raw,evFallback){
     sentBy:d.sentBy||null
   };
 }
-let HC_EV='';
+let HC_EV='',HC_ALL=null;
+// Upcoming luncheons first, then the ones that are over (still in the attendee list), newest first.
+function hcSplitEvents(evs,now){
+  const isPast=e=>{const t=Date.parse(e.end||e.start||'');return !(t>=now)};
+  const last=e=>(e.rows||[]).reduce((m,r)=>Math.max(m,Date.parse(r.created)||0),Date.parse(e.start)||0);
+  const list=(evs||[]).filter(e=>e&&e.id);
+  return list.filter(e=>!isPast(e)).sort((a,b)=>Date.parse(a.start||a.end)-Date.parse(b.start||b.end))
+    .concat(list.filter(isPast).sort((a,b)=>last(b)-last(a)).map(e=>Object.assign({},e,{past:true})));
+}
+async function loadHeadcountEvents(){
+  if(!ACCESS_MODE)return loadHeadcountFallbackEvents();
+  let evs=(ATT&&ATT.events)||HC_ALL;
+  if(!evs){try{evs=HC_ALL=(await loadAttendeesWorker()).events}catch(_){evs=await loadHeadcountFallbackEvents()}}
+  return hcSplitEvents(evs,Date.now());
+}
 async function loadHeadcountFallbackEvents(){
   if(ATT&&Array.isArray(ATT.events)&&ATT.events.length)return ATT.events;
   if(!ACCESS_MODE&&(PW||stored(PASS))){
@@ -909,7 +923,7 @@ async function showHeadcount(eventId){
   if(eventId)HC_EV=eventId;
   shell('Headcount','<p class="small">Loading headcount…</p>');
   let raw=null,legacyNotice='';
-  const fbEvents=await loadHeadcountFallbackEvents();
+  const fbEvents=await loadHeadcountEvents();
   if(!HC_EV&&fbEvents[0]&&fbEvents[0].id)HC_EV=fbEvents[0].id;
   if(ACCESS_MODE){
     try{
@@ -933,7 +947,8 @@ async function showHeadcount(eventId){
   renderHeadcount(st,legacyNotice);
 }
 function renderHeadcount(st,notice){
-  const evOpts=(st.events||[]).map(e=>'<option value="'+esc(e.id)+'"'+(e.id===st.eventId?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>').join('');
+  const past=!!((st.events||[]).find(e=>e.id===st.eventId)||{}).past;
+  const evOpts=(st.events||[]).map(e=>'<option value="'+esc(e.id)+'"'+(e.id===st.eventId?' selected':'')+'>'+(e.past?'Past: ':'')+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>').join('');
   const btKeys=Object.keys(st.byType||{});
   const dueDisplay=st.headcountDueAt?fmtPacFull(st.headcountDueAt):'Not set';
   shell('Headcount',
@@ -961,7 +976,7 @@ function renderHeadcount(st,notice){
     +'<a class="act" id="hc-mailto" href="#">Open Venue Email (Treasurer)</a>'
     +'<button type="button" class="act" id="hc-copy">Copy Full Email</button>'
     +'<button type="button" class="act" id="hc-sent">Mark Sent to Venue</button>'
-    +(ACCESS_MODE?'<button type="button" class="act" id="hc-ses-send">Send to Venue (Treasurer)</button>':'')
+    +(ACCESS_MODE&&!past?'<button type="button" class="act" id="hc-ses-send">Send to Venue (Treasurer)</button>':'')
     +'</div>'
     +'<p id="hc-act-msg" class="small" style="min-height:1.2em"></p>'
   );
