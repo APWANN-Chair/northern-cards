@@ -185,7 +185,8 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
 // ---- board/ : board-only Sponsors, Feedback and Attendees tabs (uses board_api_url when set, e.g. /api/board behind Cloudflare Access) ----
-const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi));
+const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi))
+  .replace('/*SPONSOR_MONTHS*/[]', () => json(sponsorMonths(events, cfg)));   // the same luncheons as the sponsor form
 writeIfChanged('board/index.html', boardPage);
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----

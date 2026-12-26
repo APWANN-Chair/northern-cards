@@ -30,7 +30,7 @@ import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
-import { base64Encode, jsonResponse } from './utils.js';
+import { base64Encode, cleanText, jsonResponse } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
@@ -225,13 +225,19 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
   }
 
-  // Status, amount, or both: whichever is sent is saved.
+  // Status, amount, luncheon: whichever is sent is saved. An empty eventId means "not sure yet".
   const hasAmount = body?.amount !== undefined && body?.amount !== null && body?.amount !== '';
   const amount = hasAmount ? Number(body.amount) : undefined;
   if (hasAmount && !(amount >= 0 && amount <= 100000)) {
     return boardJson({ ok: false, error: 'Invalid amount' }, 400);
   }
-  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount) {
+  const hasMove = body?.eventId !== undefined && body?.eventId !== null;
+  const eventId = hasMove ? String(body.eventId).trim() : undefined;
+  const luncheon = hasMove && eventId ? cleanText(body.luncheon, 160) : '';
+  if (hasMove && (!/^[A-Za-z0-9]{0,60}$/.test(eventId) || Boolean(eventId) !== Boolean(luncheon))) {
+    return boardJson({ ok: false, error: 'Invalid luncheon' }, 400);
+  }
+  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount && !hasMove) {
     return boardJson({ ok: false, error: 'Invalid sponsor status' }, 400);
   }
   if (!body.row && !body.sponsorId && !body.invoiceId) {
@@ -244,6 +250,7 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     invoiceId: body.invoiceId,
     status: body.status,
     amount,
+    ...(hasMove ? { eventId, luncheon } : {}),
     notes: body.notes,
     updatedBy: auth.email,
   }, deps);

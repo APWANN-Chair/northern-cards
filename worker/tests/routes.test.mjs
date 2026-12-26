@@ -295,6 +295,22 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   }
   assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);
 
+  // Moving a sponsor to another luncheon returns the row's new key; "" clears it; a clash is refused.
+  const spRow = () => sheets.sheets.get('sponsors!Sponsors')[1];
+  const moved = await spUpdate({ eventId: 'm202703', luncheon: 'March 2027 luncheon' });
+  assert.equal(moved.status, 200);
+  assert.match((await moved.json()).key, /\|m202703$/);
+  assert.deepEqual([spRow()[5], spRow()[6], spRow()[7], spRow()[8]], ['March 2027 luncheon', 'm202703', 'Confirmed', 650]);
+  for (const bad of [{ eventId: 'm202703' }, { eventId: '=1+1', luncheon: 'x' }]) assert.equal((await spUpdate(bad)).status, 400);
+  const twin = spRow().slice();
+  twin[6] = 'm202705';
+  twin[12] = 'sp_twin';
+  sheets.sheets.get('sponsors!Sponsors').push(twin);
+  assert.equal((await spUpdate({ eventId: 'm202705', luncheon: 'May 2027 luncheon' })).status, 409);
+  assert.equal(spRow()[6], 'm202703');
+  assert.equal((await spUpdate({ eventId: '' })).status, 200);
+  assert.deepEqual([spRow()[5], spRow()[6]], ['', '']);
+
   // GET /api/board/feedback omits personal names/emails
   const fbGet = await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env);
   assert.equal(fbGet.status, 200);

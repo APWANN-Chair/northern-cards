@@ -894,6 +894,11 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
 
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
+    .replace('/*SPONSOR_MONTHS*/[]', JSON.stringify([
+      { id: 'm202001', name: 'January 2020 luncheon', when: '', end: '2020-02-01T08:00:00Z' },
+      { id: 'EVJ', name: 'January Luncheon', when: 'Thu, Jan 21', end: '2099-01-21T21:00:00Z' },
+      { id: 'm209902', name: 'February 2099 luncheon', when: '', end: '2099-03-01T08:00:00Z' },
+    ]))
     .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSponsors, sponsors, spLogoInfo, setSP: x => { SP = x; } };');
 
   function syncBtnMocks(html) {
@@ -1076,6 +1081,24 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.deepEqual(lastBody(), { row: 'k0', status: 'Paid', sponsorId: 'SP-9', amount: 400 });
   await change('select.st', { k: 'k1' }, 'Thanked');
   assert.deepEqual(lastBody(), { row: 'k1', status: 'Thanked' });
+
+  // Luncheon picker: a blank inquiry can be given a luncheon, and any sponsor can be moved
+  b.setSP({ statuses: ['Inquiry'], sponsors: [
+    { key: 'k0', company: 'Blank Co', status: 'Inquiry', luncheon: '', eventId: '', received: '' },
+    { key: 'k1', sponsorId: 'SP-1', company: 'Old Co', status: 'Inquiry', luncheon: 'December 2026 luncheon', eventId: 'm202612', received: '' },
+  ] });
+  b.showSponsors();
+  const pick = (k) => new RegExp('class="sp-ev" data-k="' + k + '"[^>]*>(.*?)</select>').exec(slEl.innerHTML)[1];
+  assert.match(pick('k0'), /value="" selected>Not sure yet/);
+  assert.match(pick('k0'), /value="EVJ">January Luncheon \(Thu, Jan 21\)/);
+  assert.doesNotMatch(pick('k0'), /2020/, 'a luncheon that is over is not offered');
+  assert.match(pick('k1'), /value="m202612" selected>December 2026 luncheon/, 'the current luncheon stays visible');
+  await change('select.sp-ev', { k: 'k0' }, 'EVJ');
+  assert.deepEqual(lastBody(), { row: 'k0', eventId: 'EVJ', luncheon: 'January Luncheon (Thu, Jan 21)' });
+  assert.match(slEl.innerHTML, /<h2>January Luncheon \(Thu, Jan 21\) /);
+  assert.equal(getEl('#m-k0').textContent, 'Moved to January Luncheon (Thu, Jan 21)');
+  await change('select.sp-ev', { k: 'k1' }, '');
+  assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
 
   // Legacy GAS mode hides confirmation bar
   const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', { fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }) });
