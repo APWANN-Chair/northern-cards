@@ -70,6 +70,15 @@ export function createGmailDrafter(env, deps = {}) {
   };
 }
 
+/** Saves a file in the chapter's Drive through the same script (`op: 'file-invoice'`); `null` when it is not set up. */
+export function createInvoiceFiler(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  const folderId = String(env?.SPONSORS_FOLDER_ID || '').trim();
+  if (!url || !key || !folderId) return null;
+  return ({ year, filename, data }) => post(url, JSON.stringify({ op: 'file-invoice', key, folderId, year, filename, data }), deps, 'file');
+}
+
 async function post(url, body, deps, what) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   let problem = '';

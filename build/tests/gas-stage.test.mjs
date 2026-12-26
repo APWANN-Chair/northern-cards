@@ -436,6 +436,18 @@ test('send-email op: Worker key only, validates, sends once per id, and stops at
   assert.equal(s.log.sent.length, 49);
 });
 
+test('file-invoice op: Worker key only, files in a yearly folder it makes once', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { ATTENDEES_PASSPHRASE: 'b', DRAFT_API_KEY: 'send-key' } });
+  const gs = loadGs(['checkin.gs'], s.g);
+  const home = s.g.DriveApp.createFolder('Sponsors');
+  const msg = (o) => ({ op: 'file-invoice', key: 'send-key', folderId: home.getId(), year: '2026-27', filename: 'APWA Invoice 2026-12-26-04 - A & B.pdf', data: 'JVBERg==', ...o });
+  for (const [o, error] of [[{ key: 'x' }, 'key'], [{ filename: '../a.pdf' }, 'filename'], [{ filename: 'a.exe' }, 'filename'], [{ year: '26' }, 'year'], [{ data: '' }, 'data']]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
+  assert.equal(post(gs, msg()).ok, true);
+  assert.equal(post(gs, msg({ filename: 'second.pdf' })).ok, true);
+  assert.deepEqual(s.log.folders.filter((f) => /Invoices/.test(f)), ['Invoices 2026-27']);
+  assert.deepEqual(s.log.files.map((f) => f.folder), ['Invoices 2026-27', 'Invoices 2026-27']);
+});
+
 test('the Worker sends through the same check-in web app as officers.yml', () => {
   const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
   const site = /^checkin_url:\s*"([^"]*)"/m.exec(read('officers.yml'))[1];

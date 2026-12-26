@@ -77,6 +77,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return sendEmail_(b); });
   }
+  if (b.op === 'file-invoice') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return fileInvoice_(b); });
+  }
   if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
   if (b.op === 'sp-list') return out_({ ok: true, sponsors: spList_() });   // for the table tents (build/attendees.mjs)
@@ -676,6 +680,23 @@ function sendEmail_(b) {
   return { ok: true, id: id };
 }
 
+// Saves a sponsor's invoice in its year's folder (made when missing) inside the given Drive folder.
+// The same file name replaces the earlier copy: the invoice was sent again that day.
+function fileInvoice_(b) {
+  const name = String(b.filename || ''), data = String(b.data || ''), year = String(b.year || '');
+  if (!/^[A-Za-z0-9 .&()-]{1,120}\.(pdf|docx)$/.test(name)) return { ok: false, error: 'filename' };
+  if (!/^\d{4}-\d{2}$/.test(year)) return { ok: false, error: 'year' };
+  if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'data' };
+  const type = /\.pdf$/.test(name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const home = DriveApp.getFolderById(String(b.folderId || '')), title = 'Invoices ' + year;
+  const found = home.getFoldersByName(title);
+  const folder = found.hasNext() ? found.next() : home.createFolder(title);
+  const old = folder.getFilesByName(name);
+  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), type, name));
+  while (old.hasNext()) { const f = old.next(); if (f.getId() !== file.getId()) f.setTrashed(true); }
+  return { ok: true, id: file.getId() };
+}
+
 // Run this once from the editor (select setup, click Run) to create the tabs and grant access.
 function setup() {
   // Also tidies older rows: anyone not checked in gets By and At cleared.
@@ -697,6 +718,7 @@ function setup() {
   catch (e) { Logger.log('Sponsors: cannot use the Sponsors List Sheet (' + (e && e.message || e) + '). Check SPONSORS_SHEET_ID and share the Sheet with this Google account as an editor.'); }
   fbSheet_();
   MailApp.getRemainingDailyQuota();   // asks for the send-email permission now
+  DriveApp.getRootFolder();           // asks for the Drive permission (sponsor invoices)
   if (typeof GmailApp !== 'undefined' && GmailApp.getAliases) GmailApp.getAliases();   // asks for the Gmail draft permission at install time
   const p = PropertiesService.getScriptProperties().getProperty('ATTENDEES_PASSPHRASE');
   Logger.log(p ? 'Ready. The passphrase is set.' : 'Tabs created. Now add the ATTENDEES_PASSPHRASE script property.');

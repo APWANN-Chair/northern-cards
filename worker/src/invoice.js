@@ -1,3 +1,4 @@
+import { createInvoiceFiler } from './gmail.js';
 import { callRosterLock } from './roster-lock.js';
 import { fetchDriveFileBytes, getGoogleAccessToken } from './sheets.js';
 import { base64Encode, base64UrlDecode } from './utils.js';
@@ -232,6 +233,24 @@ export async function makeSponsorInvoice(env, deps, { notes, contact, company, a
   }
   await env.APWA_KV.put(`invoice:${number}`, base64UrlDecode(attachment.data), { metadata: { filename: attachment.filename } });
   return { number, attachment };
+}
+
+/** Hourly: copies each kept invoice that is not in the chapter's Drive yet to Sponsors > Invoices 2026-27. A failure is tried again next hour. */
+export async function fileInvoices(env, deps = {}) {
+  const file = createInvoiceFiler(env, deps);
+  if (!file) return 0;
+  let filed = 0;
+  const { keys } = await env.APWA_KV.list({ prefix: 'invoice:' });
+  for (const { name, metadata } of keys) {
+    if (metadata?.filed) continue;
+    const saved = await savedInvoice(env, name.slice(8));
+    if (!saved) continue;
+    const data = new Uint8Array(saved.bytes);
+    await file({ year: `20${name.slice(8, 13).replace('/', '-')}`, filename: saved.filename, data: base64Encode(data) });
+    await env.APWA_KV.put(name, data, { metadata: { ...metadata, filename: saved.filename, filed: true } });
+    filed++;
+  }
+  return filed;
 }
 
 /** The kept file of an invoice: { bytes, filename }, or null. */

@@ -24,7 +24,7 @@ export function createMemoryKV() {
     async list({ prefix = '' } = {}) {
       const keys = [];
       for (const name of store.keys()) {
-        if (name.startsWith(prefix)) keys.push({ name });
+        if (name.startsWith(prefix)) keys.push({ name, metadata: meta.get(name) });
       }
       return { keys, list_complete: true };
     },
