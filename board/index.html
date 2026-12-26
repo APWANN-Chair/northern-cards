@@ -793,6 +793,12 @@ function hcCalc(st){
   });
   return {paid,effectiveComps,total:paid+effectiveComps,dedupCount,rows};
 }
+// The guarantee is booked in tables of 8. fill = open seats that round it up, whatever was filled in before.
+function hcTables(calc){
+  const filled=calc.rows.filter(r=>r.id==='tables').reduce((s,r)=>s+r._eff,0),need=n=>(8-n%8)%8;
+  const tables=Math.ceil(calc.total/8),seats=tables*8,open=seats-calc.total;
+  return {tables,seats,open,filled,fill:need(calc.total-filled),text:tables+' table'+(tables===1?'':'s')+' of 8'+(open?' ('+seats+' seats, '+open+' open)':'')};
+}
 function hcDietary(st,calc){
   const items=[];
   ((st&&st.dietary)||[]).forEach(x=>{
@@ -818,7 +824,7 @@ function hcEmailText(st,calc,full){
   const diet=hcDietary(st,calc);
   const lines=['Hello '+(st.venueContact?st.venueContact.trim().split(/\s+/)[0]:venue!=='Venue'?venue+' team':'team')+',','',
     'Final guaranteed headcount for '+evName+(evDate?' ('+evDate+')':'')+':',
-    'Final Guaranteed Total: '+calc.total+' ('+calc.paid+' paid + '+calc.effectiveComps+' comps/adjustments)'];
+    'Final Guaranteed Total: '+calc.total+' ('+calc.paid+' paid + '+calc.effectiveComps+' comps/adjustments)'].concat(calc.total?['Tables: '+hcTables(calc).text]:[]);
   if(full){
     const bt=st.byType||{};
     const btParts=Object.keys(bt).map(k=>k+': '+bt[k]);
@@ -960,6 +966,8 @@ function renderHeadcount(st,notice){
     +(evOpts?'<select id="hc-ev" aria-label="Event">'+evOpts+'</select>':'<p class="addr">No upcoming events found.</p>')
     +'</div>'
     +'<div class="tiles" id="hc-tiles"></div>'
+    +'<p class="small" id="hc-tables" style="margin:8px 0 0"></p>'
+    +(past?'':'<div class="b"><button type="button" class="act" id="hc-fill">Round to full tables</button></div>')
     +(btKeys.length?'<div class="cm"><div class="k">Paid ticket breakdown</div>'+btKeys.map(k=>'<span class="pill">'+esc(k)+': '+esc(st.byType[k])+'</span>').join('')+'</div>':'')
     +'<div id="hc-sent-wrap"></div>'
     +'<h2>Deadline &amp; Override <span id="hc-due-lbl">'+esc(dueDisplay)+'</span></h2>'
@@ -990,6 +998,12 @@ function renderHeadcount(st,notice){
       '<div class="tile2"><b>'+calc.paid+'</b><span>Paid</span></div>'
       +'<div class="tile2"><b>+'+calc.effectiveComps+'</b><span>Effective Comps</span></div>'
       +'<div class="tile2 hi"><b>'+calc.total+'</b><span>Final Guaranteed</span></div>';
+    const tb=hcTables(calc);
+    $('#hc-tables').textContent=calc.total?tb.text:'';
+    if($('#hc-fill')){
+      $('#hc-fill').style.display=calc.total&&tb.fill!==tb.filled?'':'none';
+      $('#hc-fill').textContent='Round to full tables ('+(calc.total-tb.filled+tb.fill)+' seats)';
+    }
     $('#hc-dedup-note').textContent=calc.dedupCount?calc.dedupCount+' comp email already paid (excluded)':'';
     calc.rows.forEach((r,i)=>{
       const badge=document.getElementById('hc-dup-'+i);
@@ -1044,6 +1058,13 @@ function renderHeadcount(st,notice){
     const btn=e.target.closest('button[data-rm]');if(!btn)return;
     st.adjustments.splice(+btn.dataset.rm,1);
     renderAdjRows();updateDerived();
+  };
+  if($('#hc-fill'))$('#hc-fill').onclick=()=>{
+    const fill=hcTables(hcCalc(st)).fill;
+    st.adjustments=st.adjustments.filter(r=>r.id!=='tables');
+    if(fill)st.adjustments.push({id:'tables',label:'Open seats to fill tables of 8',count:fill,email:'',dietary:''});
+    renderAdjRows();updateDerived();
+    const msg=$('#hc-msg');msg.className='small';msg.textContent='Rounded to full tables. Click Save adjustments to keep it.';
   };
   $('#hc-add').onclick=()=>{
     st.adjustments.push({id:'custom-'+Date.now(),label:'',count:1,email:'',dietary:''});
