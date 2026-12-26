@@ -376,8 +376,30 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal((await spDelete('nope')).status, 404);
   assert.equal((await spUpdate({ status: 'Declined' })).status, 200);
   const invoice = spRow()[13];
-  spRow()[13] = 'INV-1';
-  assert.equal((await spDelete(doomed)).status, 409, 'an invoiced sponsor is kept');
+  spRow()[13] = 'inv:0-1';
+  const square = [];
+  let sqStatus = 'PAID';
+  const invoiced = createHandler({ sheets, rosterLock, nowMs: nowSec * 1000, fetchImpl: async (url, init) => {
+    if (!String(url).includes('/v2/invoices')) return fetchImpl(url, init);
+    square.push([init.method, String(url).split('/v2')[1], init.body]);
+    if (sqStatus === 'down') return Response.json({}, { status: 500 });
+    return Response.json({ invoice: { id: 'inv:0-1', version: 3, status: sqStatus } });
+  } });
+  const spDeleteInv = () => invoiced.fetch(new Request('https://apwann.org/api/board/sponsors/delete', { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ row: doomed }) }), env);
+  for (const [st, code, error] of [['PAID', 409, 'invoice_paid'], ['PARTIALLY_PAID', 409, 'invoice_paid'], ['down', 502, 'invoice_cancel']]) {
+    sqStatus = st;
+    const r = await spDeleteInv();
+    assert.deepEqual([r.status, (await r.json()).error], [code, error]);
+  }
+  assert.equal(spRows().length, total);
+  assert.ok(square.every(([m]) => m === 'GET'), 'nothing cancelled yet');
+  sqStatus = 'UNPAID';
+  const invoicedRow = spRow().slice();
+  assert.equal((await spDeleteInv()).status, 200);
+  assert.deepEqual(square.at(-1), ['POST', '/invoices/inv%3A0-1/cancel', '{"version":3}']);
+  assert.equal(spRows().length, total - 1);
+  spRows().splice(1, 0, invoicedRow);
+  assert.equal((await rosterLock.dispatch('sponsor-delete', { row: doomed })).error, 'in_use', 'never without cancelling');
   spRow()[13] = '';
   const kept = spRows().filter((_, i) => i !== 1).map((r) => r[12]);
   const removed = spRow().slice();

@@ -359,7 +359,7 @@ function sponsors(){
       +'<div class="b" style="flex-wrap:wrap;align-items:center">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" data-sp-mail="'+esc(s.key)+'" href="mailto:'+esc(s.email)+'?body='+encodeURIComponent(spHello(s)+'\n\n')+'">Email</a>':'')
         +links
         +(ACCESS_MODE&&(!logo.uploaded||s.logo===LOGO_BY_EMAIL)?'<button type="button" class="act" data-sp-logo="'+esc(s.key)+'">'+(logo.uploaded?'Undo logo received':'Logo received')+'</button>':'')
-        +(ACCESS_MODE&&!invId?'<button type="button" class="act" id="spd-'+si+'" data-sp-del="'+esc(s.key)+'"'+(spCanDelete(s)?'':' style="display:none"')+'>Delete</button>':'')+'</div>'
+        +(ACCESS_MODE?'<button type="button" class="act" id="spd-'+si+'" data-sp-del="'+esc(s.key)+'"'+(spCanDelete(s)?'':' style="display:none"')+'>Delete</button>':'')+'</div>'
       +(notes?'<div class="mt note">'+esc(notes)+'</div>':'')
       +(ACCESS_MODE?'<label class="sp-ev-wrap">Luncheon <select class="sp-ev" data-k="'+esc(s.key)+'" aria-label="Luncheon for '+esc(s.company)+'">'+spLunchOptions(s)+'</select></label>':'')
       +confirmBar
@@ -454,7 +454,7 @@ function showSponsors(){
     const btn=e.target.closest('button[data-sp-del],button[data-sp-logo]');if(!btn)return;
     if(btn.dataset.spLogo)return logoReceived(btn);
     const s=SP.sponsors.find(x=>x.key===btn.dataset.spDel);if(!s)return;
-    if(!confirm('Delete '+(s.company||'this inquiry')+(s.luncheon?' ('+s.luncheon+')':'')+'? This removes the row from the Sponsors List.'))return;
+    if(!confirm('Delete '+(s.company||'this inquiry')+(s.luncheon?' ('+s.luncheon+')':'')+'? This removes the row from the Sponsors List'+(s.invoiceId?' and cancels the unpaid Square invoice':'')+'.'))return;
     const note=document.getElementById('m-'+s.key);
     btn.disabled=true;note.className='small';note.textContent='Deleting…';PENDING++;EDITS++;
     try{
@@ -462,7 +462,7 @@ function showSponsors(){
       SP.sponsors=SP.sponsors.filter(x=>x!==s);saveCache();sponsors();tally();
     }catch(err){
       btn.disabled=false;note.className='small err';
-      note.textContent=err.message==='in_use'?'Not deleted: set it to Declined first.':err.message==='duplicate'?'Not deleted: two rows match. Delete it in the Sheet.':'Could not delete. Reload the page and try again.';
+      note.textContent=err.message==='invoice_paid'?'Not deleted: the Square invoice has a payment on it.':err.message==='invoice_cancel'?'Not deleted: Square did not cancel the invoice. Try again, or cancel it in Square first.':err.message==='in_use'?'Not deleted: set it to Declined first.':err.message==='duplicate'?'Not deleted: two rows match. Delete it in the Sheet.':'Could not delete. Reload the page and try again.';
     }finally{PENDING--}
   };
   $('#sl').onchange=async e=>{

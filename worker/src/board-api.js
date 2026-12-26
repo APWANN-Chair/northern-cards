@@ -27,7 +27,7 @@ import {
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
-import { handleGetBoardSponsorInvoice, handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
+import { cancelSquareInvoice, handleGetBoardSponsorInvoice, handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
@@ -265,7 +265,21 @@ async function handlePostSponsorDraft(request, env, deps) {
 async function handlePostSponsorDelete(request, auth, env, deps) {
   const body = await request.json().catch(() => null);
   if (!body?.row) return boardJson({ ok: false, error: 'Missing sponsor identifier' }, 400);
-  const res = await callRosterLock(env, 'sponsor-delete', { row: body.row, updatedBy: auth.email }, deps);
+  // An unpaid Square invoice is cancelled first, so nobody can pay for a sponsorship that is gone.
+  const rows = await (deps.sheets || defaultSheets).getValues(env, sheetIds(env).sponsors, `${SHEET_SPONSORS}!A:N`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const matches = rows.slice(1).filter((r) => sponsorRowKey(r) === String(body.row).trim());
+  const invoiceId = matches.length === 1 ? stripQuote(matches[0][SP_C['Invoice ID']]).trim() : '';
+  let cancelledInvoiceId = '';
+  if (invoiceId && ['Inquiry', 'Declined'].includes(String(matches[0][SP_C.Status] || '').trim())) {
+    try {
+      if (!(await cancelSquareInvoice(env, invoiceId, deps))) return boardJson({ ok: false, error: 'invoice_paid' }, 409);
+    } catch (err) {
+      console.warn('Square invoice not cancelled:', err?.message || err);
+      return boardJson({ ok: false, error: 'invoice_cancel' }, 502);
+    }
+    cancelledInvoiceId = invoiceId;
+  }
+  const res = await callRosterLock(env, 'sponsor-delete', { row: body.row, cancelledInvoiceId, updatedBy: auth.email }, deps);
   if (res.ok !== false) await forgetStats(env, deps);
   return boardJson(res, res.ok === false ? res.status || 400 : 200);
 }
