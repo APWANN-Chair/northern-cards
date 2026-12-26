@@ -630,6 +630,12 @@ async function cacheStats(env, stats) {
   await env.APWA_KV.put(`stats:${stats.fy}`, JSON.stringify(stats), { expirationTtl: STATS_TTL_SEC });
 }
 
+/** Drops this fiscal year's saved copy after a sponsor change, so the Stats tab shows it on the next visit. */
+export async function forgetStats(env, deps = {}) {
+  const fy = currentFy(deps.now ? new Date(deps.now) : new Date());
+  await env?.APWA_KV?.delete(`stats:${fy}`).catch(() => {});
+}
+
 export async function getStats(env, fy, deps = {}, { refresh = false } = {}) {
   if (!refresh && env?.APWA_KV) {
     const cached = await env.APWA_KV.get(`stats:${fy}`, 'json').catch(() => null);

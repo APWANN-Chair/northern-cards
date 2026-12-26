@@ -139,7 +139,7 @@ const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const TABS=['sponsors','feedback','attendees','headcount','promo','email','speakers','stats'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
-let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,FRESH=false,LOADING=null;
+let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=false,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
 const CACHE='apwa-board-cache';
 const ACCESS_MODE=typeof CK==='string'&&CK.startsWith('/api/board');
 function boardFetch(op,payload){
@@ -167,7 +167,8 @@ async function call(op,extra){
 // Google takes a second or two per request, so: show the last copy at once, load both tabs together, refresh quietly.
 function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:FB}))}catch(_){}}
 function loadBoard(){
-  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(PENDING===0)SP=sp;FB=fb;FRESH=true;saveCache()}).finally(()=>{LOADING=null});
+  const seen=EDITS;
+  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(!SP||(PENDING===0&&EDITS===seen))SP=sp;FB=fb;FRESH=true;saveCache()}).finally(()=>{LOADING=null});
   return LOADING;
 }
 async function refresh(){
@@ -343,7 +344,7 @@ function sponsors(){
     const rowBtns=document.querySelectorAll('button[data-sp-confirm="'+si+'"]');
     rowBtns.forEach(b=>{b.disabled=true});
     if(msgEl){msgEl.className='small';msgEl.textContent=pm==='square'?'Sending Square Invoice…':'Confirming check payment…'}
-    PENDING++;
+    PENDING++;EDITS++;
     try{
       const payload={row:s.key,sponsorId:s.sponsorId||undefined,paymentMethod:pm};
       if(amount!==undefined)payload.amount=amount;
@@ -356,7 +357,7 @@ function sponsors(){
       if(res.publicUrl||res.invoiceUrl)s.invoiceUrl=res.publicUrl||res.invoiceUrl;
       if(res.logoUploadUrl)s.logoUploadUrl=res.logoUploadUrl;
       if(res.sponsorId)s.sponsorId=res.sponsorId;
-      s._confirmMsg=pm==='square'?'Square Invoice sent.':'Confirmed for Check payment.';
+      s._confirmMsg=pm==='square'?'Square Invoice sent.':'Confirmed. Paying by check; set to Paid when it arrives.';
       saveCache();
       sponsors();
     }catch(e){
@@ -383,7 +384,7 @@ function showSponsors(){
     const note=document.getElementById('m-'+s.key),raw=String(el.value||'').trim(),amount=Number(raw);
     if(!raw||!(amount>=0&&amount<=100000)){note.className='small err';note.textContent='Enter an amount from 0 to 100000. Not saved.';return}
     note.className='small';note.textContent='Saving…';
-    PENDING++;
+    PENDING++;EDITS++;
     try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,amount});if(!j.ok)throw 0;amountSaved(s,amount);note.textContent='Amount saved';saveCache()}
     catch(_){note.className='small err';note.textContent='Could not save the amount. Check your connection and try again.'}
     finally{PENDING--}
@@ -393,7 +394,7 @@ function showSponsors(){
     const to=SP_MONTHS.find(x=>x.id===el.value),luncheon=to?spLunchName(to):(el.value&&el.value===s.eventId?s.luncheon:'');
     let note=document.getElementById('m-'+s.key);
     note.className='small';note.textContent='Moving…';el.disabled=true;
-    PENDING++;
+    PENDING++;EDITS++;
     try{
       const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,eventId:el.value,luncheon});
       if(!j.ok)throw new Error(j.error);
@@ -415,9 +416,9 @@ function showSponsors(){
     const shown=ACCESS_MODE&&!String(s.amount||'').trim()&&['Confirmed','Paid','Thanked'].includes(sel.value)?Number(spAmountInputVal(s)):0;
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
     tally();
-    PENDING++;
-    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+(s.status==='Thanked'?'. Marked as thanked; no email was sent.':'');saveCache()}
-    catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    PENDING++;EDITS++;
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+({Thanked:'. Marked as thanked; no email was sent.',Paid:'. A thank-you email goes out by itself the morning after the luncheon.'}[s.status]||'');delete s._confirmMsg;saveCache()}
+    catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.';tally()}
     finally{PENDING--}
   };
 }
