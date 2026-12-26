@@ -431,3 +431,18 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
   assert.equal(gasCalls[1].attachments[0].filename, 'jan-li.png');
   assert.equal(gasCalls[1].attachments[1].filename, 'jan-sq.png');
 });
+
+test('a luncheon no longer on sale is counted from the Attendees tab, not as zero', async () => {
+  const row = (name, type, diet, ev) => ['1', 'Dec', 'Thu, Dec 17', name, '', '1', type, diet, '', name.toLowerCase() + '@x.test', '', '12/4/2026', '', '', '', 'id-' + name, ev];
+  const sheets = createMockSheets({ 'ck!Attendees': [['Reg #'], row('Ann', 'Member', 'Vegan', 'DEC'), row('Bo', 'Non Member', 'N/A', 'DEC'), row('Cy', 'Member', '', 'JAN')] });
+  const env = { CHECKIN_SHEET_ID: 'ck', SQUARE_TOKEN: 't', APWA_KV: createMemoryKV() };
+  const asked = [];
+  const deps = { sheets, events: [{ id: 'JAN', name: 'Jan' }], eventVariationMap: { VAR: 'JAN' }, fetchImpl: async (url) => { asked.push(String(url)); return Response.json({ locations: [] }); } };
+  const dec = await getHeadcount('DEC', env, deps);
+  assert.equal(dec.paidSeats, 2);
+  assert.deepEqual(dec.ticketBreakdown, { Member: 1, 'Non Member': 1 });
+  assert.deepEqual(dec.dietaryList, [{ source: 'square', name: 'Ann', note: 'Vegan' }]);
+  assert.equal(asked.length, 0);
+  assert.equal((await getHeadcount('JAN', env, deps)).paidSeats, 0, 'one on sale still comes from Square');
+  assert.ok(asked.length > 0);
+});
