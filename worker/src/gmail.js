@@ -35,6 +35,7 @@ export function createGmailEmailer(env, deps = {}) {
       subject: String(msg.subject || ''),
       body: String(msg.text ?? ''),
       ...(msg.html ? { htmlBody: String(msg.html) } : {}),
+      ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     });
 
     await post(url, body, deps, 'send');

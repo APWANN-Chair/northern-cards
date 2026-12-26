@@ -3,6 +3,7 @@ import test from 'node:test';
 import { clearJwksCache } from '../src/auth.js';
 import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
+import { writeZip } from '../src/invoice.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { handleGetBoardSponsorLogo, luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
 import { isPaidTicketOrder } from '../src/square.js';
@@ -248,6 +249,23 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.match(sentEmails[1].text, /payable to "APWA Northern Nevada" and mail/);
   assert.equal(sentEmails[1].cc, 'admin@apwann.org');
   assert.match(sentEmails[1].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+
+  // 2b. With the invoice template set up, the filled-in invoice is attached and can be downloaded again
+  const invEnv = { ...env, APWA_KV: createMemoryKV(), INVOICE_TEMPLATE_ID: 'TPL' };
+  const doc = utf8Encode('<w:p><w:t>{{Sponsor Company}}</w:t></w:p>');
+  await invEnv.APWA_KV.put('invoice-template', writeZip([{ name: 'word/document.xml', method: 0, crc: 0, fullSize: doc.length, data: doc }]));
+  const invMails = [];
+  const invHandler = createHandler({ sheets, fetchImpl, events, nowMs, rosterLock: new RosterLock({}, invEnv, { sheets }), sendEmail: async (m) => { invMails.push(m); } });
+  const invRes = await (await invHandler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify({ sponsorId: 'SP-existing1', paymentMethod: 'check', amount: 300 }),
+  }), invEnv)).json();
+  assert.match(invRes.invoiceNumber, /^\d\d\/\d\d-\d\d$/);
+  assert.match(invMails[0].text, /Your invoice \(\d\d\/\d\d-\d\d\) is attached\./);
+  assert.equal(invMails[0].attachments.length, 1);
+  const invFile = (n, headers) => invHandler.fetch(new Request('https://apwann.org/api/board/sponsors/invoice?number=' + encodeURIComponent(n), { headers }), invEnv);
+  assert.equal((await invFile(invRes.invoiceNumber, {})).status, 401);
+  assert.equal((await invFile('26/27-99', authHeaders)).status, 404);
+  assert.match((await invFile(invRes.invoiceNumber, authHeaders)).headers.get('Content-Disposition'), /^attachment; filename="APWA Invoice .*Beta Geo\.docx"$/);
 
   // 3. No logo storage set up: still confirms and saves the amount, and asks for the logo by email
   const noLogo = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {

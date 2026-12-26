@@ -22,6 +22,10 @@ SPEAKERS_SHEET_ID = ""
 CHAIR_EMAIL = "apwann.chair@gmail.com"
 TREASURER_EMAIL = "apwann.treasurer@gmail.com"
 SPONSOR_FLAT_FEE = "400"
+# The invoice a sponsor paying by check gets. The Word template must be shared (Viewer) with the Worker's service account;
+# until then, and if Drive is down, the last copy saved in KV (invoice-template) is used. The PDF is made inside INVOICE_PDF_DOC_ID.
+INVOICE_TEMPLATE_ID = "1Xzg46EEGWTps0aX6s2wYTTOCRzoUdiIM"
+INVOICE_PDF_DOC_ID = "1O6_nOJyUYMuNQC2J1_WmiaYIHswNWwiRpfObyI3Uc2o"
 # What a sponsor gets, listed on the Square invoice; separate with semicolons. Empty = no list.
 SPONSOR_BENEFITS = "Publicity in luncheon announcements; Public acknowledgement during luncheon; Thank you gift for speaker; $50 gift card (used that month for 2 RSVP raffle prizes); Two free lunches"
 # Who sponsor checks are made out to:

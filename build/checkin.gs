@@ -656,6 +656,17 @@ function sendEmail_(b) {
   if (sent.length >= SEND_DAILY_MAX || MailApp.getRemainingDailyQuota() < n) return { ok: false, error: 'busy' };
 
   const m = { to: to.join(','), name: LS_FROM, subject: subject, body: String(b.body || '') };
+  if (b.attachments != null) {   // a sponsor's invoice
+    if (!Array.isArray(b.attachments) || b.attachments.length > 2) return { ok: false, error: 'attachments' };
+    m.attachments = [];
+    for (let i = 0; i < b.attachments.length; i++) {
+      const a = b.attachments[i] || {}, name = String(a.filename || ''), data = String(a.data || '');
+      const type = /\.pdf$/.test(name) ? 'application/pdf' : /\.docx$/.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : '';
+      if (!type || !/^[A-Za-z0-9 .&()-]{1,120}$/.test(name)) return { ok: false, error: 'attachment-filename' };
+      if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'attachment-data' };
+      m.attachments.push(Utilities.newBlob(Utilities.base64Decode(data), type, name));
+    }
+  }
   if (cc.length) m.cc = cc.join(',');
   if (replyTo.length) m.replyTo = replyTo[0];
   if (b.htmlBody) m.htmlBody = String(b.htmlBody);

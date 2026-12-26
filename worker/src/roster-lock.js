@@ -28,6 +28,7 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
+import { convertInvoicePdf, invoiceNumber } from './invoice.js';
 import * as defaultSheets from './sheets.js';
 import { cleanText, jsonResponse, normalizeEmail, sheetText } from './utils.js';
 
@@ -112,6 +113,12 @@ export class RosterLock {
     }
     if (op === 'checkin-set') {
       return this.handleCheckinSet(payload, sheets, opts);
+    }
+    if (op === 'invoice-number') {
+      return { ok: true, number: await invoiceNumber(this.env, payload.notes, payload.nowMs) };
+    }
+    if (op === 'invoice-pdf') {
+      return convertInvoicePdf(payload, this.env, this.deps);
     }
     if (op === 'sponsor-delete') {
       return this.handleSponsorDelete(payload, sheets, opts);
@@ -456,8 +463,9 @@ export class RosterLock {
       target[SP_C.Notes] = payload.notes;
     } else if (payload.noteAppend) {
       const prev = String(target[SP_C.Notes] || '').replace(/^'/, '').trim();
-      // Confirming again does not repeat the note.
-      if (!prev.includes(payload.noteAppend)) target[SP_C.Notes] = prev ? `${prev}; ${payload.noteAppend}` : payload.noteAppend;
+      // Confirming again does not repeat a note.
+      const added = payload.noteAppend.split('; ').filter((n) => !prev.includes(n));
+      if (added.length) target[SP_C.Notes] = [prev, ...added].filter(Boolean).join('; ');
     }
     if (payload.thanked) target[SP_C.Thanked] = payload.thanked;
     if (payload.logo !== undefined) {
@@ -1105,7 +1113,7 @@ export async function callRosterLock(env, op, payload, deps = {}) {
   if (deps.rosterLock && typeof deps.rosterLock.dispatch === 'function' && typeof deps.rosterLock.fetch !== 'function') {
     return deps.rosterLock.dispatch(op, payload);
   }
-  const target = deps.rosterLock || env.ROSTER_LOCK.get(env.ROSTER_LOCK.idFromName('global-roster-lock'));
+  const target = deps.rosterLock || env.ROSTER_LOCK.get(env.ROSTER_LOCK.idFromName(deps.lockName || 'global-roster-lock'));
   const res = await target.fetch(new Request(`https://roster-lock/${op}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
