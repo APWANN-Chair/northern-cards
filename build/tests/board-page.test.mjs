@@ -1101,6 +1101,21 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   await change('select.sp-ev', { k: 'k1' }, '');
   assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
 
+  // Confirming someone who already got the email asks first
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Confirmed', notes: 'Paying by check' }] });
+  confirmBtns.length = 0;
+  b.showSponsors();
+  const again = confirmBtns.findLast((x) => x.dataset.spConfirm === '0' && x.dataset.pm === 'check');
+  let question = '';
+  ctx.confirm = (q) => { question = q; return false; };
+  const beforeAgain = calls.length;
+  await again.onclick();
+  assert.equal(question, 'Test was already sent a confirmation email. Send it again?');
+  assert.equal(calls.length, beforeAgain, 'Cancel sends nothing');
+  ctx.confirm = () => true;
+  await again.onclick();
+  assert.equal(calls.at(-1).url, '/api/board/sponsors/confirm');
+
   // Logo received by email: marked by hand, and can be undone
   b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Confirmed', logo: '' }] });
   b.showSponsors();

@@ -4,7 +4,7 @@ import { clearJwksCache } from '../src/auth.js';
 import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
 import { isPaidTicketOrder } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
@@ -255,6 +255,9 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal((await noLogo.json()).logoUploadUrl, '');
   assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C.Amount], 425);
   assert.match(sentEmails[2].text, /reply to this email with your company logo/);
+  assert.match(sentEmails[2].text, /\nThank you to Beta Geo for sponsoring the APWA Northern Nevada Mar Luncheon!\n/);
+  assert.equal(shortLuncheon('APWA Northern Nevada January 2027 Luncheon (Thu, Jan 21)'), 'January 2027 Luncheon (Thu, Jan 21)');
+  assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C.Notes].match(/Paying by check/g).length, 1, 'confirming again does not repeat the note');
   assert.doesNotMatch(sentEmails[2].text, /token=/);
 });
 

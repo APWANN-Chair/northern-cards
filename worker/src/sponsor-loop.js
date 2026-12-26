@@ -42,6 +42,9 @@ function resolveLogoSecret(env, deps = {}) {
   return String(env?.LOGO_TOKEN_SECRET || deps?.logoTokenSecret || '').trim();
 }
 
+/** Square's event names start with the chapter's name, which the emails already say. */
+export const shortLuncheon = (name) => String(name || '').trim().replace(/^(the\s+)?(APWA Northern Nevada\s+)?/i, '');
+
 function resolveSiteOrigin(env, deps = {}) {
   return String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
 }
@@ -460,7 +463,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     const replyTo = String(env?.TREASURER_EMAIL || env?.CHAIR_EMAIL || auth.email || '').trim();
     const checkAddress = String(env?.CHECK_MAILING_ADDRESS || '').trim();
     const greeting = contact ? `Hello ${contact},` : 'Hello,';
-    const subject = `APWA Northern Nevada Sponsorship Confirmed${luncheon ? ` — ${luncheon}` : ''}`;
+    const subject = `APWA Northern Nevada Sponsorship Confirmed${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`;
     const paymentLines = paymentMethod === 'square'
       ? [
         `Sponsorship Amount: $${amount.toFixed(2)}`,
@@ -475,7 +478,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     const text = [
       greeting,
       '',
-      `Thank you for sponsoring ${company || 'with'} APWA Northern Nevada${luncheon ? ` (${luncheon})` : ''}!`,
+      `Thank you${company ? ` to ${company}` : ''} for sponsoring ${luncheon ? `the APWA Northern Nevada ${shortLuncheon(luncheon)}` : 'APWA Northern Nevada'}!`,
       `Sponsor ID: ${resolvedSponsorId}`,
       '',
       ...paymentLines,
