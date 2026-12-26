@@ -519,7 +519,7 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
   ]);
 });
 
-test('board.html: Headcount Send via SES (Treasurer) confirms headcount & venue email and updates sent state', async () => {
+test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue email and updates sent state', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', href: '', style: {}, dataset: {} });
   const elements = new Map();
   const getEl = (key) => {
@@ -580,7 +580,7 @@ test('board.html: Headcount Send via SES (Treasurer) confirms headcount & venue 
   });
 
   b.renderHeadcount(st, '');
-  assert.ok(getEl('#v').innerHTML.includes('Send via SES (Treasurer)'));
+  assert.ok(getEl('#v').innerHTML.includes('Send to Venue (Treasurer)'));
 
   confirmAnswer = false;
   await getEl('#hc-ses-send').onclick();
@@ -657,6 +657,7 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
   assert.equal(legacy.ACCESS_MODE, false);
 
   // Worker ACCESS_MODE full flow
+  let bulkEnabled = true;
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
@@ -682,7 +683,7 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
         return { ok: true, status: 200, async json() { return [{ id: 'EV9', name: 'March Luncheon', when: 'Thu, Mar 18 · 11:30 AM' }]; } };
       }
       if (url === '/api/board/email/preview') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, audienceCount: 42, html: '<p>Hello <script>evil()</script> Members</p>' }; } };
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, audienceCount: 42, bulkEnabled, html: '<p>Hello <script>evil()</script> Members</p>' }; } };
       }
       if (url === '/api/board/email/test') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, to: 'chair@apwa.org' }; } };
@@ -757,6 +758,15 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
   assert.equal(getEl('#em-confirm').checked, false, 'input change resets confirmation checkbox');
   assert.equal(getEl('#em-confirm').disabled, true, 'input change disables confirmation until re-previewed');
   assert.equal(getEl('#em-send').disabled, true, 'input change disables Send Batch');
+
+  // No bulk sender (Gmail only): the preview and test still work, sending to the list points to List Sender
+  bulkEnabled = false;
+  await getEl('#em-preview').onclick();
+  assert.equal(getEl('#em-test').disabled, false);
+  assert.equal(getEl('#em-confirm').disabled, true);
+  assert.equal(getEl('#em-send').disabled, true);
+  assert.match(getEl('#em-confirm-lbl').textContent, /List Sender/);
+  bulkEnabled = true;
 
   getEl('#em-jobs').checked = false;
   getEl('#em-jobs').onchange();
