@@ -10,6 +10,7 @@ import { resolveSendEmail } from './public-forms.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
 import { resolveEventsAndVariations, squareFetch } from './square.js';
+import { forgetStats } from './stats.js';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -430,8 +431,8 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       status: 'Confirmed',
       amount,
       noteAppend: checkAddress
-        ? `Check payment confirmed (mail to: ${checkAddress})`
-        : 'Check payment confirmed',
+        ? `Paying by check (mail to: ${checkAddress})`
+        : 'Paying by check',
       updatedBy: auth.email,
     };
   }
@@ -440,6 +441,8 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   if (lockRes?.ok === false) {
     return jsonResponse(lockRes, lockRes.status || 400, BOARD_HEADERS);
   }
+
+  await forgetStats(env, deps);
 
   const sendEmail = resolveSendEmail(env, deps);
   let emailSent = false;

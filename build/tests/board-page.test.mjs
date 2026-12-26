@@ -899,7 +899,7 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
       { id: 'EVJ', name: 'January Luncheon', when: 'Thu, Jan 21', end: '2099-01-21T21:00:00Z' },
       { id: 'm209902', name: 'February 2099 luncheon', when: '', end: '2099-03-01T08:00:00Z' },
     ]))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSponsors, sponsors, spLogoInfo, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSponsors, sponsors, spLogoInfo, loadBoard, getSP: () => SP, setSP: x => { SP = x; } };');
 
   function syncBtnMocks(html) {
     confirmBtns = [];
@@ -1100,6 +1100,32 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.equal(getEl('#m-k0').textContent, 'Moved to January Luncheon (Thu, Jan 21)');
   await change('select.sp-ev', { k: 'k1' }, '');
   assert.deepEqual(lastBody(), { row: 'k1', sponsorId: 'SP-1', eventId: '', luncheon: '' });
+
+  // A list read before a change does not bring the old status back, and a failed save restores the count
+  let release;
+  const realFetch = ctx.fetch;
+  ctx.fetch = async (url, init) => {
+    if (url === '/api/board/sponsors') await new Promise((r) => { release = r; });
+    if (url === '/api/board/sponsors/status' && JSON.parse(init.body).status === 'Declined' && ctx.failSave) throw new Error('offline');
+    return url === '/api/board/sponsors'
+      ? { ok: true, status: 200, redirected: false, async json() { return { ok: true, statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Paid', amount: '400' }] }; } }
+      : realFetch(url, init);
+  };
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Paid', amount: '400' }] });
+  b.showSponsors();
+  const loading = b.loadBoard();
+  await change('select.st', { k: 'k0' }, 'Declined');
+  release();
+  await loading;
+  assert.equal(b.getSP().sponsors[0].status, 'Declined');
+  assert.match(getEl('#ss').innerHTML, /<b>0<\/b><span>Paid/);
+
+  b.setSP({ statuses: [], sponsors: [{ key: 'k0', company: 'Test', status: 'Paid', amount: '400' }] });
+  b.showSponsors();
+  ctx.failSave = true;
+  await change('select.st', { k: 'k0' }, 'Declined');
+  assert.match(getEl('#m-k0').textContent, /Could not save/);
+  assert.match(getEl('#ss').innerHTML, /<b>1<\/b><span>Paid/);
 
   // Legacy GAS mode hides confirmation bar
   const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', { fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }) });

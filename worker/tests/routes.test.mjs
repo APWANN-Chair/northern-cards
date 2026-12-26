@@ -12,6 +12,7 @@ import { SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
+import { currentFy } from '../src/stats.js';
 
 const TEAM_DOMAIN = 'apwann.cloudflareaccess.com';
 const AUD = 'board-aud-xyz';
@@ -286,7 +287,9 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
     headers: { ...authHeaders, 'Content-Type': 'application/json' },
     body: JSON.stringify({ sponsorId: 'sp_001', ...body }),
   }), env);
+  await env.APWA_KV.put('stats:' + currentFy(new Date()), '{}');
   const spAmount = await spUpdate({ amount: 650 });
+  assert.equal(await env.APWA_KV.get('stats:' + currentFy(new Date())), null, 'the saved Stats copy is dropped');
   assert.equal(spAmount.status, 200);
   assert.equal((await spAmount.json()).amount, 650);
   assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);

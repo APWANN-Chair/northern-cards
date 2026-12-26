@@ -28,7 +28,7 @@ import {
 } from './speakers.js';
 import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
-import { currentFy, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
+import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
 import { base64Encode, cleanText, jsonResponse } from './utils.js';
 
@@ -254,6 +254,7 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     notes: body.notes,
     updatedBy: auth.email,
   }, deps);
+  if (res.ok !== false) await forgetStats(env, deps);
 
   return boardJson(res, res.ok === false ? (res.status || 400) : 200);
 }

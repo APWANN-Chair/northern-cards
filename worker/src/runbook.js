@@ -9,6 +9,7 @@ import {
 import { defaultHeadcountDueAt, getHeadcount } from './headcount.js';
 import { createEmailer } from './gmail.js';
 import * as defaultSheets from './sheets.js';
+import { runSponsorThanks } from './sponsor-thanks.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
 const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
@@ -451,5 +452,16 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
     }
   }
 
-  return { ok: true, now: pt, triggered, skipped };
+  // 5. Sponsor thank-yous at 9:00 AM PT, from the morning after the luncheon
+  let sponsorThanks = [];
+  if (pt.hour === 9) {
+    sponsorThanks = await runSponsorThanks({
+      today: pt.dateStr, events, env, deps, sendEmail, replyTo: chairEmail, now: new Date(now),
+    }).catch((err) => {
+      console.error('Sponsor thank-yous failed:', err?.message || err);
+      return [];
+    });
+  }
+
+  return { ok: true, now: pt, triggered, skipped, sponsorThanks };
 }

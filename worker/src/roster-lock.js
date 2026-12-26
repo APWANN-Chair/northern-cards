@@ -433,6 +433,7 @@ export class RosterLock {
       const prev = String(target[SP_C.Notes] || '').replace(/^'/, '').trim();
       target[SP_C.Notes] = prev ? `${prev}; ${payload.noteAppend}` : payload.noteAppend;
     }
+    if (payload.thanked) target[SP_C.Thanked] = payload.thanked;
     if (payload.logo !== undefined) {
       target[SP_C.Logo] = String(payload.logo || '');
     }
