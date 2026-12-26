@@ -456,7 +456,8 @@ export class RosterLock {
       target[SP_C.Notes] = payload.notes;
     } else if (payload.noteAppend) {
       const prev = String(target[SP_C.Notes] || '').replace(/^'/, '').trim();
-      target[SP_C.Notes] = prev ? `${prev}; ${payload.noteAppend}` : payload.noteAppend;
+      // Confirming again does not repeat the note.
+      if (!prev.includes(payload.noteAppend)) target[SP_C.Notes] = prev ? `${prev}; ${payload.noteAppend}` : payload.noteAppend;
     }
     if (payload.thanked) target[SP_C.Thanked] = payload.thanked;
     if (payload.logo !== undefined) {

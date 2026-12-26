@@ -27,7 +27,7 @@ import {
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
-import { handlePostBoardSponsorConfirm, logoUploadLink } from './sponsor-loop.js';
+import { handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
@@ -252,7 +252,7 @@ async function handlePostSponsorDraft(request, env, deps) {
   try {
     const draft = await draftEmail({
       to,
-      subject: `APWA Northern Nevada luncheon sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
+      subject: `APWA Northern Nevada luncheon sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
       text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${logoLink ? `Please upload your company logo here (PNG, JPG or SVG):\n${logoLink}\n` : ''}`,
       ...(id ? { draftKey: `sponsor_${id}`, keep: true } : {}),
     });

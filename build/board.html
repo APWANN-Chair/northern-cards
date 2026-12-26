@@ -311,6 +311,8 @@ function spLunchOptions(s){
 }
 const spCanDelete=s=>s.status==='Inquiry'||s.status==='Declined';   // the server refuses the others too
 const spHello=s=>{const f=String(s.contact||'').trim().split(/\s+/)[0];return f?'Hi '+f+',':'Hello,'};
+// Confirming leaves one of these notes on the row; setting the status by hand does not.
+const spWasEmailed=s=>!!s._emailed||/Paying by check|Check payment confirmed|Square Invoice \S+ sent/.test(s.notes||'');
 function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
@@ -371,6 +373,7 @@ function sponsors(){
     const amtEl=document.getElementById('sp-amt-'+si);
     const rawAmt=amtEl?String(amtEl.value||'').trim():'';
     const amount=rawAmt&&Number.isFinite(Number(rawAmt))&&Number(rawAmt)>0?Number(rawAmt):undefined;
+    if(spWasEmailed(s)&&!confirm((s.company||'This sponsor')+' was already sent a confirmation email. Send it again?'))return;
     const msgEl=document.querySelector('[data-sp-msg="'+si+'"]')||document.getElementById('m-'+s.key);
     const rowBtns=document.querySelectorAll('button[data-sp-confirm="'+si+'"]');
     rowBtns.forEach(b=>{b.disabled=true});
@@ -382,6 +385,7 @@ function sponsors(){
       const res=await call('sponsors-confirm',payload);
       if(!res.ok)throw new Error(res.error||'Confirm failed');
       s.status=res.status||'Confirmed';
+      if(res.emailSent)s._emailed=true;
       if(res.amount!=null&&res.amount!=='')s.amount=String(res.amount);
       else if(amount!==undefined)s.amount=String(amount);
       if(res.invoiceId)s.invoiceId=res.invoiceId;
