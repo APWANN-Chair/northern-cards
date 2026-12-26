@@ -180,6 +180,16 @@ async function handlePostCheckin(request, auth, env, deps) {
   }, res.ok === false ? (res.status || 400) : 200);
 }
 
+/** The upload link for a confirmed sponsor whose logo has not been uploaded; '' for anyone else. */
+async function sponsorLogoLink(r, env, deps) {
+  if (!['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status])) || /^https:/i.test(stripQuote(r[SP_C.Logo]))) return '';
+  return logoUploadLink(env, deps, {
+    sponsorId: stripQuote(r[SP_C['Sponsor ID']]).trim(),
+    company: stripQuote(r[SP_C.Company]),
+    eventId: stripQuote(r[SP_C['Event ID']]),
+  });
+}
+
 async function handleGetSponsors(env, deps) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl };
@@ -191,11 +201,8 @@ async function handleGetSponsors(env, deps) {
     const r = rows[i];
     const company = stripQuote(r[SP_C.Company]);
     if (!company) continue;
-    const wantsLogo = ['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status])) && !/^https:/i.test(stripQuote(r[SP_C.Logo]));
     sponsors.push({
-      logoUploadUrl: wantsLogo
-        ? await logoUploadLink(env, deps, { sponsorId: stripQuote(r[SP_C['Sponsor ID']]).trim(), company, eventId: stripQuote(r[SP_C['Event ID']]) })
-        : '',
+      logoUploadUrl: await sponsorLogoLink(r, env, deps),
       key: sponsorRowKey(r),
       sponsorId: stripQuote(r[SP_C['Sponsor ID']]),
       invoiceId: stripQuote(r[SP_C['Invoice ID']]),
@@ -240,12 +247,13 @@ async function handlePostSponsorDraft(request, env, deps) {
 
   const first = stripQuote(r[SP_C.Contact]).trim().split(/\s+/)[0];
   const luncheon = stripQuote(r[SP_C.Luncheon]).trim();
+  const logoLink = stripQuote(r[SP_C.Logo]).trim() ? '' : await sponsorLogoLink(r, env, deps);
   const id = stripQuote(r[SP_C['Sponsor ID']]).trim() || String(r[SP_C.Received] || '').trim();
   try {
     const draft = await draftEmail({
       to,
       subject: `APWA Northern Nevada luncheon sponsorship${luncheon ? ` — ${luncheon}` : ''}`,
-      text: `${first ? `Hi ${first},` : 'Hello,'}\n\n`,
+      text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${logoLink ? `Please upload your company logo here (PNG, JPG or SVG):\n${logoLink}\n` : ''}`,
       ...(id ? { draftKey: `sponsor_${id}`, keep: true } : {}),
     });
     return boardJson({ ok: true, threadId: String(draft?.threadId || '') });

@@ -348,6 +348,17 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal(relayed[0].body, `Hi ${String(spRow()[2]).split(' ')[0]},\n\n`);
   assert.equal(relayed[0].keep, true);
   assert.equal((await spDraft({ row: 'nope' })).status, 404);
+  const logoEnv = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k', LOGO_TOKEN_SECRET: 'x'.repeat(32) };
+  const draftFor = async (status, logo) => {
+    const was = spRow().slice();
+    Object.assign(spRow(), { 7: status, 9: logo });
+    await spDraft({ row: mailKey }, logoEnv);
+    Object.assign(spRow(), was);
+    return relayed.at(-1).body;
+  };
+  assert.match(await draftFor('Confirmed', ''), /logo here[^\n]*\nhttps:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+  assert.doesNotMatch(await draftFor('Inquiry', ''), /token=/);
+  assert.doesNotMatch(await draftFor('Paid', 'Received by email'), /token=/, 'not asked for a logo already received');
   assert.equal((await spDraft({ row: mailKey }, { ...env, CHECKIN_URL: '', DRAFT_API_KEY: '' })).status, 503);
 
   // Deleting: only an Inquiry or Declined row with no invoice, and only that row.
