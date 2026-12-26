@@ -18,6 +18,8 @@ export const SHEET_ROSTER = 'Attendees';
 export const SHEET_HEADCOUNT = 'Headcount';
 export const SHEET_FEEDBACK = 'Feedback';
 export const SHEET_PDH_INDEX = 'PDH Index';
+export const SHEET_EVENT_SNAPSHOTS = 'Event Snapshots';
+export const SHEET_FY_SUMMARY = 'FY Summary';
 export const SHEET_MEMBERS = 'Members';
 export const SHEET_SIGNUPS = 'Sign-ups';
 export const SHEET_BOUNCED = 'Bounced';
@@ -37,6 +39,11 @@ export const HC_HEAD = [
 ];
 export const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
 export const PDH_HEAD = ['Cert ID', 'Email', 'Name', 'Event', 'Date', 'Topic', 'PDH', 'Drive File ID', 'Issued At'];
+export const FY_SUMMARY_HEAD = [
+  'FY', 'Event ID', 'Event', 'Date', 'Registered', 'Checked In', 'No-Show %',
+  'Gross Tickets', 'Square Fees', 'Refunds', 'Net Tickets', 'Sponsor Revenue', 'Total Net',
+  'PDH Issued', 'Feedback', 'Avg Overall', 'Avg Speaker', 'Updated',
+];
 export const MB_HEAD = ['Name', 'E-mail Address'];
 export const BOUNCED_HEAD = ['Email', 'Name', 'Reason', 'Type', 'Date'];
 export const SU_HEAD = ['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token'];

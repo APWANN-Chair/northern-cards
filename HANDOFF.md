@@ -169,3 +169,31 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 
 - **Sponsors (`/board/#sponsors`):** Displays each sponsor's `Amount`, `Invoice ID` badge (when invoiced), and `Logo` status (`Logo uploaded` with thumbnail preview, or `Logo pending`). On `Inquiry` (or uninvoiced `Confirmed`) rows in Worker mode, board members can edit the `$` amount and click **Confirm & Send Square Invoice** (`paymentMethod: 'square'`) or **Confirm (Check)** (`paymentMethod: 'check'`), revealing the Square Invoice link and copyable Logo Upload link while keeping the manual Status dropdown for checks and overrides. Square `invoice.payment_made` webhooks automatically mark invoiced sponsors `Paid` by matching immutable `Sponsor ID` / `Invoice ID`.
 - **Speakers (`/board/#speakers`):** Manage speaker proposals (`Proposed`, `Reviewing`, `Confirmed`, `Scheduled`, `Completed`, `Declined`), assigned Luncheon, headshot approval, and notes. Confirmed/Scheduled speakers gain **1-Click Speaker Kit** (copyable Square Online `Topic: / Speaker: / PDH:` block, pre-filled logistics `mailto:` + copyable body, downloadable `.ics` invite, and `#headcount` comp auto-sync confirmation with paid-order dedup). The **Approved Public Topics** panel enforces a strict opt-in allowlist so only explicitly approved `/feedback/` topics appear publicly on `/speak/`.
+
+## 11. Phase 6: Executive dashboard & Treasurer/PACE report
+
+Phase 6 adds the **`/board/#stats`** Executive Dashboard and printable Annual / PACE Report so the Branch Chair and Treasurer can track fiscal-year performance and reconcile Square totals without manual spreadsheet rollups.
+
+### Fiscal year, refresh schedule, and data sources
+
+- **Fiscal year (`Jul 1 – Jun 30`):** Both `/board/#stats` and the Worker compute the default fiscal year in **Pacific time** (`America/Los_Angeles`) spanning **July 1 through June 30** (for example, `2026-2027` runs July 1, 2026 – June 30, 2027). Historical fiscal years are selectable from `fyOptions`.
+- **Nightly 3:00 AM PT refresh & `FY Summary` tab:** A nightly Worker cron at **3:00 AM PT** recalculates fiscal-year metrics and writes/updates the **`FY Summary`** tab in the **Luncheon Registration** Google Sheet. Board officers can also trigger an immediate recalculation with **Refresh Stats** (`POST /api/board/stats/refresh`).
+- **Archived luncheons (`Event Snapshots`):** Past luncheons moved out of active tabs by **APWA PDH > Archive a past event...** are read from the **`Event Snapshots`** tab in **Luncheon Registration**, preserving attendance, member/non-member splits, and historical event metrics after archiving.
+- **Sponsorship invoice exclusion:** Square orders created for sponsor invoices are excluded from luncheon ticket revenue (`grossTickets`, `squareFees`, `refunds`, `netTickets`) and reported separately under `sponsorRevenue` / `sponsorsPaid` so sponsorship payments are never double-counted as ticket sales.
+
+- **How luncheons are counted:** the luncheon, attendance and no-show totals cover luncheons already held; money totals include tickets sold so far for upcoming ones. A luncheon where check-in was never used shows no no-show rate. Paid sponsors with no matching luncheon are added to the year's total and listed as *Sponsors not tied to a luncheon* in the CSV and on `FY Summary`.
+- **If Square or the Luncheon Registration or Sponsors List Sheet cannot be read,** the tab shows an error and `FY Summary` is left as it was, rather than showing zeros.
+- **Turning it on:** the Stats tab needs the Worker deployed (`cd worker`, then `npx wrangler deploy`). Pushing to GitHub does not deploy the Worker.
+
+### Exports & printable Annual / PACE report
+
+- **Download CSV:** Exports the selected fiscal year's metrics via `GET /api/board/stats/export?fy=...`.
+- **Print Annual / PACE Report:** Opens a print-ready HTML executive summary containing the KPI summary table, financial summary (gross tickets, Square fees, refunds, net tickets, sponsorships, total net, and `payoutsTotal` when available), program highlights (luncheons held, attendees, PDH hours, sponsors paid, average speaker score, listserv growth, active jobs), per-luncheon breakdown, and the *"Prepared for Nevada Chapter Board / Treasurer reconciliation / APWA PACE Award"* footer.
+
+### Permissions & optional analytics config
+
+| Name | Where it lives | What it configures |
+|---|---|---|
+| `SQUARE_TOKEN` (`PAYOUTS_READ`) | GitHub Actions secret & Cloudflare Worker secret | Must include **`PAYOUTS_READ`** scope for Treasurer payout reconciliation. `payoutsTotal` is shown on `/board/#stats` and in the printable report **only if `PAYOUTS_READ` is granted**; if omitted, payout reconciliation degrades gracefully without blocking other stats |
+| `GOATCOUNTER_API_TOKEN` | Cloudflare Worker secret (`wrangler secret put GOATCOUNTER_API_TOKEN`) | Optional read-only GoatCounter API token used to fetch fiscal-year page views (`gcViews`). When unset, the Page Views KPI tile is hidden |
+| `GOATCOUNTER_SITE` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Optional GoatCounter site code (for example `apwann-chair`) paired with `GOATCOUNTER_API_TOKEN` |

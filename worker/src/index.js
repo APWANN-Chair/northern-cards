@@ -8,6 +8,7 @@ import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
 import { handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
+import { runNightlyStats } from './stats.js';
 import { handleUnsubscribe } from './unsubscribe.js';
 import { jsonResponse } from './utils.js';
 
@@ -141,6 +142,14 @@ export function createHandler(deps = {}) {
           runRunbookCrons(now, env, effectiveDeps).catch((err) => {
             console.error('Scheduled runbook crons failed:', err?.message || err);
             throw err;
+          }),
+        );
+      }
+
+      if (!cron.startsWith('15 ')) {
+        tasks.push(
+          runNightlyStats(now, env, effectiveDeps).catch((err) => {
+            console.error('Nightly stats refresh failed:', err?.message || err);
           }),
         );
       }

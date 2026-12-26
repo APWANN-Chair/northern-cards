@@ -2,6 +2,7 @@ import {
   APPROVED_TOPICS_HEAD,
   BOUNCED_HEAD,
   CK_HEAD,
+  FY_SUMMARY_HEAD,
   HC_C,
   HC_HEAD,
   MB_HEAD,
@@ -9,6 +10,7 @@ import {
   SHEET_APPROVED_TOPICS,
   SHEET_BOUNCED,
   SHEET_CHECKINS,
+  SHEET_FY_SUMMARY,
   SHEET_HEADCOUNT,
   SHEET_MEMBERS,
   SHEET_ROSTER,
@@ -138,6 +140,9 @@ export class RosterLock {
     if (op === 'speaker-topics') {
       return this.handleSpeakerTopics(payload, sheets, opts);
     }
+    if (op === 'fy-summary-write') {
+      return this.handleFySummaryWrite(payload, sheets, opts);
+    }
     return { ok: false, status: 400, error: `Unknown RosterLock op: ${op}` };
   }
 
@@ -149,6 +154,34 @@ export class RosterLock {
       return defaultSheets.ensureSheetExists(spreadsheetId, sheetName, headerRow, this.env, { ...this.deps, sheets });
     }
     return { ok: true, created: false };
+  }
+
+  /** Replaces one fiscal year's rows on the FY Summary tab; other years are kept as they are. */
+  async handleFySummaryWrite(payload, sheets, opts) {
+    const fy = String(payload.fy || '');
+    if (!/^\d{4}-\d{4}$/.test(fy) || !Array.isArray(payload.rows)) {
+      return { ok: false, status: 400, error: 'Invalid FY Summary payload' };
+    }
+    const ids = sheetIds(this.env);
+    await this.ensureTab(sheets, ids.checkin, SHEET_FY_SUMMARY, FY_SUMMARY_HEAD);
+    // No catch here: writing after a failed read would erase the other fiscal years.
+    const existing = await sheets.getValues(this.env, ids.checkin, `${SHEET_FY_SUMMARY}!A:R`, opts);
+    const isNumeric = (v) => typeof v === 'string' && /^-?[\d,]+(\.\d+)?$/.test(v);
+    const kept = existing
+      .filter((r) => /^\d{4}-\d{4}$/.test(String(r[0] || '')) && String(r[0]) !== fy)
+      .map((r) => padRow(r, FY_SUMMARY_HEAD.length)
+        .map((v, i) => (i >= 4 && i <= 16 && isNumeric(v) ? Number(v.replace(/,/g, '')) : v)));
+    const rows = [...kept, ...payload.rows.map((r) => padRow(r, FY_SUMMARY_HEAD.length))]
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    await sheets.batchClearAndWrite(
+      this.env,
+      ids.checkin,
+      `${SHEET_FY_SUMMARY}!A:R`,
+      `${SHEET_FY_SUMMARY}!A1`,
+      [FY_SUMMARY_HEAD, ...rows],
+      opts,
+    );
+    return { ok: true, fy, rowsWritten: payload.rows.length };
   }
 
   async handleRosterUpsert(payload, sheets, opts) {

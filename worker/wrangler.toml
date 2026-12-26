@@ -31,6 +31,9 @@ SES_REGION = "us-west-2"
 SES_FROM_EMAIL = "news@apwann.org"
 # Required in production for POST /api/webhooks/ses: expected AWS SNS Topic ARN (or comma-separated ARNs) for SES bounce/complaint notifications
 SNS_TOPIC_ARN = ""
+# Phase 6 stats (optional): GoatCounter page views also need the GOATCOUNTER_API_TOKEN secret
+# GOATCOUNTER_SITE = "apwann-chair"
+# JOBS_JSON_URL = "https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json"
 
 # Required secrets (configure via `wrangler secret put <NAME>`, never commit):
 # - GOOGLE_SA_KEY
@@ -43,6 +46,7 @@ SNS_TOPIC_ARN = ""
 # - UNSUB_SECRET
 # - PDH_TOKEN_SECRET
 # - LOGO_TOKEN_SECRET
+# Optional: GOATCOUNTER_API_TOKEN (read-only statistics). SQUARE_TOKEN needs PAYOUTS_READ to show payouts.
 
 [[kv_namespaces]]
 binding = "APWA_KV"
@@ -65,6 +69,7 @@ new_sqlite_classes = ["RosterLock"]
 [triggers]
 crons = [
   "15 * * * *",    # Hourly Square reconciliation
+  "0 10,11 * * *", # 3:00 AM PT (fiscal-year stats and FY Summary tab)
   "0 16,17 * * *", # 9:00 AM PT (T-14 audit / T+1 wrap-up)
   "0 22,23 * * *", # 3:00 PM PT (T-3 Monday headcount email)
   "30 23,0 * * *"  # 4:30 PM PT (T-3 Monday safety-net reminder)

@@ -27,6 +27,7 @@ import {
 } from './speakers.js';
 import { handlePostBoardSponsorConfirm } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
+import { currentFy, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { signUnsubToken } from './unsubscribe.js';
 import { base64Encode, jsonResponse } from './utils.js';
 
@@ -779,6 +780,39 @@ async function handlePostHeadcountSend(request, auth, env, deps) {
   });
 }
 
+async function handleStats(request, url, env, deps) {
+  const path = url.pathname;
+  const isRefresh = path === '/api/board/stats/refresh';
+  let requested = url.searchParams.get('fy');
+  if (isRefresh) {
+    const body = await request.json().catch(() => null);
+    if (!body) return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+    requested = body.fy;
+  }
+  const fy = String(requested || currentFy(deps.now ? new Date(deps.now) : new Date()));
+  if (!isValidFy(fy)) {
+    return boardJson({ ok: false, error: 'Invalid fiscal year (use YYYY-YYYY)' }, 400);
+  }
+
+  try {
+    if (isRefresh) return boardJson(await refreshStats(env, fy, deps));
+    const stats = await getStats(env, fy, deps, { refresh: url.searchParams.get('refresh') === '1' });
+    if (path === '/api/board/stats/export') {
+      return new Response(statsToCsv(stats), {
+        headers: {
+          ...BOARD_HEADERS,
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="apwa-nn-fy-${fy}.csv"`,
+        },
+      });
+    }
+    return boardJson(stats);
+  } catch (err) {
+    console.error('Stats failed:', err?.message || err);
+    return boardJson({ ok: false, error: err?.message || 'stats_failed' }, 502);
+  }
+}
+
 export async function handleBoardApi(request, env, ctx, deps = {}) {
   const auth = await verifyAccessJwt(request, env, {
     fetchImpl: deps.fetchImpl,
@@ -841,6 +875,12 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/email/send' && request.method === 'POST') {
     return handlePostEmailSend(request, auth, env, deps);
+  }
+  if ((path === '/api/board/stats' || path === '/api/board/stats/export') && request.method === 'GET') {
+    return handleStats(request, url, env, deps);
+  }
+  if (path === '/api/board/stats/refresh' && request.method === 'POST') {
+    return handleStats(request, url, env, deps);
   }
   if (path === '/api/board/promo' && request.method === 'GET') {
     return handleGetPromo(env, deps);

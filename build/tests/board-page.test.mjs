@@ -13,7 +13,7 @@ const swTemplate = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
 
 test('board page: tabs, passphrase from the cards, no data embedded, not indexed', () => {
   assert.match(src, /<meta name="robots" content="noindex">/);
-  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Headcount', 'Promo', 'Email', 'Speakers', 'Lock']) assert.ok(src.includes(t), t);
+  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Headcount', 'Promo', 'Email', 'Speakers', 'Stats', 'Lock']) assert.ok(src.includes(t), t);
   assert.match(src, /const PASS='apwa-att-pass'/, 'shares the passphrase the Attendees tab remembers');
   for (const op of ["'sp-board'", "'sp-status'", "'fb-board'"]) assert.ok(src.includes(op), op);
   assert.doesNotMatch(src, /@[a-z0-9-]+\.(com|org|net)/i, 'no addresses in the page');
@@ -28,7 +28,7 @@ test('board page: the script parses cleanly and the check-in address is filled i
 
 test('board page: Attendees tab lives here, with the same storage keys and check-in ops as before', () => {
   assert.doesNotMatch(src, /\.\.\/#attendees/, 'no longer links to the cards');
-  assert.match(src, /TABS=\['sponsors','feedback','attendees','headcount','promo','email','speakers'\]/);
+  assert.match(src, /TABS=\['sponsors','feedback','attendees','headcount','promo','email','speakers','stats'\]/);
   assert.match(src, /fetch\('\.\.\/attendees\.enc\.json'/, 'reads the encrypted list from the site root');
   assert.match(src, /name:'PBKDF2'[\s\S]*name:'AES-GCM'/);
   // Keys kept from the cards so saved ticks, unsent offline ticks and settings survive the move.
@@ -114,7 +114,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -254,9 +254,10 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
       };
     },
   });
-  assert.deepEqual([...b.TABS], ['sponsors', 'feedback', 'attendees', 'headcount', 'promo', 'email', 'speakers']);
+  assert.deepEqual([...b.TABS], ['sponsors', 'feedback', 'attendees', 'headcount', 'promo', 'email', 'speakers', 'stats']);
   assert.ok(b.nav().includes('href="#email" data-t="email"'), 'nav includes #email link');
   assert.ok(b.nav().includes('href="#speakers" data-t="speakers"'), 'nav includes #speakers link');
+  assert.ok(b.nav().includes('href="#stats" data-t="stats"'), 'nav includes #stats link');
   await b.call('hc-get', { eventId: 'EV1' });
   await b.call('hc-save', { eventId: 'EV1', adjustments: [], notes: 'Lav mic' });
   await b.call('hc-sent', { eventId: 'EV1', revision: 2 });
@@ -1383,4 +1384,254 @@ test('board.html: ACCESS_MODE Attendees loads directly from /api/board/attendees
 
   mode = '401';
   await assert.rejects(() => ctx.__test.loadAttendeesWorker(), /auth/);
+});
+
+test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe rendering, SVG aria-labels, print escaping, and legacy notice', async () => {
+  // 1. Worker REST mappings and currentFyPac boundary checks
+  const calls = [];
+  const b = loadBoardHelpers('/api/board', {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        redirected: false,
+        async json() { return { ok: true }; },
+      };
+    },
+  });
+
+  assert.ok(b.TABS.includes('stats'), 'TABS includes stats');
+  assert.match(b.nav(), /href="#stats" data-t="stats">Stats<\/a>/);
+  assert.equal(b.currentFyPac('2026-07-01T06:59:00Z'), '2025-2026', '2026-06-30 23:59 PT is still FY 2025-2026');
+  assert.equal(b.currentFyPac('2026-07-01T07:00:00Z'), '2026-2027', '2026-07-01 00:00 PT starts FY 2026-2027');
+  assert.equal(b.currentFyPac('2026-12-20T23:42:00Z'), '2026-2027');
+
+  await b.call('stats-get', { fy: '2026-2027' });
+  await b.call('stats-get', { fy: '2026-2027', refresh: true });
+  await b.call('stats-refresh', { fy: '2026-2027' });
+
+  assert.equal(calls[0].url, '/api/board/stats?fy=2026-2027');
+  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[1].url, '/api/board/stats?fy=2026-2027&refresh=1');
+  assert.equal(calls[1].init, undefined);
+  assert.equal(calls[2].url, '/api/board/stats/refresh');
+  assert.equal(calls[2].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[2].init.body), { fy: '2026-2027' });
+
+  // 2. Legacy GAS passphrase mode notice
+  {
+    const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', style: {}, dataset: {} });
+    const legacyEls = new Map();
+    const gEl = (k) => { if (!legacyEls.has(k)) legacyEls.set(k, mkEl()); return legacyEls.get(k); };
+    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+      .replace('/*CHECKIN*/""', '"https://script.google.com/macros/s/AKfycb123/exec"')
+      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showStats };');
+    const lctx = vm.createContext({
+      location: { hostname: 'apwann.org', hash: '#stats', protocol: 'https:', assign() {} },
+      history: { replaceState() {} },
+      document: { querySelector: (s) => gEl(s), getElementById: (id) => gEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
+      navigator: {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+      crypto: globalThis.crypto,
+      TextEncoder,
+      TextDecoder,
+      fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
+      addEventListener() {},
+      removeEventListener() {},
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+      URL,
+      encodeURIComponent,
+    });
+    vm.runInContext(js, lctx);
+    await lctx.__test.showStats();
+    const html = gEl('#v').innerHTML;
+    assert.match(html, /\/api\/board/);
+    assert.match(html, /Stats/);
+    assert.doesNotMatch(html, /id="st-refresh"/);
+  }
+
+  // 3. Full ACCESS_MODE stats render, null-safe fields, currency formatting, SVG aria-labels, export URL encoding, refresh & print XSS escaping
+  {
+    const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', disabled: false, style: {}, dataset: {} });
+    const elements = new Map();
+    const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
+    const statsCalls = [];
+    let printedHtml = '';
+    let printCalled = false;
+
+    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
+      .replace('/*CHECKIN*/""', '"/api/board"')
+      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showStats, renderStats, statsPrintHtml };');
+
+    const payload = {
+      ok: true,
+      fy: '2026-2027 & <test>',
+      fyOptions: ['2026-2027 & <test>', '2025-2026'],
+      generatedAt: '2026-12-20T23:40:00Z',
+      payoutsTotal: null,
+      totals: {
+        luncheons: 2,
+        registered: 80,
+        checkedIn: 72,
+        noShowPct: 10,
+        pdhHours: 72,
+        grossTickets: 3200,
+        squareFees: 120.5,
+        refunds: 40,
+        netTickets: 3039.5,
+        sponsorRevenue: 1000,
+        sponsorsPaid: 2,
+        totalNet: 4039.5,
+        avgOverall: 4.75,
+        avgSpeaker: null,
+        feedbackCount: 35,
+        listservJoins: 14,
+        listservLeaves: 3,
+        listservNet: 11,
+        bounced: null,
+        jobsActive: 5,
+        gcViews: null,
+      },
+      luncheons: [
+        {
+          eventId: 'EV1',
+          name: '<img src=x onerror=alert(1)> Luncheon',
+          date: '2026-09-17',
+          registered: 45,
+          checkedIn: 40,
+          noShow: 5,
+          noShowPct: 11.1,
+          members: 30,
+          nonMembers: 15,
+          grossTickets: 1800,
+          squareFees: 65.25,
+          refunds: 0,
+          netTickets: 1734.75,
+          sponsorRevenue: 500,
+          totalNet: 2234.75,
+          pdhIssued: 40,
+          feedbackCount: 20,
+          avgOverall: 4.8,
+          avgSpeaker: 4.9,
+        },
+        {
+          eventId: 'EV2',
+          name: 'Fall Workshop',
+          date: '2026-11-19',
+          registered: 35,
+          checkedIn: 32,
+          noShow: 3,
+          noShowPct: 8.6,
+          members: 25,
+          nonMembers: 10,
+          grossTickets: 1400,
+          squareFees: 55.25,
+          refunds: 40,
+          netTickets: 1304.75,
+          sponsorRevenue: 500,
+          totalNet: 1804.75,
+          pdhIssued: null,
+          feedbackCount: 15,
+          avgOverall: null,
+          avgSpeaker: null,
+        },
+      ],
+    };
+
+    const ctx = vm.createContext({
+      location: { hostname: 'apwann.org', hash: '#stats', protocol: 'https:', assign() {} },
+      history: { replaceState() {} },
+      document: { querySelector: (s) => getEl(s), getElementById: (id) => getEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
+      window: {
+        open() {
+          return {
+            document: {
+              open() {},
+              write(h) { printedHtml = h; },
+              close() {},
+            },
+            focus() {},
+            print() { printCalled = true; },
+          };
+        },
+      },
+      navigator: {},
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
+      crypto: globalThis.crypto,
+      TextEncoder,
+      TextDecoder,
+      fetch: async (url, init) => {
+        statsCalls.push({ url, init });
+        if (url === '/api/board/stats/refresh') {
+          const refreshed = structuredClone(payload);
+          refreshed.payoutsTotal = 3995.5;
+          refreshed.totals.gcViews = 4321;
+          refreshed.totals.bounced = 2;
+          return { ok: true, status: 200, redirected: false, async json() { return refreshed; } };
+        }
+        return { ok: true, status: 200, redirected: false, async json() { return payload; } };
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+      URL,
+      encodeURIComponent,
+    });
+    vm.runInContext(js, ctx);
+
+    await ctx.__test.showStats('2026-2027 & <test>');
+    const html = getEl('#v').innerHTML;
+
+    assert.equal(statsCalls[0].url, '/api/board/stats?fy=2026-2027%20%26%20%3Ctest%3E');
+    assert.ok(html.includes('href="/api/board/stats/export?fy=2026-2027%20%26%20%3Ctest%3E"'), 'export URL uses encodeURIComponent');
+    assert.ok(html.includes('$3,039.50'), 'formats net ticket currency with Intl.NumberFormat USD');
+    assert.ok(html.includes('$4,039.50'), 'formats total net currency');
+    assert.ok(html.includes('+11'), 'shows listserv net growth');
+    assert.ok(html.includes('+14 / −3'), 'shows listserv joins/leaves');
+    assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt; Luncheon'), 'escapes luncheon name in table');
+    assert.doesNotMatch(html, /<img src=x onerror=alert\(1\)>/, 'never injects raw HTML from luncheon name');
+    assert.doesNotMatch(html, /Page views/, 'hides GoatCounter tile when gcViews is null');
+    assert.ok(html.includes('<b>—</b><span>Avg speaker</span>'), 'renders em-dash for null numeric KPI');
+    assert.ok(html.includes('<b>—</b><span>Bounced</span>'), 'renders em-dash for null bounced count');
+
+    const svgMatches = [...html.matchAll(/<svg\b[^>]*>/g)].map(m => m[0]);
+    assert.equal(svgMatches.length, 2, 'renders two inline SVG charts');
+    for (const tag of svgMatches) {
+      assert.match(tag, /\brole="img"/, 'SVG has role="img"');
+      assert.match(tag, /\baria-label="[^"]+"/, 'SVG has non-empty aria-label');
+    }
+
+    // Print report checks (before refresh: payoutsTotal is null)
+    getEl('#st-print').onclick();
+    assert.equal(printCalled, true, 'triggers print on opened report window');
+    assert.ok(printedHtml.includes('APWA Nevada Chapter — Northern Branch'));
+    assert.ok(printedHtml.includes('Prepared for Nevada Chapter Board / Treasurer reconciliation / APWA PACE Award'));
+    assert.ok(printedHtml.includes('&lt;img src=x onerror=alert(1)&gt; Luncheon'), 'escapes XSS payload in print HTML');
+    assert.doesNotMatch(printedHtml, /<img src=x/, 'no unescaped img tag in print HTML');
+    assert.doesNotMatch(printedHtml, /Square payouts total/, 'omits payoutsTotal in print HTML when null');
+    assert.ok(printedHtml.includes('2026-2027 &amp; &lt;test&gt;'), 'escapes FY string in print HTML');
+
+    // Refresh button POSTs to /api/board/stats/refresh and updates payoutsTotal & gcViews
+    await getEl('#st-refresh').onclick();
+    const refCall = statsCalls.find(c => c.url === '/api/board/stats/refresh');
+    assert.ok(refCall);
+    assert.equal(refCall.init.method, 'POST');
+    assert.deepEqual(JSON.parse(refCall.init.body), { fy: '2026-2027 & <test>' });
+
+    const refreshedHtml = getEl('#v').innerHTML;
+    assert.ok(refreshedHtml.includes('Page views'), 'shows GoatCounter tile once gcViews is non-null');
+    assert.ok(refreshedHtml.includes('4,321'), 'formats gcViews count');
+    assert.ok(refreshedHtml.includes('Payouts: $3,995.50'), 'shows payoutsTotal when non-null');
+
+    getEl('#st-print').onclick();
+    assert.ok(printedHtml.includes('Square payouts total (reconciliation)'), 'includes payoutsTotal in print HTML when non-null');
+    assert.ok(printedHtml.includes('$3,995.50'));
+  }
 });
