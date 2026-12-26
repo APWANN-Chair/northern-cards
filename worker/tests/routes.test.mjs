@@ -314,6 +314,32 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal((await spUpdate({ eventId: '' })).status, 200);
   assert.deepEqual([spRow()[5], spRow()[6]], ['', '']);
 
+  // Deleting: only an Inquiry or Declined row with no invoice, and only that row.
+  const spRows = () => sheets.sheets.get('sponsors!Sponsors');
+  const spDelete = (row) => handler.fetch(new Request('https://apwann.org/api/board/sponsors/delete', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ row }),
+  }), env);
+  const listed = async () => (await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), env)).json()).sponsors;
+  const doomed = (await listed()).find((s) => s.sponsorId === 'sp_001').key;
+  const total = spRows().length;
+  assert.equal((await spDelete(doomed)).status, 409, 'a Confirmed sponsor is kept');
+  assert.equal((await spDelete('')).status, 400);
+  assert.equal((await spDelete('nope')).status, 404);
+  assert.equal((await spUpdate({ status: 'Declined' })).status, 200);
+  const invoice = spRow()[13];
+  spRow()[13] = 'INV-1';
+  assert.equal((await spDelete(doomed)).status, 409, 'an invoiced sponsor is kept');
+  spRow()[13] = '';
+  const kept = spRows().filter((_, i) => i !== 1).map((r) => r[12]);
+  const removed = spRow().slice();
+  assert.equal((await spDelete(doomed)).status, 200);
+  assert.equal(spRows().length, total - 1);
+  assert.deepEqual(spRows().map((r) => r[12]), kept);
+  removed[13] = invoice;
+  spRows().splice(1, 0, removed);
+
   // GET /api/board/feedback omits personal names/emails
   const fbGet = await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env);
   assert.equal(fbGet.status, 200);

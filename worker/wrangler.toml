@@ -24,6 +24,8 @@ TREASURER_EMAIL = "apwann.treasurer@gmail.com"
 SPONSOR_FLAT_FEE = "400"
 # Copied (Cc) on every sponsor confirmation email, separated by commas (at most 4); the sponsor can see them. Empty = no copy.
 SPONSOR_CC_EMAIL = "apwann.admin@gmail.com, apwann.treasurer@gmail.com"
+# Sponsor thank-yous, the morning after the luncheon: "draft" saves them in the chapter Gmail's Drafts; "send" emails them.
+SPONSOR_THANKS_MODE = "draft"
 CHECK_MAILING_ADDRESS = "Kelly Dustin, Branch Treasurer, 5301 Longley Lane, Bldg H, Suite 116, Reno, NV 89511"
 VENUE_NAME = ""
 VENUE_EMAIL = ""
