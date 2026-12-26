@@ -171,6 +171,7 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 | `SPEAKERS_SHEET_ID` | Cloudflare Worker (`wrangler.toml` / Worker vars) & GAS Script Properties | Google Sheet ID holding speaker proposals (`Speakers` tab) and the strict opt-in Board-approved public topics allowlist |
 | `SPONSOR_FLAT_FEE` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default flat sponsorship fee in USD (`400`), filled in on `/board/#sponsors` until an amount is saved for that sponsor |
 | `CHECK_MAILING_ADDRESS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Chapter mailing address included in check-payment confirmation emails when confirming a sponsor via **Confirm (Check)** |
+| `SPONSOR_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Address copied (Cc) on every sponsor confirmation email (`apwann.admin@gmail.com`); the sponsor can see it |
 | `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
 | `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | HMAC-SHA256 signing secret for per-sponsor `/sponsor/logo/?token=...` upload links (valid through 30 days after the sponsored luncheon) |
 

@@ -94,6 +94,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
     SQUARE_TOKEN: 'sq-tok-test',
     SQUARE_ENV: 'sandbox',
     SPONSOR_FLAT_FEE: '250',
+    SPONSOR_CC_EMAIL: 'admin@apwann.org',
     CHECK_MAILING_ADDRESS: 'APWA NN, PO Box 1234, Reno, NV 89501',
     LOGO_TOKEN_SECRET: 'logo-secret-xyz',
     TREASURER_EMAIL: 'treasurer@apwann.org',
@@ -213,6 +214,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal(sentEmails.length, 1);
   assert.equal(sentEmails[0].to, 'pat@acme.com');
   assert.equal(sentEmails[0].replyTo, 'treasurer@apwann.org');
+  assert.equal(sentEmails[0].cc, 'admin@apwann.org');
   assert.match(sentEmails[0].text, /https:\/\/squareup\.com\/pay-invoice\/INV_SP_1/);
   assert.match(sentEmails[0].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
 
@@ -238,6 +240,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.match(updatedBeta[SP_C.Notes], /PO Box 1234/);
   assert.equal(sentEmails.length, 2);
   assert.match(sentEmails[1].text, /PO Box 1234, Reno, NV 89501/);
+  assert.equal(sentEmails[1].cc, 'admin@apwann.org');
   assert.match(sentEmails[1].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
 
   // 3. No logo storage set up: still confirms and saves the amount, and asks for the logo by email
