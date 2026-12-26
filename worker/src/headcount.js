@@ -273,8 +273,12 @@ async function fetchPaidSquareAttendees(eventId, env, deps = {}) {
     return rows;
   }
 
-  if (env?.SQUARE_TOKEN && deps.fetchLiveSquare !== false) {
-    const { eventVariationMap } = await resolveEventsAndVariations(env, deps);
+  // Square only knows the tickets of luncheons on sale. One that is over is read from the Attendees tab below.
+  const live = env?.SQUARE_TOKEN && deps.fetchLiveSquare !== false ? await resolveEventsAndVariations(env, deps) : null;
+  const tickets = live?.eventVariationMap || {};
+  const onSale = [...(tickets instanceof Map ? tickets.values() : Object.values(tickets))].includes(eventId);
+  if (onSale) {
+    const { eventVariationMap } = live;
     const locRes = await squareFetch(env, '/locations', null, deps);
     const locationIds = (locRes.locations || []).map((l) => l.id).filter(Boolean);
     const since = new Date(Date.now() - 200 * 86400e3).toISOString();
