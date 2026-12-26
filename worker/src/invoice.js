@@ -192,7 +192,7 @@ export async function convertInvoicePdf(payload, env, deps = {}) {
 
 /**
  * Makes the invoice and keeps the file in KV (invoice:<number>) as the chapter's record.
- * Returns { number, attachment: { filename, mimeType, data } }.
+ * Returns { number, attachment: { filename, mimeType, data }, problem: why there is no PDF, or '' }.
  */
 export async function makeSponsorInvoice(env, deps, { notes, contact, company, amount, eventId, luncheonStart, nowMs }) {
   const template = await templateBytes(env, deps);   // before a number is used up
@@ -223,16 +223,18 @@ export async function makeSponsorInvoice(env, deps, { notes, contact, company, a
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(nowMs);
   const name = `APWA Invoice ${date}-${number.split('-')[1]} - ${String(company || 'Sponsor').replace(/[^A-Za-z0-9 .&()-]+/g, ' ').trim().slice(0, 60)}`;
   const data = base64Encode(docx);
+  let problem = '';
   let attachment = { filename: `${name}.docx`, mimeType: DOCX_TYPE, data };
   try {
     const res = await callRosterLock(env, 'invoice-pdf', { docx: data, number }, lock);
     if (!res?.pdf) throw new Error(res?.error || 'no PDF');
     attachment = { filename: `${name}.pdf`, mimeType: PDF_TYPE, data: res.pdf };
   } catch (err) {
-    console.warn('Invoice PDF not made, attaching the Word file:', err?.message || err);
+    problem = String(err?.message || err).slice(0, 300);
+    console.warn('Invoice PDF not made, attaching the Word file:', problem);
   }
-  await env.APWA_KV.put(`invoice:${number}`, base64UrlDecode(attachment.data), { metadata: { filename: attachment.filename } });
-  return { number, attachment };
+  await env.APWA_KV.put(`invoice:${number}`, base64UrlDecode(attachment.data), { metadata: { filename: attachment.filename, ...(problem ? { problem } : {}) } });
+  return { number, attachment, problem };
 }
 
 /** Hourly: copies each kept invoice that is not in the chapter's Drive yet to Sponsors > Invoices 2026-27. A failure is tried again next hour. */

@@ -51,8 +51,9 @@ test('uses the saved template and attaches the Word file when Google cannot be r
   const deps = { rosterLock: new RosterLock({}, env, {}), fetchImpl: async () => { throw new Error('offline'); } };
   await assert.rejects(makeSponsorInvoice(env, deps, order), /No invoice template/);
   await env.APWA_KV.put('invoice-template', template());
-  const { number, attachment } = await makeSponsorInvoice(env, deps, { ...order, luncheonStart: new Date('2027-01-21T19:30:00Z') });
+  const { number, attachment, problem } = await makeSponsorInvoice(env, deps, { ...order, luncheonStart: new Date('2027-01-21T19:30:00Z') });
   assert.equal(number, '26/27-04', 'the failed try used no number');
+  assert.ok(problem, 'the board is told why there is no PDF');
   assert.equal(attachment.filename, 'APWA Invoice 2026-12-26-04 - A B & Co.docx');
   const text = await textOf(base64UrlDecode(attachment.data));
   assert.match(text, /^Kelly Dustin\n5301 Longley Lane, Bldg H, Suite 116\nReno, NV 89511\n/);

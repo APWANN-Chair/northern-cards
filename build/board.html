@@ -392,6 +392,7 @@ function sponsors(){
       if(res.sponsorId)s.sponsorId=res.sponsorId;
       if(res.invoiceNumber&&spInvoice(s)!==res.invoiceNumber)s.notes=(s.notes?s.notes+'; ':'')+'Invoice '+res.invoiceNumber;
       s._confirmMsg=pm==='square'?'Square Invoice sent.'+(res.invoiceNumber?' Number '+res.invoiceNumber+'.':''):'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
+      if(res.invoiceProblem)s._confirmMsg+=' The invoice went out as a Word file because the PDF failed: '+res.invoiceProblem;
       saveCache();
       sponsors();
     }catch(e){
