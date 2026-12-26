@@ -58,6 +58,7 @@ export const SPK_HEAD = [
 ];
 export const APPROVED_TOPICS_HEAD = ['Topic', 'Approved By', 'Approved At'];
 
+export const DEFAULT_SPONSOR_FEE = 400;   // when SPONSOR_FLAT_FEE is not set
 export const SP_STATUSES = ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'];
 export const SPK_STATUSES = ['Proposed', 'Reviewing', 'Scheduled', 'Completed', 'Declined'];
 

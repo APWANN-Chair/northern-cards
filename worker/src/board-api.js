@@ -1,5 +1,6 @@
 import { verifyAccessJwt } from './auth.js';
 import {
+  DEFAULT_SPONSOR_FEE,
   SHEET_CHECKINS,
   SHEET_FEEDBACK,
   SHEET_ROSTER,
@@ -212,7 +213,7 @@ async function handleGetSponsors(env, deps) {
     sponsors,
     statuses: SP_STATUSES,
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
-    flatFee: Number(env?.SPONSOR_FLAT_FEE || 250),
+    flatFee: Number(env?.SPONSOR_FLAT_FEE || DEFAULT_SPONSOR_FEE),
   });
 }
 
@@ -224,7 +225,13 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
   }
 
-  if (!body?.status || !SP_STATUSES.includes(body.status)) {
+  // Status, amount, or both: whichever is sent is saved.
+  const hasAmount = body?.amount !== undefined && body?.amount !== null && body?.amount !== '';
+  const amount = hasAmount ? Number(body.amount) : undefined;
+  if (hasAmount && !(amount >= 0 && amount <= 100000)) {
+    return boardJson({ ok: false, error: 'Invalid amount' }, 400);
+  }
+  if (body?.status ? !SP_STATUSES.includes(body.status) : !hasAmount) {
     return boardJson({ ok: false, error: 'Invalid sponsor status' }, 400);
   }
   if (!body.row && !body.sponsorId && !body.invoiceId) {
@@ -236,7 +243,7 @@ async function handlePostSponsorStatus(request, auth, env, deps) {
     sponsorId: body.sponsorId,
     invoiceId: body.invoiceId,
     status: body.status,
-    amount: body.amount,
+    amount,
     notes: body.notes,
     updatedBy: auth.email,
   }, deps);

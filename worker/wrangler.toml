@@ -21,7 +21,7 @@ SPEAKERS_SHEET_ID = ""
 # Phase 3 & Phase 5 officer, venue, sponsor, and social handoff vars (set here or override in Cloudflare Worker dashboard):
 CHAIR_EMAIL = "apwann.chair@gmail.com"
 TREASURER_EMAIL = "apwann.treasurer@gmail.com"
-SPONSOR_FLAT_FEE = "250"
+SPONSOR_FLAT_FEE = "400"
 CHECK_MAILING_ADDRESS = ""
 VENUE_NAME = ""
 VENUE_EMAIL = ""

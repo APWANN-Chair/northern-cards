@@ -447,6 +447,7 @@ export class RosterLock {
       ok: true,
       rowNumber,
       status: target[SP_C.Status],
+      amount: target[SP_C.Amount],
       sponsorId: target[SP_C['Sponsor ID']],
       invoiceId: target[SP_C['Invoice ID']],
       logo: target[SP_C.Logo],
