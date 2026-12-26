@@ -418,6 +418,15 @@ export class RosterLock {
     if (payload.amount !== undefined && payload.amount !== null && payload.amount !== '') {
       target[SP_C.Amount] = payload.amount;
     }
+    if (payload.eventId !== undefined) {
+      target[SP_C['Event ID']] = payload.eventId;
+      target[SP_C.Luncheon] = payload.luncheon || '';
+      // The row key includes the luncheon: one inquiry for two luncheons must not end up as two rows with one key.
+      const key = sponsorRowKey(target);
+      if (rows.some((r, i) => i > 0 && i !== matchIdx && sponsorRowKey(padRow(r, SP_HEAD.length)) === key)) {
+        return { ok: false, status: 409, error: 'duplicate' };
+      }
+    }
     if (payload.notes !== undefined) {
       target[SP_C.Notes] = payload.notes;
     } else if (payload.noteAppend) {
@@ -448,6 +457,7 @@ export class RosterLock {
       rowNumber,
       status: target[SP_C.Status],
       amount: target[SP_C.Amount],
+      key: sponsorRowKey(target),
       sponsorId: target[SP_C['Sponsor ID']],
       invoiceId: target[SP_C['Invoice ID']],
       logo: target[SP_C.Logo],

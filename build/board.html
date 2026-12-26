@@ -95,6 +95,8 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .sp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
 .sp-amt-wrap{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--navy)}
 .sp-amt-wrap input{width:92px;padding:6px 8px;font-size:14px}
+.sp-ev-wrap{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;font-weight:600;color:var(--navy)}
+.sp-ev-wrap select{flex:1;min-width:0;width:auto;padding:6px 8px;font-size:14px}
 .sp-links{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
 .spk-head{display:flex;gap:10px;align-items:center;margin-top:6px}
 .spk-avatar{width:48px;height:48px;border-radius:999px;object-fit:cover;border:1px solid var(--line);flex:none}
@@ -126,6 +128,7 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 </div>
 <script>
 const CK=/*CHECKIN*/"";
+const SP_MONTHS=/*SPONSOR_MONTHS*/[];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}};
@@ -270,6 +273,14 @@ function spAmountInputVal(s){
   if(raw)return raw;
   return SP&&SP.flatFee!=null&&SP.flatFee!==''?String(SP.flatFee):'';
 }
+// Luncheons a sponsor can be moved to; the one the sponsor has now stays listed even when it is over.
+const spLunchName=e=>e.name+(e.when?' ('+e.when+')':'');
+function spLunchOptions(s){
+  const cur=String(s.eventId||''),list=SP_MONTHS.filter(e=>!e.end||Date.parse(e.end)>Date.now()).map(e=>[e.id,spLunchName(e)]);
+  if((cur||s.luncheon)&&!list.some(o=>o[0]===cur))list.unshift([cur||'?',s.luncheon||cur]);
+  const now=cur||(s.luncheon?'?':'');
+  return [['','Not sure yet']].concat(list).map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===now?' selected':'')+'>'+esc(o[1])+'</option>').join('');
+}
 function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
@@ -317,6 +328,7 @@ function sponsors(){
       +'</div>'
       +'<div class="b">'+(s.phone?'<a class="act" href="tel:'+esc(s.phone)+'">Call</a>':'')+(s.email?'<a class="act" href="mailto:'+esc(s.email)+'">Email</a>':'')+'</div>'
       +(s.notes?'<div class="mt note">'+esc(s.notes)+'</div>':'')
+      +(ACCESS_MODE?'<label class="sp-ev-wrap">Luncheon <select class="sp-ev" data-k="'+esc(s.key)+'" aria-label="Luncheon for '+esc(s.company)+'">'+spLunchOptions(s)+'</select></label>':'')
       +confirmBar
       +linksBox
       +'<div class="mt" id="m-'+esc(s.key)+'" data-sp-msg="'+si+'">Received '+day(s.received)+'</div></div>';
@@ -376,7 +388,26 @@ function showSponsors(){
     catch(_){note.className='small err';note.textContent='Could not save the amount. Check your connection and try again.'}
     finally{PENDING--}
   };
+  const moveSponsor=async el=>{
+    const s=SP.sponsors.find(x=>x.key===el.dataset.k);if(!s||el.value==='?')return;
+    const to=SP_MONTHS.find(x=>x.id===el.value),luncheon=to?spLunchName(to):(el.value&&el.value===s.eventId?s.luncheon:'');
+    let note=document.getElementById('m-'+s.key);
+    note.className='small';note.textContent='Moving…';el.disabled=true;
+    PENDING++;
+    try{
+      const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,eventId:el.value,luncheon});
+      if(!j.ok)throw new Error(j.error);
+      s.eventId=el.value;s.luncheon=luncheon;s.key=j.key||s.key;
+      saveCache();sponsors();   // shows the sponsor under the new luncheon
+      note=document.getElementById('m-'+s.key);
+      if(note){note.className='small';note.textContent='Moved to '+(luncheon||'not sure yet')}
+    }catch(e){
+      sponsors();note=document.getElementById('m-'+s.key);
+      if(note){note.className='small err';note.textContent=e.message==='duplicate'?'Not moved: this sponsor already has an entry for that luncheon.':'Could not move. Check your connection and try again.'}
+    }finally{PENDING--}
+  };
   $('#sl').onchange=async e=>{
+    const ev=e.target.closest('select.sp-ev');if(ev)return moveSponsor(ev);
     const amt=e.target.closest('input.sp-amt');if(amt)return saveAmount(amt);
     const sel=e.target.closest('select.st');if(!sel)return;
     const s=SP.sponsors.find(x=>x.key===sel.dataset.k),was=s.status,note=document.getElementById('m-'+sel.dataset.k);
@@ -385,7 +416,7 @@ function showSponsors(){
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
     tally();
     PENDING++;
-    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=shown>0?'Saved with amount $'+shown:'Saved';saveCache()}
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+(s.status==='Thanked'?'. Marked as thanked; no email was sent.':'');saveCache()}
     catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
     finally{PENDING--}
   };
