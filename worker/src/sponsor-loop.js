@@ -476,7 +476,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     ].join('\n');
 
     try {
-      await sendEmail({ to: email, replyTo, subject, text });
+      await sendEmail({ to: email, cc: String(env?.SPONSOR_CC_EMAIL || '').trim(), replyTo, subject, text });
       emailSent = true;
     } catch (err) {
       console.warn('Sponsor confirmation email failed:', err?.message || err);
