@@ -2,15 +2,20 @@ import { base64Encode, base64UrlEncode, utf8Encode } from '../src/utils.js';
 
 export function createMemoryKV() {
   const store = new Map();
+  const meta = new Map();
   return {
     store,
+    async getWithMetadata(key, type) {
+      return { value: await this.get(key, type), metadata: meta.get(key) ?? null };
+    },
     async get(key, type = 'text') {
       if (!store.has(key)) return null;
       const val = store.get(key);
       if (type === 'json') return JSON.parse(val);
       return val;
     },
-    async put(key, value) {
+    async put(key, value, opts = {}) {
+      meta.set(key, opts.metadata);
       store.set(key, typeof value === 'string' || value instanceof Uint8Array ? value : JSON.stringify(value));
     },
     async delete(key) {

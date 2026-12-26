@@ -26,6 +26,7 @@ import {
 const DEFAULT_LOGO_TTL_MS = 30 * 86400 * 1000;
 const DEFAULT_SITE_ORIGIN = 'https://apwann.org';
 const MAX_LOGO_BYTES = 200 * 1024;
+const MAX_ORIGINAL_BYTES = 10_000_000;
 const BOARD_HEADERS = { 'Cache-Control': 'private, no-store' };
 const PUBLIC_PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
@@ -466,19 +467,16 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       invoiceId,
       status: 'Confirmed',
       amount,
-      noteAppend: `Square Invoice ${invoiceId} sent`,
+      noteAppend: 'Square invoice sent',
       updatedBy: auth.email,
     };
   } else {
-    const checkAddress = String(env?.CHECK_MAILING_ADDRESS || '').trim();
     lockPayload = {
       row: resolvedRowKey,
       sponsorId: resolvedSponsorId,
       status: 'Confirmed',
       amount,
-      noteAppend: checkAddress
-        ? `Paying by check (mail to: ${checkAddress})`
-        : 'Paying by check',
+      noteAppend: 'Paying by check',
       updatedBy: auth.email,
     };
   }
@@ -623,6 +621,7 @@ export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
   }
 
   const slug = slugifyLogo(verified.company, verified.sponsorId);
+  await env.APWA_KV.delete(`logo-original:${slug}`);   // the page sends the new original next
   await env.APWA_KV.put(`logo:${slug}`, bytes);
   // The version makes a replaced logo show at once.
   const logoUrl = `${resolveSiteOrigin(env, deps)}/api/public/logos/${slug}.png?v=${nowMs.toString(36)}`;
@@ -644,6 +643,38 @@ export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
     ok: true,
     logoUrl,
   }, 200, PUBLIC_PRIVATE_HEADERS);
+}
+
+/** POST /api/public/sponsor/logo/original?token=...&name=...: the logo file as supplied, for print. Only the board can download it. */
+export async function handlePublicSponsorLogoOriginal(request, env, deps = {}) {
+  const url = new URL(request.url);
+  const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
+  const verified = await verifyLogoToken(url.searchParams.get('token'), resolveLogoSecret(env, deps), nowMs);
+  if (!verified.ok) return jsonResponse({ ok: false, error: verified.error }, 401, PUBLIC_PRIVATE_HEADERS);
+  const ext = /\.(png|jpe?g|webp|svg)$/i.exec(url.searchParams.get('name') || '')?.[1]?.toLowerCase();
+  if (!ext) return jsonResponse({ ok: false, error: 'file' }, 400, PUBLIC_PRIVATE_HEADERS);
+  if (Number(request.headers.get('Content-Length') || 0) > MAX_ORIGINAL_BYTES) {
+    return jsonResponse({ ok: false, error: 'file_too_large' }, 400, PUBLIC_PRIVATE_HEADERS);
+  }
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (!bytes.byteLength || bytes.byteLength > MAX_ORIGINAL_BYTES) {
+    return jsonResponse({ ok: false, error: bytes.byteLength ? 'file_too_large' : 'empty_file' }, 400, PUBLIC_PRIVATE_HEADERS);
+  }
+  await env.APWA_KV.put(`logo-original:${slugifyLogo(verified.company, verified.sponsorId)}`, bytes, { metadata: { ext } });
+  return jsonResponse({ ok: true }, 200, PUBLIC_PRIVATE_HEADERS);
+}
+
+/** GET /api/board/sponsors/logo?slug=...: downloads the original file, or the board's copy when there is no original. */
+export async function handleGetBoardSponsorLogo(url, env) {
+  const slug = /^[a-z0-9-]{1,80}$/.exec(url.searchParams.get('slug') || '')?.[0];
+  const original = slug ? await env.APWA_KV.getWithMetadata(`logo-original:${slug}`, 'arrayBuffer') : null;
+  const bytes = original?.value || (slug ? await env.APWA_KV.get(`logo:${slug}`, 'arrayBuffer') : null);
+  if (!bytes) return jsonResponse({ ok: false, error: 'missing' }, 404, BOARD_HEADERS);
+  const ext = original?.value ? original.metadata?.ext || 'png' : 'png';
+  // Always a download, never shown: an SVG from outside could carry a script.
+  return new Response(bytes, {
+    headers: { ...BOARD_HEADERS, 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename="${slug}.${ext}"` },
+  });
 }
 
 /** GET /api/public/logos/<slug>.png: an uploaded sponsor logo (public: flyers, table tents, newsletter). */
