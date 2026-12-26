@@ -67,7 +67,7 @@ const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
 function form(){
-  v.innerHTML='<h1>How was the luncheon?</h1><p>One minute of feedback helps us plan better luncheons. Name and email are optional.</p><form id="f" novalidate>'+
+  v.innerHTML='<h1>How was the luncheon?</h1><p>One minute of feedback helps us plan better luncheons. Name and email are optional, and only the branch board sees them.</p><form id="f" novalidate>'+
   (past.length?'<label for="l">Luncheon</label><select id="l" name="eventId">'+past.map(e=>'<option value="'+esc(e.id)+'"'+(e===pick?' selected':'')+'>'+esc(e.name)+' · '+esc(fmt(e.date))+'</option>').join('')+'</select>':'')+
   scale('overall','Overall, how was the luncheon?')+
   scale('speaker','The speaker and topic',true)+

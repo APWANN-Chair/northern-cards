@@ -9,7 +9,7 @@ function world(opts = {}) {
   const s = makeServices(ss, opts);
   const gs = loadGs(['checkin.gs'], s.g);
   const post = b => JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ el: 5000, ...b }) } }).s);   // el: the form was open 5 s
-  return { ss, gs, log: s.log, post, rows: () => (ss.getSheetByName('Feedback') || { rows: [] }).rows };
+  return { ss, gs, s, log: s.log, post, rows: () => (ss.getSheetByName('Feedback') || { rows: [] }).rows };
 }
 const fb = (o = {}) => Object.assign({ op: 'fb-send', eventId: 'EV1', eventName: 'November Luncheon', overall: 5, speaker: '4', comment: 'Great talk', topics: 'Stormwater', name: '', email: '' }, o);
 
@@ -24,6 +24,23 @@ test('feedback: a row on Feedback, a summary tab, no email sent, no passphrase n
   const sum = w.ss.getSheetByName('Feedback summary');
   assert.ok(sum, 'summary tab created');
   assert.match(String(sum.rows[0][0]), /^=QUERY\(Feedback!/);
+});
+
+test('feedback: a response with an email tells the chair; a mail failure or the daily cap never loses the response', () => {
+  const w = world();
+  w.post(fb({ name: 'Ann Lee' }));
+  assert.equal(w.log.sent.length, 0, 'a name alone sends nothing');
+  assert.deepEqual(w.post(fb({ name: 'Ann Lee', email: 'Ann@X.com' })), { ok: true });
+  const m = w.log.sent[0];
+  assert.deepEqual([m.to, m.cc, m.replyTo, m.subject], ['apwann.chair@gmail.com', 'apwann.admin@gmail.com', 'ann@x.com', 'Luncheon feedback from Ann Lee']);
+  assert.match(m.body, /November Luncheon[^]*5\/5[^]*Great talk[^]*Stormwater[^]*\/board\/#feedback/);
+  for (let i = 0; i < 25; i++) w.post(fb({ email: 'ann@x.com' }));
+  assert.equal(w.log.sent.length, 20);
+  assert.equal(w.rows().length, 28);
+  const x = world();
+  x.s.g.MailApp.sendEmail = () => { throw new Error('quota'); };
+  assert.deepEqual(x.post(fb({ email: 'ann@x.com' })), { ok: true });
+  assert.equal(x.rows().length, 2);
 });
 
 test('feedback: overall rating 1-5 is required; speaker rating optional; bad values refused', () => {

@@ -360,6 +360,33 @@ async function handleFeedback(request, body, env, deps) {
   }
   await sheets.appendValues(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, [row], opts);
 
+  // Someone who left an email may want a reply, so tell the chair (same as fbSend_ in build/checkin.gs).
+  const chair = normalizeEmail(env?.CHAIR_EMAIL);
+  const sendEmail = email && chair ? resolveSendEmail(env, deps) : null;
+  if (sendEmail) {
+    const plain = (s) => String(s || '').replace(/^'/, '');
+    try {
+      await sendEmail({
+        to: chair,
+        cc: String(env?.FEEDBACK_CC_EMAIL || '').trim(),
+        replyTo: email,
+        subject: `Luncheon feedback from ${plain(row[7]) || email}`,
+        text: [
+          'Someone left their email with their luncheon feedback, so they may want a reply:',
+          `Name: ${plain(row[7]) || '(not given)'}`,
+          `Email: ${email}`,
+          `Luncheon: ${plain(row[2]) || '(not given)'}`,
+          `Overall: ${overall}/5`,
+          `Comment: ${plain(row[5]) || '(none)'}`,
+          `Topics wanted: ${plain(row[6]) || '(none)'}`,
+          'To answer, press Reply on the board page: https://apwann.org/board/#feedback',
+        ].join('\n'),
+      });
+    } catch (err) {
+      console.warn('Feedback notice not sent:', err?.message || err);   // the response is already saved
+    }
+  }
+
   return jsonResponse({ ok: true }, 200);
 }
 

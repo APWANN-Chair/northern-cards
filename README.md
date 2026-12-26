@@ -75,7 +75,7 @@ The **Attendees** tab is on the board page (https://apwann.org/board/#attendees;
 Board members open https://apwann.org/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once (phones that saved it on the cards' old Attendees tab open straight away). **Lock** forgets it on that phone.
 
 - **Sponsors:** every inquiry from the sponsor form, grouped by luncheon, with call and email links. Change a sponsor's **Status** (Inquiry, Confirmed, Paid, Thanked, Declined) from the dropdown; it is saved to the **Sponsors List** Sheet at once. The Sheet stays the record.
-- **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. Names and emails are not shown (they stay on the Feedback tab of Luncheon Registration).
+- **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. If someone left a name or email, it shows with their comment, and **Reply** saves a draft in the chapter Gmail, quoting what they wrote, and opens it (on a phone, it opens your mail app). Someone who left an email is listed even without a comment. Names and emails show only behind the board sign-in, and are not kept on the phone.
 - **Attendees:** the attendee list and luncheon check-in (see Attendees tab above). It reads the encrypted `attendees.enc.json`, not the web app, so it also opens with no signal.
 - **Privacy:** nothing is stored in the repository or on the public site. The page asks the check-in web app (`checkin.gs`, ops `sp-board`, `sp-status`, `fb-board`) each time, and the web app refuses requests without the passphrase. After changing `checkin.gs`, paste it into **APWA Check-In** and deploy a new version.
 
@@ -139,7 +139,8 @@ The teal **How was lunch?** QR code on the table tents, and a line at the end of
 
 - Responses go to the **Feedback** tab of the Luncheon Registration Sheet. **Feedback summary** shows, for each luncheon, the number of responses and the average ratings, newest first.
 - To leave the link out of certificate emails, set **Feedback link in email** to **No** on PDH Settings.
-- At most 300 responses a day are accepted; a hidden form field and a minimum fill time drop most bots, plus the optional [spam check](#spam-check-cloudflare-turnstile). No email is sent.
+- At most 300 responses a day are accepted; a hidden form field and a minimum fill time drop most bots, plus the optional [spam check](#spam-check-cloudflare-turnstile).
+- A response with an email address is also emailed to apwann.chair@gmail.com, with a copy to apwann.admin@gmail.com (at most 20 a day), since that person may want a reply. Anonymous responses send nothing.
 
 ## Spam check (Cloudflare Turnstile)
 

@@ -1837,3 +1837,17 @@ test('board.html: a sponsor Email button saves a draft and opens the chapter mai
   const plain = new URL(went[1]).searchParams;
   assert.deepEqual([plain.get('to'), plain.get('body')], ['p@acme.test', 'Hi Pat,'], 'a new message opens when the draft could not be saved');
 });
+
+test('board.html: feedback shows who wrote it with a Reply button, escapes it, and keeps names out of the saved copy', () => {
+  const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+  const line = (start) => src.slice(src.indexOf(start), src.indexOf('\n', src.indexOf(start)));
+  const fn = src.slice(src.indexOf('function fbComment('), src.indexOf('function showFeedback('));
+  const { fbComment, fbNoNames } = new Function(line('const esc=') + line('const fbNoNames=') + fn + ';return {fbComment,fbNoNames}')();
+  const c = { at: 't', overall: 5, text: 'Good <b>', name: '<i>Ann', email: 'a?bcc=x@y.com', key: 'k1', reply: { subject: 'S&T', text: 'Hi "Ann"' } };
+  const html = fbComment(c);
+  assert.match(html, /Good &lt;b&gt;[^]*&lt;i&gt;Ann/);
+  assert.match(html, /data-fb-mail="k1" href="mailto:a%3Fbcc%3Dx%40y\.com\?subject=S%26T&amp;body=Hi%20%22Ann%22"/);
+  assert.match(fbComment({ overall: 4, text: '', email: 'q@y.com', key: 'k2' }), /No comment/);
+  assert.doesNotMatch(fbComment({ overall: 4, text: 'Fine', name: '' }), /Reply|mailto/);
+  assert.deepEqual(fbNoNames({ ok: true, luncheons: [{ id: 'E', comments: [c] }] }), { ok: true, luncheons: [{ id: 'E', comments: [{ at: 't', overall: 5, text: 'Good <b>' }] }] });
+});
