@@ -18,7 +18,8 @@ events_site: "https://apwa-northern-nevada.square.site"
 goatcounter: "apwann-chair"
 
 # Last day of the fiscal year, and the months with no luncheon (4 = April, 8 = August, 9 = September).
-# The sponsor form offers every luncheon month up to this date, even before it is on Square. Change it each year.
+# The sponsor form offers every luncheon month up to this date, even before it is on Square, and always at least
+# the next 6 luncheons. Change it each year.
 fiscal_year_end: "2027-06-30"
 no_luncheon_months: [4, 8, 9]
 
