@@ -581,6 +581,11 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
 
   b.renderHeadcount(st, '');
   assert.ok(getEl('#v').innerHTML.includes('Send to Venue (Treasurer)'));
+  const withContact = b.hcNormalize({ eventId: 'EV2', mailAccount: 'kelly@gmail.com', venue: { email: 'v@x.test', contact: 'Pat Doe' } });
+  b.renderHeadcount(withContact, '');
+  assert.match(getEl('#v').innerHTML, /id="hc-mailto" data-account="kelly@gmail\.com"/);
+  assert.match(decodeURIComponent(getEl('#hc-mailto').href), /^mailto:v@x\.test\?[\s\S]*body=Hello Pat,/);
+  b.renderHeadcount(st, '');
 
   confirmAnswer = false;
   await getEl('#hc-ses-send').onclick();
@@ -1822,6 +1827,12 @@ test('board.html: on a computer, email links open the chapter Gmail', () => {
   assert.equal(opened[0].hostname, 'mail.google.com');
   assert.deepEqual(q[0], { authuser: 'apwann.chair@gmail.com', view: 'cm', fs: '1', to: 'pat+x@acme.test' });
   assert.deepEqual([q[1].to, q[1].cc, q[1].su, q[1].body], ['a@b.test', 'c@d.test', 'Head count & AV', 'Hi\nThere']);
+
+  // The venue email uses its own account: the signed-in officer's, or whichever Gmail the browser has open.
+  const venue = (account) => open({ target: { closest: () => ({ dataset: { account }, getAttribute: () => 'mailto:v@x.test' }) }, preventDefault() {} });
+  venue('kelly@gmail.com');
+  venue('');
+  assert.deepEqual(opened.splice(2).map((u) => u.searchParams.get('authuser')), ['kelly@gmail.com', null]);
 
   fine = false;
   click('mailto:a@b.test');
