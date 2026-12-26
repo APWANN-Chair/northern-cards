@@ -271,7 +271,9 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   // GET /api/board/sponsors & POST /api/board/sponsors/status
   const spGet = await handler.fetch(new Request('https://apwann.org/api/board/sponsors', { headers: authHeaders }), env);
   assert.equal(spGet.status, 200);
-  assert.equal((await spGet.json()).sponsors[0].sponsorId, 'sp_001');
+  const spList = await spGet.json();
+  assert.equal(spList.sponsors[0].sponsorId, 'sp_001');
+  assert.equal(typeof spList.gmailAccount, 'string');
 
   const spPost = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/status', {
     method: 'POST',

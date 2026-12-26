@@ -214,6 +214,8 @@ async function handleGetSponsors(env, deps) {
     statuses: SP_STATUSES,
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
     flatFee: Number(env?.SPONSOR_FLAT_FEE || DEFAULT_SPONSOR_FEE),
+    // The board's email links open in this account; only a Gmail address can.
+    gmailAccount: /@gmail\.com$/i.test(String(env?.CHAIR_EMAIL || '').trim()) ? String(env.CHAIR_EMAIL).trim() : '',
   });
 }
 
