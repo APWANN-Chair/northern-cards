@@ -145,12 +145,13 @@ const ACCESS_MODE=typeof CK==='string'&&CK.startsWith('/api/board');
 // Phones keep their own mail app.
 function gmailUrl(mailto,account){
   const m=/^mailto:([^?]*)\??(.*)$/.exec(mailto);
-  return 'https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'&view=cm&fs=1&to='+encodeURIComponent(decodeURIComponent(m[1]))+(m[2]?'&'+m[2].replace(/(^|&)subject=/,'$1su='):'');
+  return 'https://mail.google.com/mail/?'+(account?'authuser='+encodeURIComponent(account)+'&':'')+'view=cm&fs=1&to='+encodeURIComponent(decodeURIComponent(m[1]))+(m[2]?'&'+m[2].replace(/(^|&)subject=/,'$1su='):'');
 }
 function openInGmail(e){
   const a=e.target&&e.target.closest?e.target.closest('a[href^="mailto:"]'):null;
-  const account=SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
-  if(!a||!account||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
+  const own=!!(a&&a.dataset&&a.dataset.account!=null);   // the venue email: the signed-in officer's Gmail, or the browser's current one
+  const account=own?a.dataset.account:SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
+  if(!a||(!account&&!own)||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
   e.preventDefault();
   if(a.dataset&&a.dataset.spMail)return openDraft(a,account,'sponsors-draft',a.dataset.spMail);
   if(a.dataset&&a.dataset.fbMail)return openDraft(a,account,'feedback-draft',a.dataset.fbMail);
@@ -815,7 +816,7 @@ function hcEmailText(st,calc,full){
   const venue=st.venueName||'Venue';
   const notes=String(st.notes||'').trim();
   const diet=hcDietary(st,calc);
-  const lines=['Hello '+(venue!=='Venue'?venue+' team':'team')+',','',
+  const lines=['Hello '+(st.venueContact?st.venueContact.trim().split(/\s+/)[0]:venue!=='Venue'?venue+' team':'team')+',','',
     'Final guaranteed headcount for '+evName+(evDate?' ('+evDate+')':'')+':',
     'Final Guaranteed Total: '+calc.total+' ('+calc.paid+' paid + '+calc.effectiveComps+' comps/adjustments)'];
   if(full){
@@ -891,6 +892,8 @@ function hcNormalize(raw,evFallback){
     notes:d.notes!=null?String(d.notes):String((d.venue&&d.venue.notes)||''),
     venueName:d.venueName||(d.venue&&d.venue.name)||'',
     venueEmail:d.venueEmail||(d.venue&&d.venue.email)||(d.email&&d.email.to)||(raw&&raw.email&&raw.email.to)||'',
+    venueContact:String((d.venue&&d.venue.contact)||''),
+    mailAccount:String((raw&&raw.mailAccount)||''),
     chairEmail:d.chairEmail||(d.email&&d.email.cc)||(raw&&raw.email&&raw.email.cc)||'',
     sentAt:d.sentAt||null,
     sentBy:d.sentBy||null
@@ -973,7 +976,7 @@ function renderHeadcount(st,notice){
     +'<div id="hc-diet"></div>'
     +'<h2>Treasurer Delivery</h2>'
     +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
-    +'<a class="act" id="hc-mailto" href="#">Open Venue Email (Treasurer)</a>'
+    +'<a class="act" id="hc-mailto" data-account="'+esc(st.mailAccount)+'" href="#">Open Venue Email (Treasurer)</a>'
     +'<button type="button" class="act" id="hc-copy">Copy Full Email</button>'
     +'<button type="button" class="act" id="hc-sent">Mark Sent to Venue</button>'
     +(ACCESS_MODE&&!past?'<button type="button" class="act" id="hc-ses-send">Send to Venue (Treasurer)</button>':'')

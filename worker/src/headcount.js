@@ -480,6 +480,7 @@ export async function getHeadcount(eventId, env, deps = {}) {
     venue: {
       name: String(env?.VENUE_NAME || ''),
       email: String(env?.VENUE_EMAIL || ''),
+      contact: String(env?.VENUE_CONTACT || ''),
       notes: String(env?.VENUE_NOTES || ''),
     },
     paidAttendeesCount: paidAttendees.length,
@@ -573,6 +574,8 @@ export function buildVenueEmail(headcount = {}, env = {}) {
   const eventName = String(headcount.eventName || headcount.eventId || 'APWA Luncheon').trim();
   const eventDate = String(headcount.eventDate || '').trim();
   const venueName = String(headcount?.venue?.name || env?.VENUE_NAME || '').trim();
+  const contact = String(headcount?.venue?.contact || env?.VENUE_CONTACT || '').trim().split(/\s+/)[0];
+  const hello = contact ? `Hello ${contact},` : venueName ? `Hello ${venueName} team,` : 'Hello,';
 
   const subjectBase = `APWA Northern Nevada Headcount - ${eventName}${eventDate ? ` (${eventDate})` : ''}`;
   const subject = subjectBase.slice(0, 160);
@@ -585,7 +588,7 @@ export function buildVenueEmail(headcount = {}, env = {}) {
   const dietaryItems = (headcount.dietaryList || []).map(formatDietaryLine).filter(Boolean);
 
   const fullLines = [
-    venueName ? `Hello ${venueName} team,` : 'Hello,',
+    hello,
     '',
     `Please find our final guaranteed headcount for ${eventName}${eventDate ? ` on ${eventDate}` : ''}:`,
     '',
@@ -616,7 +619,7 @@ export function buildVenueEmail(headcount = {}, env = {}) {
 
   // Graceful summary fallback when long dietary/AV lists would exceed 1800 chars.
   const summaryLines = [
-    venueName ? `Hello ${venueName} team,` : 'Hello,',
+    hello,
     '',
     `Event: ${eventName}${eventDate ? ` (${eventDate})` : ''}`,
     `FINAL GUARANTEED HEADCOUNT: ${headcount.finalTotal ?? 0}`,

@@ -446,3 +446,9 @@ test('a luncheon no longer on sale is counted from the Attendees tab, not as zer
   assert.equal((await getHeadcount('JAN', env, deps)).paidSeats, 0, 'one on sale still comes from Square');
   assert.ok(asked.length > 0);
 });
+
+test('buildVenueEmail greets the venue contact by first name', () => {
+  const mail = buildVenueEmail({ eventName: 'Jan Luncheon' }, { VENUE_EMAIL: 'v@x.test', VENUE_CONTACT: 'Pat Doe', VENUE_NAME: 'Hall' });
+  assert.equal(mail.to, 'v@x.test');
+  assert.match(mail.fullText, /^Hello Pat,/);
+});

@@ -445,7 +445,7 @@ async function handleGetFeedback(env, deps) {
   return boardJson({ ok: true, luncheons });
 }
 
-async function handleGetHeadcount(url, env, deps) {
+async function handleGetHeadcount(url, auth, env, deps) {
   let eventId = String(url.searchParams.get('eventId') || '').trim();
   if (!eventId) {
     const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
@@ -457,7 +457,9 @@ async function handleGetHeadcount(url, env, deps) {
   const bypassCache = url.searchParams.get('fresh') === '1' || Boolean(deps.bypassCache);
   const hc = await getHeadcount(eventId, env, { ...deps, bypassCache });
   const email = buildVenueEmail(hc, env);
-  return boardJson({ ...hc, email });
+  // The venue email opens in the Gmail of whoever is signed in to the board (the treasurer), not the chair's.
+  const mailAccount = /@gmail\.com$/i.test(String(auth?.email || '').trim()) ? String(auth.email).trim() : '';
+  return boardJson({ ...hc, email, mailAccount });
 }
 
 async function handlePostHeadcount(request, auth, env, deps) {
@@ -1012,7 +1014,7 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
     return handlePostFeedbackDraft(request, env, deps);
   }
   if (path === '/api/board/headcount' && request.method === 'GET') {
-    return handleGetHeadcount(url, env, deps);
+    return handleGetHeadcount(url, auth, env, deps);
   }
   if (path === '/api/board/headcount' && request.method === 'POST') {
     return handlePostHeadcount(request, auth, env, deps);

@@ -41,7 +41,6 @@ FEEDBACK_CC_EMAIL = "apwann.admin@gmail.com"
 SPONSOR_THANKS_MODE = "draft"
 CHECK_MAILING_ADDRESS = "Kelly Dustin, Branch Treasurer, 5301 Longley Lane, Bldg H, Suite 116, Reno, NV 89511"
 VENUE_NAME = ""
-VENUE_EMAIL = ""
 VENUE_NOTES = ""
 CHAPTER_SOCIAL_EMAIL = ""
 # Same address as checkin_url in officers.yml. With the DRAFT_API_KEY secret it lets the Worker send single emails
@@ -64,6 +63,7 @@ SNS_TOPIC_ARN = ""
 # - DRAFT_API_KEY
 # - PDH_TOKEN_SECRET
 # - LOGO_TOKEN_SECRET
+# - VENUE_EMAIL, VENUE_CONTACT (who gets the headcount; secrets because this repo is public)
 # Only for Amazon SES bulk sending: SES_ACCESS_KEY, SES_SECRET_KEY, UNSUB_SECRET
 # Optional: GOATCOUNTER_API_TOKEN (read-only statistics). SQUARE_TOKEN needs PAYOUTS_READ to show payouts.
 
