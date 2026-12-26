@@ -239,6 +239,18 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal(sentEmails.length, 2);
   assert.match(sentEmails[1].text, /PO Box 1234, Reno, NV 89501/);
   assert.match(sentEmails[1].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
+
+  // 3. No logo storage set up: still confirms and saves the amount, and asks for the logo by email
+  const noLogo = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ sponsorId: 'SP-existing1', paymentMethod: 'check', amount: 425 }),
+  }), { ...env, LOGO_TOKEN_SECRET: '' });
+  assert.equal(noLogo.status, 200);
+  assert.equal((await noLogo.json()).logoUploadUrl, '');
+  assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C.Amount], 425);
+  assert.match(sentEmails[2].text, /reply to this email with your company logo/);
+  assert.doesNotMatch(sentEmails[2].text, /token=/);
 });
 
 test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200KB, store solely in R2, and update Sheet via RosterLock', async () => {
@@ -398,5 +410,5 @@ test('GET /api/board/sponsors includes r2PublicBase and flatFee with defaults', 
   assert.equal(defaultRes.status, 200);
   const defaults = await defaultRes.json();
   assert.equal(defaults.r2PublicBase, '');
-  assert.equal(defaults.flatFee, 250);
+  assert.equal(defaults.flatFee, 400);
 });

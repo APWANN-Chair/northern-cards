@@ -171,7 +171,8 @@ async function refresh(){
   const note=$('#up');if(note)note.textContent='· Updating…';
   try{
     await loadBoard();
-    if(PENDING===0&&(TAB==='sponsors'||TAB==='feedback'))show();
+    const typing=document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('sp-amt');   // redrawing would erase it
+    if(PENDING===0&&!typing&&(TAB==='sponsors'||TAB==='feedback'))show();
     const n2=$('#up');if(n2)n2.textContent='· Up to date';
   }catch(e){if(e.message!=='key'){const n3=$('#up');if(n3)n3.textContent='· Could not refresh, showing the last copy'}}
 }
@@ -286,11 +287,12 @@ function sponsors(){
     const logoUpUrl=safeUrl(s.logoUploadUrl||s.logo_upload_url||'');
     const logo=spLogoInfo(s);
     const needsConfirm=ACCESS_MODE&&(s.status==='Inquiry'||(s.status==='Confirmed'&&!invId));
-    const confirmBar=needsConfirm
+    // An invoiced amount is fixed by the Square invoice; any other can be changed here and saves by itself.
+    const confirmBar=ACCESS_MODE&&!invId
       ?'<div class="sp-bar">'
-        +'<label class="sp-amt-wrap"><span>$</span><input type="number" min="1" step="1" class="sp-amt" id="sp-amt-'+si+'" data-si="'+si+'" value="'+esc(spAmountInputVal(s))+'" placeholder="'+esc(SP&&SP.flatFee!=null?SP.flatFee:'500')+'" aria-label="Amount for '+esc(s.company)+'"></label>'
-        +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="square">Confirm &amp; Send Square Invoice</button>'
-        +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="check">Confirm (Check)</button>'
+        +'<label class="sp-amt-wrap"><span>$</span><input type="number" min="0" step="1" class="sp-amt" id="sp-amt-'+si+'" data-k="'+esc(s.key)+'" value="'+esc(spAmountInputVal(s))+'" placeholder="'+esc(SP&&SP.flatFee!=null?SP.flatFee:'400')+'" aria-label="Amount for '+esc(s.company)+'"></label>'
+        +(needsConfirm?'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="square">Confirm &amp; Send Square Invoice</button>'
+        +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="check">Confirm (Check)</button>':'')
         +'</div>'
       :'';
     const linksBox=(invUrl||logoUpUrl||s._confirmMsg)
@@ -307,7 +309,7 @@ function sponsors(){
       +'<select class="st" data-k="'+esc(s.key)+'" data-s="'+esc(s.status)+'" aria-label="Status of '+esc(s.company)+'">'+(SP.statuses||[]).map(x=>'<option'+(x===s.status?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div>'
       +'<div class="mt">'+esc(s.contact)+'</div>'
       +'<div class="badge-row">'
-      +'<span class="pill">Amount: '+esc(amtTxt||'—')+'</span>'
+      +'<span class="pill" id="spa-'+si+'">Amount: '+esc(amtTxt||'—')+'</span>'
       +(invId?'<span class="pill">Invoice: '+esc(invId)+'</span>':'')
       +(logo.uploaded
         ?'<span class="badge-ok" style="margin-top:0">Logo uploaded</span>'+(logo.url?'<img class="sp-logo-thumb" src="'+esc(logo.url)+'" alt="'+esc(s.company)+' logo" loading="lazy">':'')
@@ -363,13 +365,27 @@ function sponsors(){
 function showSponsors(){
   shell('Sponsors','<div class="tiles" id="ss"></div><div class="af"><input type="search" id="q" placeholder="Search company, contact, luncheon" aria-label="Search"></div><div id="sl"></div>');
   $('#q').oninput=sponsors;sponsors();
+  const amountSaved=(s,amount)=>{s.amount=String(amount);const p=document.getElementById('spa-'+SP.sponsors.indexOf(s));if(p)p.textContent='Amount: '+spAmountDisplay(s.amount)};
+  const saveAmount=async el=>{
+    const s=SP.sponsors.find(x=>x.key===el.dataset.k);if(!s)return;
+    const note=document.getElementById('m-'+s.key),raw=String(el.value||'').trim(),amount=Number(raw);
+    if(!raw||!(amount>=0&&amount<=100000)){note.className='small err';note.textContent='Enter an amount from 0 to 100000. Not saved.';return}
+    note.className='small';note.textContent='Saving…';
+    PENDING++;
+    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,amount});if(!j.ok)throw 0;amountSaved(s,amount);note.textContent='Amount saved';saveCache()}
+    catch(_){note.className='small err';note.textContent='Could not save the amount. Check your connection and try again.'}
+    finally{PENDING--}
+  };
   $('#sl').onchange=async e=>{
+    const amt=e.target.closest('input.sp-amt');if(amt)return saveAmount(amt);
     const sel=e.target.closest('select.st');if(!sel)return;
     const s=SP.sponsors.find(x=>x.key===sel.dataset.k),was=s.status,note=document.getElementById('m-'+sel.dataset.k);
+    // Confirmed or paid with no amount saved yet: save the amount shown too, so the money totals include it.
+    const shown=ACCESS_MODE&&!String(s.amount||'').trim()&&['Confirmed','Paid','Thanked'].includes(sel.value)?Number(spAmountInputVal(s)):0;
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';   // shown at once, saved in the background
     tally();
     PENDING++;
-    try{const j=await call('sp-status',{row:s.key,status:s.status});if(!j.ok)throw 0;note.textContent='Saved';saveCache()}
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=shown>0?'Saved with amount $'+shown:'Saved';saveCache()}
     catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.'}
     finally{PENDING--}
   };

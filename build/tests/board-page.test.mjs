@@ -1042,6 +1042,41 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.deepEqual(JSON.parse(chkCall.init.body), { row: '2|b@beta.test|EV1', sponsorId: 'SP-2', paymentMethod: 'check', amount: 500 });
   assert.match(slEl.innerHTML, /https:\/\/apwann\.org\/sponsor\/logo\?token=tok2/);
 
+  // An edited amount saves by itself; a status change also saves the amount shown when none is saved yet
+  b.setSP({
+    flatFee: 400,
+    statuses: ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'],
+    sponsors: [
+      { key: 'k0', sponsorId: 'SP-9', company: 'Delta', status: 'Inquiry', amount: '', received: '' },
+      { key: 'k1', company: 'Echo', status: 'Paid', amount: '300', received: '' },
+      { key: 'k2', company: 'Fox', status: 'Paid', amount: '500', invoiceId: 'INV-1', received: '' },
+    ],
+  });
+  b.showSponsors();
+  assert.match(slEl.innerHTML, /id="sp-amt-0"[^>]*value="400"/);
+  assert.match(slEl.innerHTML, /id="sp-amt-1"[^>]*value="300"/, 'a paid sponsor amount can still be corrected');
+  assert.doesNotMatch(slEl.innerHTML, /id="sp-amt-2"/, 'an invoiced amount is fixed');
+  const change = (kind, dataset, value) => slEl.onchange({ target: { closest: (q) => (q === kind ? { dataset, value } : null) } });
+  const lastBody = () => JSON.parse(calls.at(-1).init.body);
+
+  await change('input.sp-amt', { k: 'k1' }, '350');
+  assert.equal(calls.at(-1).url, '/api/board/sponsors/status');
+  assert.deepEqual(lastBody(), { row: 'k1', amount: 350 });
+  assert.equal(getEl('#m-k1').textContent, 'Amount saved');
+  assert.equal(getEl('#spa-1').textContent, 'Amount: $350');
+
+  const before = calls.length;
+  await change('input.sp-amt', { k: 'k1' }, '');
+  assert.equal(calls.length, before, 'an empty amount is not sent');
+  assert.match(getEl('#m-k1').textContent, /Not saved/);
+
+  await change('select.st', { k: 'k0' }, 'Declined');
+  assert.deepEqual(lastBody(), { row: 'k0', status: 'Declined', sponsorId: 'SP-9' });
+  await change('select.st', { k: 'k0' }, 'Paid');
+  assert.deepEqual(lastBody(), { row: 'k0', status: 'Paid', sponsorId: 'SP-9', amount: 400 });
+  await change('select.st', { k: 'k1' }, 'Thanked');
+  assert.deepEqual(lastBody(), { row: 'k1', status: 'Thanked' });
+
   // Legacy GAS mode hides confirmation bar
   const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', { fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }) });
   assert.equal(legacy.ACCESS_MODE, false);

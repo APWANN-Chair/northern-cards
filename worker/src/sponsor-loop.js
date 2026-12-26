@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SPONSOR_FEE,
   SHEET_SPONSORS,
   SP_C,
   SP_HEAD,
@@ -322,7 +323,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     return jsonResponse({ ok: false, error: 'Invalid paymentMethod' }, 400, BOARD_HEADERS);
   }
 
-  const defaultFee = Number(env?.SPONSOR_FLAT_FEE || 250);
+  const defaultFee = Number(env?.SPONSOR_FLAT_FEE || DEFAULT_SPONSOR_FEE);
   const amount = body?.amount !== undefined && body?.amount !== null && body?.amount !== ''
     ? Number(body.amount)
     : defaultFee;
@@ -330,10 +331,8 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     return jsonResponse({ ok: false, error: 'Invalid amount' }, 400, BOARD_HEADERS);
   }
 
+  // No logo upload set up yet: confirm anyway, and ask for the logo by email instead of sending a link.
   const logoSecret = resolveLogoSecret(env, deps);
-  if (!logoSecret) {
-    return jsonResponse({ ok: false, error: 'logo_unconfigured' }, 503, BOARD_HEADERS);
-  }
 
   if (paymentMethod === 'square' && !env?.SQUARE_TOKEN) {
     return jsonResponse({ ok: false, error: 'square_unconfigured' }, 503, BOARD_HEADERS);
@@ -384,9 +383,9 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
   const eventMeta = (events || []).find((e) => String(e.id) === eventId) || null;
   const expMs = computeLogoExpMs(eventMeta, body?.eventDate, nowMs);
-  const logoToken = await signLogoToken(resolvedSponsorId, company, eventId, logoSecret, expMs);
+  const logoToken = logoSecret ? await signLogoToken(resolvedSponsorId, company, eventId, logoSecret, expMs) : '';
   const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
-  const logoUploadUrl = `${siteOrigin}/sponsor/logo/?token=${encodeURIComponent(logoToken)}`;
+  const logoUploadUrl = logoToken ? `${siteOrigin}/sponsor/logo/?token=${encodeURIComponent(logoToken)}` : '';
 
   let invoiceId = '';
   let publicUrl = '';
@@ -468,8 +467,9 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       '',
       ...paymentLines,
       '',
-      'Please upload your company PNG logo (up to 200 KB) for the event flyer and newsletter:',
-      logoUploadUrl,
+      ...(logoUploadUrl
+        ? ['Please upload your company PNG logo (up to 200 KB) for the event flyer and newsletter:', logoUploadUrl]
+        : ['Please reply to this email with your company logo (PNG) for the event flyer and newsletter.']),
       '',
       'Thank you,',
       'APWA Northern Nevada Branch',

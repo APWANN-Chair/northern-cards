@@ -280,6 +280,21 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal(spPost.status, 200);
   assert.equal(sheets.sheets.get('sponsors!Sponsors')[1][7], 'Confirmed');
 
+  // The amount saves on its own, without touching the status; bad or empty updates are refused.
+  const spUpdate = (body) => handler.fetch(new Request('https://apwann.org/api/board/sponsors/status', {
+    method: 'POST',
+    headers: { ...authHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sponsorId: 'sp_001', ...body }),
+  }), env);
+  const spAmount = await spUpdate({ amount: 650 });
+  assert.equal(spAmount.status, 200);
+  assert.equal((await spAmount.json()).amount, 650);
+  assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);
+  for (const bad of [{}, { amount: '' }, { amount: -5 }, { amount: 'abc' }, { status: 'Bogus', amount: 5 }]) {
+    assert.equal((await spUpdate(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual(sheets.sheets.get('sponsors!Sponsors')[1].slice(7, 9), ['Confirmed', 650]);
+
   // GET /api/board/feedback omits personal names/emails
   const fbGet = await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env);
   assert.equal(fbGet.status, 200);
