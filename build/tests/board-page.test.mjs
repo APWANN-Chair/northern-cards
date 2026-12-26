@@ -1635,3 +1635,13 @@ test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe ren
     assert.ok(printedHtml.includes('$3,995.50'));
   }
 });
+
+test('stats attendance counts only luncheons where check-in was used', () => {
+  const src = fs.readFileSync(new URL('../board.html', import.meta.url), 'utf8');
+  const fn = /function statsAttendance\([\s\S]*?\n\}/.exec(src)[0];
+  const att = vm.runInNewContext('const stInt=v=>String(v);(' + fn + ')');
+  const rows = [{ registered: 99, checkedIn: 0, noShowPct: null }, { registered: 66, checkedIn: 54, noShowPct: 18.2 }];
+  assert.deepEqual({ ...att(rows, { luncheons: 4 }) }, { text: '54 / 66', sub: 'check-in used at 1 of 4' });
+  assert.deepEqual({ ...att(rows.slice(1), { luncheons: 1 }) }, { text: '54 / 66', sub: 'checked in / reg' });
+  assert.equal(att(rows.slice(0, 1), { luncheons: 1 }).text, '—');
+});

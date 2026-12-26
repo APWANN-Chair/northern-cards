@@ -1664,6 +1664,8 @@ const stSigned=v=>v==null||v===''||!Number.isFinite(Number(v))?'—':(Number(v)>
 function stShortLabel(l){
   const d=String(l&&l.date||'').trim();
   if(/^\d{4}-\d{2}-\d{2}/.test(d))return d.slice(5,10);
+  // Older luncheons may have only a month on file.
+  if(/^\d{4}-(0[1-9]|1[0-2])$/.test(d))return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+d.slice(5)-1];
   const n=String(l&&l.name||l&&l.eventId||'').trim();
   return n.length>8?n.slice(0,8)+'…':(n||'—');
 }
@@ -1721,10 +1723,19 @@ function statsNetSvg(luncheons){
   const dots=pts.map(pt=>{const xy=pt.split(',');return '<circle cx="'+xy[0]+'" cy="'+xy[1]+'" r="3" fill="var(--navy)"/>'}).join('');
   return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc('Total net revenue chart across '+n+' luncheons')+'" style="width:100%;height:auto;display:block">'+grid+'<line x1="'+padL+'" y1="'+zeroY.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+zeroY.toFixed(1)+'" stroke="var(--muted)" stroke-width="1"/>'+bars+line+dots+'</svg>';
 }
+// Attendance compares like with like: only luncheons where check-in was used.
+function statsAttendance(luncheons,t){
+  const held=(Array.isArray(luncheons)?luncheons:[]).filter(l=>l.noShowPct!=null);
+  if(!held.length)return {text:'—',sub:'no check-ins yet'};
+  const sum=k=>held.reduce((a,l)=>a+(Number(l[k])||0),0);
+  const n=Number(t.luncheons)||held.length;
+  return {text:stInt(sum('checkedIn'))+' / '+stInt(sum('registered')),sub:held.length<n?'check-in used at '+held.length+' of '+n:'checked in / reg'};
+}
 function statsPrintHtml(data){
   const d=data&&typeof data==='object'?data:{};
   const t=d.totals&&typeof d.totals==='object'?d.totals:{};
   const luncheons=Array.isArray(d.luncheons)?d.luncheons:[];
+  const att=statsAttendance(luncheons,t);
   const fy=String(d.fy||currentFyPac());
   const genStr=d.generatedAt?fmtPacFull(d.generatedAt):fmtPacFull(new Date().toISOString());
   const lsGrowth=(t.listservNet==null&&t.listservJoins==null&&t.listservLeaves==null)
@@ -1732,7 +1743,8 @@ function statsPrintHtml(data){
     :stSigned(t.listservNet)+' (+'+stInt(t.listservJoins)+' / −'+stInt(t.listservLeaves)+')';
   const kpiRows=[
     ['Luncheons held',stInt(t.luncheons)],
-    ['Attendance (checked in / registered)',(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered)],
+    ['Total registered',stInt(t.registered)],
+    ['Attendance ('+att.sub+')',att.text],
     ['No-show rate',stPct(t.noShowPct)],
     ['PDH hours issued',stHrs(t.pdhHours)],
     ['Net ticket revenue',stUsd(t.netTickets)],
@@ -1758,7 +1770,8 @@ function statsPrintHtml(data){
   if(d.payoutsTotal!=null)finRows.push(['Square payouts total (reconciliation)',stUsd(d.payoutsTotal)]);
   const hiRows=[
     ['Luncheons held',stInt(t.luncheons)],
-    ['Attendees (checked in / registered)',(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered)],
+    ['Total registered',stInt(t.registered)],
+    ['Attendance ('+att.sub+')',att.text],
     ['PDH hours issued',stHrs(t.pdhHours)],
     ['Sponsors paid',stInt(t.sponsorsPaid)],
     ['Average speaker score',stRat(t.avgSpeaker)],
@@ -1818,13 +1831,13 @@ function renderStats(data,notice){
   const updatedStr=d.generatedAt?fmtPacFull(d.generatedAt):'—';
   const base=(CK||'').replace(/\/+$/,'');
   const exportUrl=base+'/stats/export?fy='+encodeURIComponent(fy);
-  const attText=(t.checkedIn==null&&t.registered==null)?'—':stInt(t.checkedIn)+' / '+stInt(t.registered);
+  const att=statsAttendance(luncheons,t);
   const lsHasAny=t.listservNet!=null||t.listservJoins!=null||t.listservLeaves!=null;
   const lsMain=t.listservNet!=null?stSigned(t.listservNet):(lsHasAny?'—':'—');
   const lsSub=lsHasAny?'+'+stInt(t.listservJoins)+' / −'+stInt(t.listservLeaves):'';
   const tiles=[
-    ['Luncheons',stInt(t.luncheons),''],
-    ['Attendance',attText,'checked in / reg'],
+    ['Luncheons',stInt(t.luncheons),t.registered!=null?stInt(t.registered)+' registered':''],
+    ['Attendance',att.text,att.sub],
     ['No-show %',stPct(t.noShowPct),''],
     ['PDH hours',stHrs(t.pdhHours),'issued'],
     ['Net tickets',stUsd(t.netTickets),''],
