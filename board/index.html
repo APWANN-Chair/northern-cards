@@ -142,6 +142,19 @@ const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
 let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=false,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
 const CACHE='apwa-board-cache';
 const ACCESS_MODE=typeof CK==='string'&&CK.startsWith('/api/board');
+// On a computer, email links open a new message in the chapter Gmail instead of whatever mail app the computer picks.
+// Phones keep their own mail app.
+function gmailUrl(mailto,account){
+  const m=/^mailto:([^?]*)\??(.*)$/.exec(mailto);
+  return 'https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'&view=cm&fs=1&to='+encodeURIComponent(decodeURIComponent(m[1]))+(m[2]?'&'+m[2].replace(/(^|&)subject=/,'$1su='):'');
+}
+function openInGmail(e){
+  const a=e.target&&e.target.closest?e.target.closest('a[href^="mailto:"]'):null;
+  const account=SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
+  if(!a||!account||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
+  e.preventDefault();window.open(gmailUrl(a.getAttribute('href'),account),'_blank','noopener');
+}
+if(document.addEventListener)document.addEventListener('click',openInGmail);
 function boardFetch(op,payload){
   if(!ACCESS_MODE)return fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},payload||{}))});
   const base=CK.replace(/\/+$/,'');

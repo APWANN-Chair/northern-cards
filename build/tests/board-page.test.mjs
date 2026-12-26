@@ -1756,3 +1756,31 @@ test('stats attendance counts only luncheons where check-in was used', () => {
   assert.deepEqual({ ...att(rows.slice(1), { luncheons: 1 }) }, { text: '54 / 66', sub: 'checked in / reg' });
   assert.equal(att(rows.slice(0, 1), { luncheons: 1 }).text, '—');
 });
+
+test('board.html: on a computer, email links open the chapter Gmail', () => {
+  const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+  const part = src.slice(src.indexOf('function gmailUrl('), src.indexOf('if(document.addEventListener)document.addEventListener(\'click\',openInGmail)'));
+  const opened = [];
+  let fine = true;
+  const window = { matchMedia: () => ({ matches: fine }), open: (u) => opened.push(new URL(u)) };
+  const SP = { gmailAccount: 'apwann.chair@gmail.com' };
+  const open = new Function('window', 'SP', part + ';return openInGmail')(window, SP);
+  let stopped = 0;
+  const click = (href) => open({ target: { closest: () => (href ? { getAttribute: () => href } : null) }, preventDefault: () => { stopped++; } });
+
+  click('mailto:pat+x@acme.test');
+  click('mailto:a%40b.test?cc=c%40d.test&subject=Head%20count%20%26%20AV&body=Hi%0AThere');
+  const q = opened.map((u) => Object.fromEntries(u.searchParams));
+  assert.equal(opened[0].hostname, 'mail.google.com');
+  assert.deepEqual(q[0], { authuser: 'apwann.chair@gmail.com', view: 'cm', fs: '1', to: 'pat+x@acme.test' });
+  assert.deepEqual([q[1].to, q[1].cc, q[1].su, q[1].body], ['a@b.test', 'c@d.test', 'Head count & AV', 'Hi\nThere']);
+
+  fine = false;
+  click('mailto:a@b.test');
+  fine = true;
+  click('');
+  SP.gmailAccount = '';
+  click('mailto:a@b.test');
+  assert.equal(opened.length, 2, 'phones, other clicks and an unknown account are left alone');
+  assert.equal(stopped, 2);
+});
