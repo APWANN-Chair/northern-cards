@@ -187,6 +187,25 @@ export async function squareFetch(env, path, body, deps = {}) {
   return data;
 }
 
+/** Uploads a picture and makes it the item's main one. */
+export async function setSquarePicture(env, itemId, { bytes, type, name }, deps = {}) {
+  const form = new FormData();
+  form.append('request', JSON.stringify({
+    idempotency_key: crypto.randomUUID(), object_id: itemId, is_primary: true,
+    image: { type: 'IMAGE', id: '#picture', image_data: { name, caption: name } },
+  }));
+  form.append('file', new File([bytes], type === 'image/jpeg' ? 'headshot.jpg' : 'headshot.png', { type }));
+  const res = await (deps.fetchImpl || globalThis.fetch)(`${squareBaseUrl(env)}/catalog/images`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.SQUARE_TOKEN || ''}`, 'Square-Version': SQUARE_VERSION },
+    body: form,
+  });
+  if (!res.ok) {
+    const code = (await res.json().catch(() => ({})))?.errors?.[0]?.code || '';
+    throw new Error(`Square /catalog/images returned ${res.status}${code ? ` ${code}` : ''}`);
+  }
+}
+
 /** Adds a PDF to a Square invoice; the customer can open it on the payment page. */
 export async function attachSquarePdf(env, invoiceId, { filename, data, description }, deps = {}) {
   const form = new FormData();

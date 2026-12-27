@@ -372,7 +372,15 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   const before = structuredClone(item);
   const posted = [];
   let lose = false;
+  let noPicture = false;
+  const pictures = [];
   const square = createHandler({ sheets, rosterLock, events, nowMs: nowSec * 1000, fetchImpl: async (url, init) => {
+    if (String(url).endsWith('/catalog/images')) {
+      if (noPicture) return new Response('{"errors":[{"code":"BAD_REQUEST"}]}', { status: 400 });
+      pictures.push([JSON.parse(init.body.get('request')), init.body.get('file')]);
+      item = { ...item, version: item.version + 1, item_data: { ...item.item_data, image_ids: ['IMG1'] } };
+      return new Response('{}');
+    }
     if (!String(url).includes('/catalog/object')) return fetchImpl(url, init);
     if (init?.method === 'POST') {
       posted.push(JSON.parse(init.body).object);
@@ -393,8 +401,23 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.deepEqual(posted[0], { ...before, item_data: { ...rest, description_html: descriptionHtml(standard) } });
   assert.deepEqual(await kv.get('square-backup:EVT_MAR:7', 'json'), before, 'the old listing is kept');
   assert.equal((await (await send({}, 'EVT_MAR')).json()).test, true, 'an item ID sends everything to that one item');
+  // The headshot: only an approved one, as the main picture, and not offered twice
+  await spkPost('status', { speakerId: 'SPK-101', headshotApproved: false });
+  assert.equal((await (await send({})).json()).headshot, false);
+  assert.equal((await send({ version: '8', headshot: true })).status, 400);
+  assert.equal(pictures.length, 0);
+  await spkPost('status', { speakerId: 'SPK-101', headshotApproved: true });
+  const offer = await (await send({})).json();
+  assert.deepEqual([offer.headshot, offer.headshotSent, offer.hasPicture], [true, false, false]);
+  noPicture = true;
+  assert.match((await (await send({ version: '8', headshot: true })).json()).error, /headshot was not: Square \/catalog\/images returned 400/);
+  noPicture = false;
+  assert.equal((await send({ version: '9', headshot: true })).status, 200, 'a new main picture is not reported as an unexpected change');
+  assert.deepEqual([pictures[0][0].object_id, pictures[0][0].is_primary, pictures[0][1].type, pictures[0][1].size], ['EVT_MAR', true, 'image/jpeg', VALID_JPEG.length]);
+  const again = await (await send({})).json();
+  assert.deepEqual([again.version, again.headshotSent, again.hasPicture], ['11', true, true]);
   lose = true;
-  assert.match((await (await send({ version: '8' })).json()).error, /also changed: variations\.V1/);
+  assert.match((await (await send({ version: '11' })).json()).error, /also changed: variations\.V1/);
   assert.deepEqual(squareChanges(before, { ...before, version: 9, item_data: { ...before.item_data, description_html: 'x', ecom_visibility: 'UNINDEXED', tax_ids: ['T'] } }), ['ecom_visibility (HIDDEN → UNINDEXED)']);
   assert.deepEqual(squareChanges({ a: ['x', 'y'] }, { a: ['y', 'x'] }), [], 'order does not matter');
   await spkPost('status', { speakerId: 'SPK-101', status: 'Proposed' });
