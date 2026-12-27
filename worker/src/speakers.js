@@ -544,10 +544,22 @@ const squareProblem = (err) => (/returned 40[13]\b/.test(err?.message)
   ? 'Square did not allow it. The Square token needs the ITEMS_READ and ITEMS_WRITE permissions.'
   : /VERSION_MISMATCH|returned 409\b/.test(err?.message) ? 'The Square listing changed. Please try again.' : err?.message || 'Square is not available');
 
-// Everything about the item except its description, to check that a send changed nothing else.
-const ticketsOf = (item) => JSON.stringify([item?.item_data?.name, item?.item_data?.product_type, (item?.item_data?.variations || [])
-  .map((v) => [v.id, v.item_variation_data?.name, v.item_variation_data?.price_money?.amount, v.is_deleted === true])
-  .sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+// What a send is meant to change, and what Square stamps on every save.
+const EXPECTED = new Set(['version', 'updated_at', 'description', 'description_html', 'description_plaintext']);
+
+/** Every other field that differs between two copies of a Square item, as "path (before → after)". */
+export function squareChanges(before, after, path = '') {
+  if (Array.isArray(before) || Array.isArray(after)) {
+    const byKey = (list) => Object.fromEntries((list || []).map((v) => (v && typeof v === 'object' ? [v.id || JSON.stringify(v), v] : [v, v])));
+    return squareChanges(byKey(before), byKey(after), path);
+  }
+  if ((before && typeof before === 'object') || (after && typeof after === 'object')) {
+    return [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
+      .filter((k) => !EXPECTED.has(k))
+      .flatMap((k) => squareChanges(before?.[k], after?.[k], path ? `${path}.${k}` : k));
+  }
+  return before === after ? [] : [`${path.replace(/^item_data\./, '')} (${before ?? 'none'} → ${after ?? 'none'})`];
+}
 
 /**
  * POST /api/board/speakers/square: without "version", returns the Square listing's text now and the text it would get.
@@ -576,7 +588,7 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
     const was = object.item_data.description_html || object.item_data.description || '';
     if (body.version === undefined) {
       return jsonResponse({
-        ok: true, test: mode === 'test', name: object.item_data.name || '', version: String(object.version),
+        ok: true, test: mode === 'test', name: object.item_data.name || '', visibility: object.item_data.ecom_visibility || '', version: String(object.version),
         current: object.item_data.description_plaintext || was.replace(/<br\s*\/?>/gi, '').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ''), next: text,
       }, 200, BOARD_HEADERS);
     }
@@ -590,9 +602,10 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
       object: { ...object, item_data: { ...itemData, description_html: descriptionHtml(text) } },
     }, deps);
     const { object: after } = await squareFetch(env, path, null, deps);
-    if (ticketsOf(after) !== ticketsOf(object)) {
-      console.error(`Square item ${itemId} changed beyond its description; backup square-backup:${itemId}:${object.version}`);
-      return fail('The description was sent, but something else on the Square event changed too. Check its tickets in Square now.', 502);
+    const changed = squareChanges(object, after);
+    if (changed.length) {
+      console.error(`Square item ${itemId} changed beyond its description: ${changed.join('; ')}; backup square-backup:${itemId}:${object.version}`);
+      return fail(`The description was sent, but Square also changed: ${changed.slice(0, 5).join('; ')}. Check the event in Square now.`, 502);
     }
     console.log(`Square description of ${itemId} updated by ${auth.email}`);
     return jsonResponse({ ok: true, name: object.item_data.name || '' }, 200, BOARD_HEADERS);

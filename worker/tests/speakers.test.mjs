@@ -18,7 +18,7 @@ import {
 import { getHeadcount } from '../src/headcount.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { descriptionHtml, moveSpeakersToEvents, speakerEmail } from '../src/speakers.js';
+import { descriptionHtml, moveSpeakersToEvents, speakerEmail, squareChanges } from '../src/speakers.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -368,7 +368,7 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.equal((await spkPost('description', { speakerId: 'SPK-101', description: 'x' }, {})).status, 401);
 
   // Send to Square: only the description changes, after a comparison, and never on a listing that moved on
-  let item = { type: 'ITEM', id: 'EVT_MAR', version: 7, present_at_all_locations: true, item_data: { name: 'March Luncheon', product_type: 'EVENT', description: 'Old', description_html: '<p>Old</p>', description_plaintext: 'Old', tax_ids: ['T'], variations: [{ type: 'ITEM_VARIATION', id: 'V1', version: 7, item_variation_data: { name: 'Member', price_money: { amount: 3500, currency: 'USD' } } }] } };
+  let item = { type: 'ITEM', id: 'EVT_MAR', version: 7, present_at_all_locations: true, item_data: { name: 'March Luncheon', product_type: 'EVENT', ecom_visibility: 'HIDDEN', event: { start_at: '2027-03-18T18:30:00Z' }, description: 'Old', description_html: '<p>Old</p>', description_plaintext: 'Old', tax_ids: ['T'], variations: [{ type: 'ITEM_VARIATION', id: 'V1', version: 7, item_variation_data: { name: 'Member', price_money: { amount: 3500, currency: 'USD' } } }] } };
   const before = structuredClone(item);
   const posted = [];
   let lose = false;
@@ -394,7 +394,9 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.deepEqual(await kv.get('square-backup:EVT_MAR:7', 'json'), before, 'the old listing is kept');
   assert.equal((await (await send({}, 'EVT_MAR')).json()).test, true, 'an item ID sends everything to that one item');
   lose = true;
-  assert.match((await (await send({ version: '8' })).json()).error, /Check its tickets/);
+  assert.match((await (await send({ version: '8' })).json()).error, /also changed: variations\.V1/);
+  assert.deepEqual(squareChanges(before, { ...before, version: 9, item_data: { ...before.item_data, description_html: 'x', ecom_visibility: 'UNINDEXED', tax_ids: ['T'] } }), ['ecom_visibility (HIDDEN → UNINDEXED)']);
+  assert.deepEqual(squareChanges({ a: ['x', 'y'] }, { a: ['y', 'x'] }), [], 'order does not matter');
   await spkPost('status', { speakerId: 'SPK-101', status: 'Proposed' });
   assert.equal((await send({})).status, 400, 'only a Scheduled speaker');
 });
