@@ -2107,10 +2107,11 @@ function certHtml(st){
   const near=certSaid(st),said=st.at?'':near;   // next to the button that was pressed
   if(!d)return st.busy?'<p class="small">Loading certificates…</p>':said+'<div class="b"><button class="act" data-do="reload">Try again</button></div>';
   if(!d.events.length)return said+'<p class="addr">No one is checked in for a luncheon yet. Tick people on the Attendees tab, then come back here.</p>';
-  let out='<div class="ct"><label>Luncheon<select id="ct-ev"'+off+'>'+d.events.map(e=>'<option value="'+esc(e.id)+'"'+(e.id===st.ev?' selected':'')+'>'+esc(certDay(e.date)+' · '+e.name+' · '+(e.rows?e.made+' made, '+e.left+' to do':e.checkedIn+' checked in'))+'</option>').join('')+'</select></label></div>';
+  let out='<div class="ct"><label>Luncheon<select id="ct-ev"'+off+'>'+d.events.map(e=>'<option value="'+esc(e.id)+'"'+(e.id===st.ev?' selected':'')+'>'+esc(certDay(e.date)+' · '+e.name+' · '+(e.archived?'archived':e.rows?e.made+' made, '+e.left+' to do':e.checkedIn+' checked in'))+'</option>').join('')+'</select></label></div>';
   if(!d.ready)out+='<p class="notice">Certificates are not set up yet. In the Luncheon Registration Sheet, choose APWA PDH, then Set up certificates.</p>';
   if(!d.event)return out+said;
-  const ev=d.event,g=certGroups(d.people),rows=d.people.length,wait=d.waiting.length,todo=certTodo(d).length;
+  if(d.event.archived&&!st.open.old)return out+'<p class="notice">This luncheon is archived. Reopen it to make a certificate again or add someone who was missed. Its archive Sheet stays as it is.</p><div class="ct"><button class="go" data-do="reopen"'+off+'>Reopen this luncheon</button></div>'+said;
+  const ev=d.event,g=certGroups(d.people),rows=d.people.length||(ev.archived?1:0),wait=d.waiting.length,todo=certTodo(d).length;
   // 1. Details and the list of people
   out+='<details data-open="det"'+((st.open.det==null?!rows||wait:st.open.det)?' open':'')+'><summary>Luncheon details</summary><p class="small">Printed on every certificate.'+(ev.fromSquare?' Filled in from the event on Square.':'')+' Hours or a topic changed for one person stay as they are.</p><div class="ct">'
     +certField(st,'ct-d-topic','Presentation topic',ev.topic)+certField(st,'ct-d-speaker','Speaker',ev.speaker)
@@ -2189,6 +2190,7 @@ async function certDo(st,what,i){
   }
   if(what==='redo'&&!confirm('Make the certificate for '+p.name+' again? It keeps its number. Delete the earlier Gmail draft, or tell them which copy to keep if it was sent.'))return;
   if(what==='skip'||what==='unskip'||what==='redo')return certAsk(st,Object.assign({do:'status',action:what},who));
+  if(what==='reopen'){if(await certAsk(st,{do:'reopen'})){st.open.old=true;st.open.add=!st.data.people.length;certDraw(st)}return}
   if(what==='approve')return certAsk(st,{do:'approve',rows:[who]});
   if(what==='approve-all'){
     const list=certOkable(certGroups(st.data.people)),noMail=list.filter(x=>!x.emailOk).length;
