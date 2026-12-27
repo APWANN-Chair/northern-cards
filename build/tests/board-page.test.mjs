@@ -1273,7 +1273,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
     .replace('/*SPONSOR_MONTHS*/[]', JSON.stringify([{ id: 'm209903', name: 'March 2099 luncheon', when: '', end: '2099-04-01T08:00:00Z' }]))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkIcsText };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spkNewEvent };');
 
   const ctx = vm.createContext({
     location: { hostname: 'apwann.org', hash: '#speakers', protocol: 'https:', assign() {} },
@@ -1422,7 +1422,16 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   evSelects[0].value = 'm209903';
   await evSelects[0].onchange();
   assert.equal(JSON.parse(calls.filter(c => c.url === '/api/board/speakers/status').pop().init.body).eventName, 'March 2099 luncheon');
-  assert.deepEqual([squareBtns.length, icsBtns.length], [0, 0], 'not in Square yet');
+  assert.deepEqual([squareBtns.length, icsBtns.length], [1, 0], 'not in Square yet: a link can be sent, but there is no invite');
+  assert.match(spkListEl.innerHTML, /APWA Northern Nevada March 2099 Luncheon[\s\S]*Thursday, March 19, 2099[\s\S]*id="spk-link-0"/);
+  assert.equal(b.spkNewEvent('m202701').date, 'Thursday, January 21, 2027');
+  assert.equal(b.spkNewEvent('EV1'), null);
+  getEl('#spk-link-0').value = ' https://app.squareup.com/dashboard/items/library/ABCDEFGHJKLMNPQRSTUVWX23 ';
+  await squareBtns[0].onclick();
+  const linkCall = calls.filter(c => c.url === '/api/board/speakers/square').pop();
+  assert.deepEqual(JSON.parse(linkCall.init.body), { speakerId: 'spk-1', link: 'https://app.squareup.com/dashboard/items/library/ABCDEFGHJKLMNPQRSTUVWX23' });
+  calls.splice(calls.indexOf(linkCall), 1);
+  getEl('#spk-link-0').value = '';
   evSelects[0].value = 'EV1';
   await evSelects[0].onchange();
 
