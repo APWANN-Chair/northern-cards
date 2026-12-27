@@ -24,6 +24,7 @@ export function base64UrlDecode(str) {
 
 export function base64Encode(input) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();   // built in, and much quicker for pictures
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);

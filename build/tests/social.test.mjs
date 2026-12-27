@@ -13,6 +13,10 @@ import {
   buildLuncheonCaption,
   buildJobsCaption,
   buildPromoManifest,
+  buildSharePage,
+  fetchEventPhoto,
+  placeText,
+  sharePath,
   buildCardSpecs,
   uploadToR2,
   sendDraftEmail,
@@ -93,7 +97,7 @@ test('buildLuncheonCaption: formats event details, speaker/topic, sponsors, regi
   assert.match(caption, /APWA Northern Nevada January 2027 Luncheon/);
   assert.match(caption, /^Join us for the APWA Northern Nevada January 2027 Luncheon!/);
   assert.match(caption, /When: Thu, Jan 21/);
-  assert.match(caption, /Where: 3800 South Virginia Street, Reno, NV 89502/);
+  assert.match(caption, /Where: Atlantis Casino Resort Spa, 3800 South Virginia Street, Reno, NV 89502/);
   assert.match(caption, /Topic: Critical Infrastructure in the Face of Water Scarcity/);
   assert.match(caption, /Speaker: Doa Ross, PE/);
   assert.match(caption, /Register: https:\/\/apwa-northern-nevada\.square\.site\/product\/jan-2027\/EV1/);
@@ -262,8 +266,8 @@ test('social.html template contains required branding, layouts, and PROMO_DATA p
   assert.match(html, /628px/);
   assert.match(html, /1080px/);
   assert.match(html, /\.\.\/assets\/logo\.png/);
-  assert.match(html, /\.\.\/Register_QR_NorthernBranch\.png/);
-  assert.match(html, /Public Works &amp; Engineering Jobs in Northern Nevada/);
+  assert.match(html, /registerQrDataUrl/);
+  assert.match(html, /Northern Nevada Public Works Jobs/);
 });
 
 test('buildCardSpecs and social.html renderJobs format object salaries without [object Object]', () => {
@@ -285,10 +289,33 @@ test('buildCardSpecs and social.html renderJobs format object salaries without [
   );
   const rootEl = { innerHTML: '' };
   vm.runInNewContext(js, {
-    document: { getElementById: (id) => (id === 'root' ? rootEl : null) },
+    document: { getElementById: (id) => (id === 'root' ? rootEl : null), querySelector: () => null },
   });
   assert.doesNotMatch(rootEl.innerHTML, /\[object Object\]/);
   assert.match(rootEl.innerHTML, /\$95,000 - \$120,000/);
   assert.match(rootEl.innerHTML, /\$100000–\$130000/);
   assert.match(rootEl.innerHTML, /\$75k-\$90k/);
+});
+
+test('each luncheon has its own registration page, with the promo card as its preview', () => {
+  const ev = { id: 'EV1', name: 'APWA Northern Nevada "Jan" Luncheon', start: '2027-01-21T19:30:00.000Z', when: 'Thu, Jan 21 · 11:30 AM', where: '3800 South Virginia Street, Reno, NV 89502', url: 'https://apwa-northern-nevada.square.site/ev1' };
+  assert.equal(sharePath(ev), 'register/2027-01-21/');
+  assert.equal(sharePath({ start: '2027-01-22T03:00:00Z' }), 'register/2027-01-21/', 'the Pacific date');
+  assert.equal(placeText('3800 S. Virginia St., Reno'), 'Atlantis Casino Resort Spa, 3800 S. Virginia St., Reno');
+  assert.equal(placeText('1 Main St, Sparks'), '1 Main St, Sparks');
+  const page = buildSharePage(ev, { topic: 'Water' });
+  assert.match(page, /og:image" content="https:\/\/apwann\.org\/social\/luncheon-EV1-wide\.png"/);
+  assert.match(page, /og:title" content="Water \| APWA Northern Nevada &quot;Jan&quot; Luncheon"/);
+  assert.match(page, /"https:\/\/apwa-northern-nevada\.square\.site\/ev1":'\/register\/'/);
+  const m = buildPromoManifest({ events: [ev], shareVersion: 'abc123' });
+  assert.match(m.items[0].caption, /Register: https:\/\/apwann\.org\/register\/2027-01-21\/\?v=abc123/);
+});
+
+test('fetchEventPhoto reads the Square page picture and gives up quietly', async () => {
+  const ok = async (u) => (u.endsWith('.jpeg')
+    ? new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/jpeg' } })
+    : new Response('<meta property="og:image" content="https://cdn.test/a.jpeg" />'));
+  assert.equal(await fetchEventPhoto('https://sq.test/ev1', ok), 'data:image/jpeg;base64,AQID');
+  assert.equal(await fetchEventPhoto('https://sq.test/ev1', async () => { throw new Error('down'); }), '');
+  assert.equal(await fetchEventPhoto('', ok), '');
 });

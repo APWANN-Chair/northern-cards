@@ -7,61 +7,58 @@ html,body{margin:0;padding:0;overflow:hidden;font-family:'Barlow',system-ui,-app
 .canvas{display:flex;flex-direction:column;position:relative;background:linear-gradient(155deg,#F7F9FC 0%,#E8EEF6 100%);overflow:hidden}
 .canvas.wide{width:1200px;height:628px}
 .canvas.square{width:1080px;height:1080px}
-.top-bar{height:8px;background:linear-gradient(90deg,#1B3A6B 0%,#0E8FB0 72%,#D9481F 100%);flex-shrink:0}
-.mast{background:#fff;border-bottom:2px solid #D5DCE8;display:flex;align-items:center;justify-content:space-between;padding:16px 36px;flex-shrink:0}
-.square .mast{padding:24px 44px}
-.mast-left{display:flex;align-items:center;gap:18px}
-.mast img{height:58px;display:block}
-.square .mast img{height:72px}
-.brand-kicker{font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:#D9481F}
-.brand-sub{font-size:15px;font-weight:600;color:#1B3A6B;margin-top:2px}
-.pill{background:#1B3A6B;color:#fff;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:8px 16px;border-radius:999px;white-space:nowrap}
-.pill.teal{background:#0E8FB0}
-.body{flex:1;padding:24px 36px 26px;display:flex;gap:24px;min-height:0}
-.square .body{flex-direction:column;padding:30px 44px 34px;gap:24px}
-.main-col{flex:1;display:flex;flex-direction:column;justify-content:space-between;min-width:0;background:#fff;border:1px solid #D5DCE8;border-radius:18px;padding:24px 28px;box-shadow:0 8px 24px rgba(27,58,107,.07)}
-.square .main-col{padding:30px 34px}
-.kicker{font-size:13px;letter-spacing:.13em;text-transform:uppercase;font-weight:700;color:#D9481F;margin-bottom:6px}
-h1{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:44px;line-height:1.02;margin:0;color:#1B3A6B}
-.square h1{font-size:52px}
-.meta{margin-top:14px;display:flex;flex-direction:column;gap:5px}
-.meta-when{font-size:21px;font-weight:700;color:#14233F}
-.meta-where{font-size:17px;font-weight:500;color:#5A6882}
-.square .meta-when{font-size:24px}
-.square .meta-where{font-size:19px}
-.details-box{margin-top:14px;padding:12px 16px;background:#F5F8FC;border-left:5px solid #0E8FB0;border-radius:8px}
-.square .details-box{margin-top:18px;padding:16px 20px}
-.detail-row{font-size:17px;line-height:1.35;margin:3px 0;color:#14233F}
-.square .detail-row{font-size:20px;margin:5px 0}
-.detail-row b{color:#1B3A6B;font-weight:700}
-.sponsors{margin-top:14px;padding-top:12px;border-top:1px solid #D5DCE8;display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
-.sponsors-label{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#D9481F;margin-right:4px}
-.sponsor-chip{display:inline-flex;align-items:center;background:#F5F8FC;border:1px solid #D5DCE8;border-radius:8px;padding:5px 12px;font-size:15px;font-weight:600;color:#1B3A6B}
-.sponsor-logo{height:34px;max-width:140px;object-fit:contain;display:block}
-.side-col{width:290px;background:#1B3A6B;color:#fff;border-radius:18px;padding:24px 22px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex-shrink:0;box-shadow:0 8px 24px rgba(27,58,107,.14)}
-.square .side-col{width:100%;flex-direction:row;justify-content:space-between;padding:22px 32px;text-align:left;gap:24px}
-.qr-wrap{background:#fff;border-radius:14px;padding:12px;width:210px;height:210px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.18)}
-.square .qr-wrap{width:190px;height:190px;padding:10px;flex-shrink:0}
-.qr-wrap img{width:100%;height:100%;display:block;object-fit:contain}
-.side-copy{display:flex;flex-direction:column;align-items:center}
-.square .side-copy{align-items:flex-start;flex:1}
-.cta-title{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:30px;line-height:1.05;margin:16px 0 6px;color:#fff}
-.square .cta-title{font-size:36px;margin:0 0 8px}
-.cta-sub{font-size:15px;color:#CFE6F0;line-height:1.35}
-.square .cta-sub{font-size:18px}
-.cta-url{margin-top:10px;font-size:13px;font-weight:600;color:#7CD6EE;word-break:break-all}
-.square .cta-url{font-size:15px;margin-top:12px}
-.count-badge{display:inline-block;margin-top:10px;background:#0E8FB0;color:#fff;font-size:14px;font-weight:700;padding:5px 12px;border-radius:999px}
-.square .count-badge{font-size:16px;padding:6px 14px}
-.jobs-list{display:flex;flex-direction:column;gap:10px;margin-top:14px}
-.square .jobs-list{gap:14px;margin-top:18px}
-.job-row{padding:10px 14px;background:#F7F9FC;border:1px solid #D5DCE8;border-left:4px solid #0E8FB0;border-radius:10px}
-.square .job-row{padding:14px 18px}
-.job-title{font-size:18px;font-weight:700;color:#1B3A6B;line-height:1.2}
-.square .job-title{font-size:21px}
-.job-meta{font-size:14px;font-weight:500;color:#5A6882;margin-top:3px}
-.square .job-meta{font-size:16px;margin-top:4px}
-.empty-note{font-size:18px;color:#5A6882;margin-top:18px}
+/* Seen at about half size in a LinkedIn feed: nothing under 24px, and the QR code plain and big. */
+.card{display:flex;width:100%;height:100%;background:#fff}
+.photo{flex:none;width:460px;height:100%;background:#D5DCE8;overflow:hidden}
+.photo img{width:100%;height:100%;object-fit:cover;object-position:100% 20%;display:block}
+.right{flex:1;min-width:0;display:flex;flex-direction:column}
+.words{flex:1;min-height:0;padding:26px 36px 18px;display:flex;flex-direction:column}
+.logo{height:76px;align-self:flex-start;display:block}
+h1{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:68px;line-height:1;margin:16px 0 0;color:#1B3A6B}
+.topic{font-size:33px;font-weight:700;line-height:1.16;margin-top:14px;color:#14233F}
+.speaker{font-size:28px;font-weight:600;margin-top:10px;color:#C23D17}
+.sponsors{margin-top:auto;padding-top:10px;display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;font-size:24px;font-weight:600;color:#1B3A6B}
+.sponsors-label{color:#5A6882}
+.sponsor-chip{display:inline-flex;align-items:center}
+.sponsor-logo{height:44px;max-width:170px;object-fit:contain;display:block}
+.band{flex:none;background:#1B3A6B;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:20px 28px 20px 36px;border-top:8px solid #D9481F}
+.band .big{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-style:italic;font-weight:800;font-size:52px;line-height:1.02}
+.band .mid{font-size:30px;font-weight:700;margin-top:4px}
+.band .low{font-size:25px;font-weight:500;color:#CFE6F0;margin-top:8px;line-height:1.2}
+.band .url{font-size:26px;font-weight:700;color:#7CD6EE;margin-top:8px}
+.qr{flex:none;background:#fff;border-radius:12px;padding:10px;text-align:center}
+.qr img{display:block;width:210px;height:210px;image-rendering:pixelated}
+.job{border-left:8px solid #0E8FB0;padding:2px 0 2px 18px;margin-top:16px}
+.job b{display:block;font-size:31px;line-height:1.15;color:#1B3A6B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job span{display:block;font-size:25px;font-weight:500;color:#5A6882;margin-top:2px}
+.empty-note{font-size:30px;color:#5A6882;margin-top:24px}
+.square .card{flex-wrap:wrap;position:relative}
+.square .photo{width:540px;height:700px}
+.square .right{height:100%}
+.square .card.has-photo .right{display:contents}
+.square .card.has-photo .words{height:700px;width:540px;flex:none}
+.square .card.has-photo .band{width:1080px;height:380px}
+.square .words{padding:40px 40px 24px}
+.band .low b{display:block;color:#fff;font-weight:700}
+.kind-jobs.wide .words{padding:22px 36px 0}
+.kind-jobs.wide .logo{height:60px}
+.kind-jobs.wide h1{font-size:60px;margin-top:10px}
+.jobs{display:grid;grid-template-columns:minmax(0,1fr)}
+.kind-jobs.wide .jobs{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:30px}
+.square .logo{height:96px}
+.square h1{font-size:84px;margin-top:26px}
+.kind-jobs.square h1{font-size:72px}
+.square .topic{font-size:42px;margin-top:24px}
+.square .speaker{font-size:36px;margin-top:18px}
+.square .band{padding:28px 44px;height:380px}
+.square .band .big{font-size:74px}
+.square .band .mid{font-size:40px}
+.square .band .low{font-size:31px;margin-top:14px}
+.square .band .url{font-size:33px;margin-top:14px}
+.square .qr img{width:290px;height:290px}
+.square .job{margin-top:20px}
+.square .job b{font-size:39px}
+.square .job span{font-size:31px}
 </style></head><body>
 <div id="root"></div>
 <script>
@@ -82,105 +79,66 @@ function renderSponsor(s) {
   return str ? '<span class="sponsor-chip">' + esc(str) + '</span>' : '';
 }
 
+const qrBox = (src, alt) => src ? '<div class="qr"><img src="' + esc(src) + '" alt="' + esc(alt) + '"></div>' : '';
+
 function renderLuncheon(d) {
   const ev = d.event || {};
   const det = d.details || {};
-  const topic = det.topic || d.topic || '';
-  const speaker = det.speaker || d.speaker || '';
   const sponsors = Array.isArray(d.sponsors) ? d.sponsors : [];
-  const regShort = d.registerLabel || 'apwann.org/register';
-  const detailLines = [];
-  if (topic) detailLines.push('<div class="detail-row"><b>Topic:</b> ' + esc(topic) + '</div>');
-  if (speaker) detailLines.push('<div class="detail-row"><b>Speaker:</b> ' + esc(speaker) + '</div>');
-
-  return {
-    pill: '<div class="pill">Monthly Luncheon</div>',
-    main:
-      '<div>' +
-        '<div class="kicker">Upcoming Branch Event</div>' +
-        '<h1>' + esc(ev.name || 'APWA Northern Nevada Luncheon') + '</h1>' +
-        '<div class="meta">' +
-          (ev.when ? '<div class="meta-when">' + esc(ev.when) + '</div>' : '') +
-          ((ev.where || det.where) ? '<div class="meta-where">' + esc(ev.where || det.where) + '</div>' : '') +
-        '</div>' +
-        (detailLines.length ? '<div class="details-box">' + detailLines.join('') + '</div>' : '') +
-      '</div>' +
-      (sponsors.length
-        ? '<div class="sponsors"><span class="sponsors-label">Thank you to our sponsors</span>' + sponsors.map(renderSponsor).join('') + '</div>'
-        : ''),
-    side:
-      '<div class="qr-wrap"><img src="../Register_QR_NorthernBranch.png" alt="Register QR Code"></div>' +
-      '<div class="side-copy">' +
-        '<div class="cta-title">Register Now</div>' +
-        '<div class="cta-sub">Scan the QR code to reserve your seat and earn PDH credit.</div>' +
-        '<div class="cta-url">' + esc(regShort) + '</div>' +
-      '</div>',
-  };
+  // The logo already says who it is, so the title is just "January 2027 Luncheon".
+  const title = String(ev.name || 'Monthly Luncheon').replace(/^APWA\s+Northern\s+Nevada\s+(Branch\s+)?/i, '');
+  const [day, time] = String(ev.when || '').split(' · ');
+  const photo = safeImg(d.photo);
+  const speaker = det.speaker || d.speaker || '';
+  return '<div class="card' + (photo ? ' has-photo' : '') + '">' +
+    (photo ? '<div class="photo"><img src="' + esc(photo) + '" alt=""></div>' : '') +
+    '<div class="right"><div class="words"><img class="logo" src="../assets/logo.png" alt="">' +
+      '<h1>' + esc(title) + '</h1>' +
+      (det.topic ? '<div class="topic">' + esc(det.topic) + '</div>' : '') +
+      (speaker ? '<div class="speaker">' + esc(speaker) + '</div>' : '') +
+      (sponsors.length ? '<div class="sponsors"><span class="sponsors-label">Sponsored by</span>' + sponsors.map(renderSponsor).join('') + '</div>' : '') +
+    '</div><div class="band"><div>' +
+      (day ? '<div class="big">' + esc(day) + '</div>' : '') +
+      (time ? '<div class="mid">' + esc(time) + '</div>' : '') +
+      (d.place ? '<div class="low">' + esc(d.place).replace(/^([^,\d]+), (?=\d)/, '<b>$1</b>') + '</div>' : '') +
+      '<div class="url">' + esc(d.registerLabel || 'apwann.org/register') + '</div>' +
+    '</div>' + qrBox(safeImg(d.registerQrDataUrl), 'Register') + '</div></div></div>';
 }
 
-function formatSalary(s) {
-  if (!s) return '';
-  if (typeof s === 'string' || typeof s === 'number') return String(s).trim();
-  if (typeof s === 'object') {
-    const raw = s.display || s.text || s.range || '';
-    if (raw) return String(raw).trim();
-    if (s.min != null && s.max != null) return '$' + s.min + '–$' + s.max;
-  }
-  return '';
+// "Full-Time Regular – $124,425.60 – $151,236.80 Annually" -> "$124,425 – $151,236 a year"
+function shortPay(s) {
+  const text = s && typeof s === 'object' ? s.display || s.text || s.range || (s.min != null && s.max != null ? '$' + s.min + '–$' + s.max : '') : s;
+  const pay = String(text || '').replace(/^[^$]*(?=\$)/, '').replace(/(\d,\d{3})\.\d\d/g, '$1')
+    .replace(/\s*(annually|per year|\/\s*yr)\.?/i, ' a year').replace(/\s*(hourly|per hour|\/\s*hr)\.?/i, ' an hour');
+  return /\$/.test(pay) ? pay.trim() : '';
 }
 
 function renderJobs(d) {
   const all = Array.isArray(d.jobs) ? d.jobs : [];
   const total = Number.isFinite(d.totalCount) ? d.totalCount : all.length;
-  const featured = all.slice(0, d.aspect === 'square' ? 5 : 4);   // four fit on the wide card
-  const qr = safeImg(d.jobsQrDataUrl);
-  const urlText = d.jobsBoardLabel || 'apwann.org/jobs';
-
-  const rows = featured.map(j => {
-    const sal = formatSalary(j && j.salary);
-    const meta = [j && j.agency, j && j.location, sal].filter(Boolean).join(' · ');
-    return '<div class="job-row"><div class="job-title">' + esc(j && j.title || '') + '</div>' +
-      (meta ? '<div class="job-meta">' + esc(meta) + '</div>' : '') + '</div>';
-  }).join('');
-
-  return {
-    pill: '<div class="pill teal">' + esc(total) + ' Active Opening' + (total === 1 ? '' : 's') + '</div>',
-    main:
-      '<div>' +
-        '<div class="kicker">Northern Nevada Careers</div>' +
-        '<h1>Public Works &amp; Engineering Jobs in Northern Nevada</h1>' +
-        (featured.length
-          ? '<div class="jobs-list">' + rows + '</div>'
-          : '<div class="empty-note">Check the jobs board for the latest municipal and engineering openings.</div>') +
-      '</div>',
-    side:
-      (qr ? '<div class="qr-wrap"><img src="' + esc(qr) + '" alt="Jobs Board QR Code"></div>' : '') +
-      '<div class="side-copy">' +
-        '<div class="cta-title">View All Openings</div>' +
-        '<div class="cta-sub">Scan to browse all ' + esc(total) + ' active public works &amp; engineering roles.</div>' +
-        '<div class="count-badge">' + esc(total) + ' Active Jobs</div>' +
-        '<div class="cta-url">' + esc(urlText) + '</div>' +
-      '</div>',
-  };
+  const rows = all.slice(0, 4).map(j =>
+    '<div class="job"><b>' + esc(j && j.title || '') + '</b><span>' +
+      esc([j && j.agency, shortPay(j && j.salary)].filter(Boolean).join(' · ')) + '</span></div>').join('');
+  return '<div class="card"><div class="right"><div class="words"><img class="logo" src="../assets/logo.png" alt="">' +
+      '<h1>Northern Nevada Public Works Jobs</h1>' +
+      (rows ? '<div class="jobs">' + rows + '</div>' : '<div class="empty-note">See the jobs board for the latest openings.</div>') +
+    '</div><div class="band"><div>' +
+      '<div class="big">' + esc(total) + ' opening' + (total === 1 ? '' : 's') + ' now</div>' +
+      '<div class="mid">See them all and apply</div>' +
+      '<div class="url">' + esc(d.jobsBoardLabel || 'apwann.org/jobs') + '</div>' +
+    '</div>' + qrBox(safeImg(d.jobsQrDataUrl), 'Jobs board') + '</div></div></div>';
 }
 
 const aspect = DATA.aspect === 'square' ? 'square' : 'wide';
 const kind = DATA.kind === 'jobs' ? 'jobs' : 'luncheon';
-const view = kind === 'jobs' ? renderJobs(DATA) : renderLuncheon(DATA);
 
 document.getElementById('root').innerHTML =
-  '<div class="canvas ' + aspect + ' kind-' + kind + '">' +
-    '<div class="top-bar"></div>' +
-    '<header class="mast">' +
-      '<div class="mast-left">' +
-        '<img src="../assets/logo.png" alt="APWA Northern Nevada">' +
-        '<div><div class="brand-kicker">APWA Nevada Chapter</div><div class="brand-sub">Northern Nevada Branch</div></div>' +
-      '</div>' +
-      view.pill +
-    '</header>' +
-    '<main class="body">' +
-      '<section class="main-col">' + view.main + '</section>' +
-      '<aside class="side-col">' + view.side + '</aside>' +
-    '</main>' +
-  '</div>';
+  '<div class="canvas ' + aspect + ' kind-' + kind + '">' + (kind === 'jobs' ? renderJobs(DATA) : renderLuncheon(DATA)) + '</div>';
+// The picture on the Square page is meant to be the speaker. A wide one is a flyer or a logo, so leave it out.
+const shot = document.querySelector('.photo img');
+if (shot) {
+  const drop = () => { shot.parentNode.remove(); document.querySelector('.card').classList.remove('has-photo'); };
+  shot.onerror = drop;
+  shot.decode().then(() => { if (shot.naturalWidth > shot.naturalHeight * 1.15) drop(); }, drop);
+}
 </script></body></html>
