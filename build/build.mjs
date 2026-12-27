@@ -157,7 +157,7 @@ const pageEvents = events.map(e => {
 });
 const page = read('build/template.html')
   .replace('{{ANALYTICS}}', () => analytics)
-  .replace('{{TERM}}', () => str(cfg.term).replace(/[<&]/g, ''))
+  .replaceAll('{{TERM}}', () => str(cfg.term).replace(/[<&]/g, ''))
   .replace('/*OFFICERS*/[]', () => json(pub))
   .replace('/*EVENTS*/[]', () => json(pageEvents));
 writeIfChanged('index.html', page);
