@@ -1017,7 +1017,7 @@ const CERT_BATCH = 3, CERT_BATCH_MS = 10000;   // small batches: the board shows
 
 function certBoard_(b) {
   try {
-    const run = { 'cert-list': certBoardList_, 'cert-prepare': certBoardPrepare_, 'cert-save': certBoardSave_, 'cert-add': certBoardAdd_, 'cert-status': certBoardStatus_, 'cert-make': certBoardMake_ }[b.op];
+    const run = { 'cert-list': certBoardList_, 'cert-prepare': certBoardPrepare_, 'cert-save': certBoardSave_, 'cert-add': certBoardAdd_, 'cert-status': certBoardStatus_, 'cert-approve': certBoardApprove_, 'cert-make': certBoardMake_ }[b.op];
     if (!run) return { ok: false, error: 'op' };
     const out = run(b) || {};
     out.ok = true;
@@ -1155,6 +1155,20 @@ function certBoardStatus_(b) {
   sh.getRange(i + 1, CERT_C['Status'] + 1).setValue(b.action === 'skip' ? CERT_SKIPPED : '');
   return { message: b.action === 'skip' ? name + ' will not get a certificate.' : b.action === 'unskip' ? name + ' is back on the list.'
     : name + ' can be edited and made again, with the same certificate number. Delete the earlier Gmail draft if it was not sent.' };
+}
+
+// "Looks right": the note asking to check someone (or their missing email) becomes "Checked", kept in the Sheet for the next officer.
+const CERT_CHECKED_RE = /(^|, )checked$/i;
+function certBoardApprove_(b) {
+  const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues();
+  const rows = (Array.isArray(b.rows) ? b.rows : []).map(function (x) { return certFindRow_(v, x || {}); });   // all found before any is changed
+  if (!rows.length) throw new Error('Choose someone first.');
+  rows.forEach(function (i) {
+    const note = String(v[i][CERT_C['Note']] || '').trim();
+    if (String(v[i][CERT_C['Status']] || '').trim() || CERT_CHECKED_RE.test(note)) return;
+    sh.getRange(i + 1, CERT_C['Note'] + 1).setValue(/^(Walk-in|Presenter PDH)$/.test(note) ? note + ', checked' : 'Checked');
+  });
+  return { message: rows.length === 1 ? String(v[rows[0]][CERT_C['Name']]) + ' is marked as checked.' : rows.length + ' people are marked as checked.' };
 }
 
 // Makes the next few certificates of the event. The board asks again until none are left, or a batch makes nothing.

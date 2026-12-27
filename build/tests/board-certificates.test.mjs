@@ -65,6 +65,20 @@ test('people are grouped: missing emails and notes first, then ready, finished a
   assert.match(b.html(), /authuser=chapter%2Bx#drafts/);
 });
 
+test('looks right: one press approves one person or the whole group; a row that cannot be made needs an edit', async () => {
+  const b = board(() => list([person('Seat', { row: 3, note: 'confirm their email' }), person('Nomail', { row: 4, email: '', emailOk: false }), person('Nohours', { problem: 'no PDH hours' }), person('Seen', { email: '', emailOk: false, note: 'Walk-in, checked' })]));
+  await b.t.showCertificates();
+  const check = b.html().split('<h2>')[1];
+  assert.deepEqual([...check.matchAll(/data-do="approve"[^>]*>([^<]+)/g)].map((m) => m[1]), ['Looks right', 'OK without email']);
+  assert.match(b.html().split('<h2>')[2], /^Ready[\s\S]*>Seen</);
+  assert.match(check, /All 2 look right/);
+  await b.t.certDo(b.t.state(), 'approve', 0);
+  assert.deepEqual([b.asked.at(-1).do, b.asked.at(-1).rows], ['approve', [{ row: 3, rowKey: 'EV2|Seat' }]]);
+  await b.t.certDo(b.t.state(), 'approve-all');
+  assert.match(b.confirms.at(-1), /1 person has no usable email/);
+  assert.deepEqual(b.asked.at(-1).rows.map((r) => r.row), [3, 4]);
+});
+
 test('edit, leave out, put back, make again and add send the right person', async () => {
   const b = board(() => list([person('Ann', { row: 5 }), person('Off', { row: 6, status: 'Skipped' }), person('Done', { row: 7, status: 'Gmail draft saved' })]));
   await b.t.showCertificates();

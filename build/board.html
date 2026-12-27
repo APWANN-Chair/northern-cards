@@ -2068,11 +2068,13 @@ const certDay=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'sh
 const certN=(n,one,many)=>n+' '+(n===1?one:many||one+'s');
 const certTodo=d=>(d.people||[]).filter(p=>!p.status&&!p.problem);
 const CERT_DETAIL={topic:'ct-d-topic',speaker:'ct-d-speaker',pdh:'ct-d-pdh',date:'ct-d-date',location:'ct-d-location'};
+const CERT_CHECKED=/(^|, )checked$/i;   // an officer pressed Looks right
 function certGroups(people){
   const g={check:[],ready:[],done:[],skip:[]};
-  (people||[]).forEach((p,i)=>g[p.status==='Skipped'?'skip':p.status?'done':p.problem||!p.emailOk||(p.note&&!/^(Walk-in|Presenter PDH)$/.test(p.note))?'check':'ready'].push([p,i]));
+  (people||[]).forEach((p,i)=>g[p.status==='Skipped'?'skip':p.status?'done':p.problem||(!CERT_CHECKED.test(p.note)&&(!p.emailOk||(p.note&&!/^(Walk-in|Presenter PDH)$/.test(p.note))))?'check':'ready'].push([p,i]));
   return g;
 }
+const certOkable=g=>g.check.map(x=>x[0]).filter(p=>!p.problem);   // a row that cannot be made needs an edit, not an approval
 // The value of a field on the page: what was typed, else what was saved.
 const certVal=(st,id,saved)=>id in st.typed?st.typed[id]:saved==null?'':String(saved);
 function certField(st,id,label,saved,type,attrs){
@@ -2089,7 +2091,7 @@ function certPersonHtml(st,p,i,kind){
     +(kind==='check'||kind==='ready'?(p.problem?'<span class="badge-warn">Cannot be made: '+esc(p.problem)+'</span> ':'')+(!p.emailOk?'<span class="badge-warn">'+(p.email?'Email looks wrong':'No email')+'</span>':''):'')
     +(p.note&&kind!=='done'?'<div class="mt note">'+esc(p.note)+'</div>':'')
     +(kind==='done'?'<div class="mt note">'+(/^PDF only/.test(p.status)?'<span class="badge-warn">'+esc(p.status)+'</span>':esc(p.status))+(p.certId?' · '+esc(p.certId):'')+'</div>':'')
-    +'<div class="b">'+(kind==='skip'?btn('unskip','Put back'):kind==='done'?(p.pdf?'<a class="act" href="'+esc(p.pdf)+'" target="_blank" rel="noopener noreferrer">Open PDF</a>':'')+btn('redo','Make again…'):btn('edit','Edit')+btn('skip','Leave out'))+'</div></div>';
+    +'<div class="b">'+(kind==='skip'?btn('unskip','Put back'):kind==='done'?(p.pdf?'<a class="act" href="'+esc(p.pdf)+'" target="_blank" rel="noopener noreferrer">Open PDF</a>':'')+btn('redo','Make again…'):(kind==='check'&&!p.problem?btn('approve',p.emailOk?'Looks right':'OK without email'):'')+btn('edit','Edit')+btn('skip','Leave out'))+'</div></div>';
 }
 function certHtml(st){
   const d=st.data,off=st.busy?' disabled':'';
@@ -2116,10 +2118,10 @@ function certHtml(st){
     if(g.done.length&&!st.run)out+='<a class="act" href="https://mail.google.com/mail/'+(d.gmailAccount?'?authuser='+encodeURIComponent(d.gmailAccount):'')+'#drafts" target="_blank" rel="noopener noreferrer">Open Gmail drafts</a>';
     // 3. People
     [['check','Check these first'],['ready','Ready'],['done','Finished'],['skip','Left out']].forEach(k=>{
-      if(g[k[0]].length)out+='<h2>'+k[1]+'<span>'+g[k[0]].length+'</span></h2><div class="ct-list">'+g[k[0]].map(x=>certPersonHtml(st,x[0],x[1],k[0])).join('')+'</div>';
+      if(g[k[0]].length)out+='<h2>'+k[1]+'<span>'+g[k[0]].length+'</span></h2>'+(k[0]==='check'&&certOkable(g).length>1?'<div class="b" style="margin-bottom:10px"><button class="act" data-do="approve-all"'+off+'>All '+certOkable(g).length+' look right</button></div>':'')+'<div class="ct-list">'+g[k[0]].map(x=>certPersonHtml(st,x[0],x[1],k[0])).join('')+'</div>';
     });
     const pres=certVal(st,'ct-a-kind','walkin')==='presenter';
-    out+='<details data-open="add"'+(st.open.add?' open':'')+'><summary>Add a walk-in or the presenter</summary><div class="ct"><label>Who<select id="ct-a-kind"'+off+'><option value="walkin">Walk-in</option><option value="presenter"'+(pres?' selected':'')+'>Presenter</option></select></label>'
+    out+='<details data-open="add"'+(st.open.add?' open':'')+'><summary>Add someone: missed, walk-in or presenter</summary><div class="ct"><label>Who<select id="ct-a-kind"'+off+'><option value="walkin">Attendee (missed or walk-in)</option><option value="presenter"'+(pres?' selected':'')+'>Presenter</option></select></label>'
       +certField(st,'ct-a-name','Name on the certificate',pres?ev.speaker:'')+certField(st,'ct-a-email','Email','','email')+certField(st,'ct-a-topic','Topic',ev.topic)
       +'<div class="ct-2">'+certField(st,'ct-a-pdh','PDH hours',ev.pdh,'number',CERT_HRS)+'</div><button class="go" data-do="add"'+off+'>Add</button></div></details>';
   }else out+=said;
@@ -2178,6 +2180,12 @@ async function certDo(st,what,i){
   }
   if(what==='redo'&&!confirm('Make the certificate for '+p.name+' again? It keeps its number. Delete the earlier Gmail draft, or tell them which copy to keep if it was sent.'))return;
   if(what==='skip'||what==='unskip'||what==='redo')return certAsk(st,Object.assign({do:'status',action:what},who));
+  if(what==='approve')return certAsk(st,{do:'approve',rows:[who]});
+  if(what==='approve-all'){
+    const list=certOkable(certGroups(st.data.people)),noMail=list.filter(x=>!x.emailOk).length;
+    if(noMail&&!confirm('Approve all '+list.length+'? '+certN(noMail,'person has','people have')+' no usable email and will get a PDF only.'))return;
+    return certAsk(st,{do:'approve',rows:list.map(x=>({row:x.row,rowKey:x.rowKey}))});
+  }
   if(what==='make'){
     const unsaved=Object.keys(CERT_DETAIL).some(k=>certVal(st,CERT_DETAIL[k],ev[k])!==String(ev[k]==null?'':ev[k]));
     if(unsaved||st.edit){st.msg='';st.err=st.edit?'Save or cancel the person you are editing first.':'Save the luncheon details first, or reload the page to drop the change.';return certDraw(st)}
