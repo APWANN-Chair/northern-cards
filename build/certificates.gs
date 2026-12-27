@@ -470,7 +470,8 @@ function certDetails_() {
 }
 
 // Called from the Prepare dialog. Adds checked-in people not yet listed for the event, and updates the event
-// details on rows not yet issued. Returns a message for the dialog.
+// details on rows not yet issued. With f.was (the details before, from the board), a value that differs from them was typed for that
+// one person and is kept. Returns a message for the dialog.
 function certPrepare(f) {
   f = f || {};
   const topic = String(f.topic || '').trim(), speaker = String(f.speaker || '').trim(), location = String(f.location || '').trim();
@@ -500,7 +501,11 @@ function certPrepare(f) {
       emails++;
     }
     sh.getRange(i + 1, CERT_C['Date'] + 1).setValue(date);
-    sh.getRange(i + 1, CERT_C['PDH'] + 1, 1, 4).setValues([[pdh, topic, speaker, location].map(certText_)]);
+    const vals = [[pdh, 'PDH', 'pdh'], [topic, 'Topic', 'topic'], [speaker, 'Speaker', 'speaker'], [location, 'Location', 'location']].map(function (x) {
+      const cell = v[i][CERT_C[x[1]]], old = String(cell == null ? '' : cell).trim();
+      return f.was && old && old !== String(f.was[x[2]]).trim() ? cell : x[0];
+    });
+    sh.getRange(i + 1, CERT_C['PDH'] + 1, 1, 4).setValues([vals.map(certText_)]);
     updated++;
   }
   const add = people.filter(function (p) { return !have[p.attendeeId]; }).map(function (p) {
@@ -804,7 +809,8 @@ function certWriteSnapshot_(ev, roMine, ckMine, certMine) {
     }
   }
   const pdhIssued = certMine.filter(function (r) {
-    return String(r[CERT_C['Status']] || '').trim() || String(r[CERT_C['Cert ID']] || '').trim();
+    const st = String(r[CERT_C['Status']] || '').trim();
+    return st !== CERT_SKIPPED && (st || String(r[CERT_C['Cert ID']] || '').trim());
   }).length;
   const sh = certTab_(CERT_SNAPSHOTS_TAB, CERT_SNAPSHOTS_HEAD);
   const v = sh.getDataRange().getValues();
@@ -999,6 +1005,183 @@ function certMake_(drafts) {
     (prepNotes.length ? '\n\nCould not add: ' + prepNotes.join('; ') : '') +
     (problems.length ? '\n\nSkipped:\n' + problems.join('\n') + '\n\nFix those rows and run it again; finished rows are not redone.' : ''),
     ui.ButtonSet.OK);
+}
+
+// ---------- The board page (apwann.org/board, Certificates tab) ----------
+// This file is also part of the "APWA Check-In" project, whose web app passes the board's cert-* requests here (checkin.gs checks
+// the key first). They work on the same Certificates tab as the menu, so the menu can finish what the board started and back.
+
+const CERT_SKIPPED = 'Skipped';           // a Status: this person gets no certificate
+const CERT_BATCH = 3, CERT_BATCH_MS = 10000;   // small batches: the board shows progress, and check-ins wait only briefly
+
+function certBoard_(b) {
+  try {
+    const run = { 'cert-list': certBoardList_, 'cert-prepare': certBoardPrepare_, 'cert-save': certBoardSave_, 'cert-add': certBoardAdd_, 'cert-status': certBoardStatus_, 'cert-make': certBoardMake_ }[b.op];
+    if (!run) return { ok: false, error: 'op' };
+    const out = run(b) || {};
+    out.ok = true;
+    return Object.assign(out, certBoardView_(String(b.eventId || '')));
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    return { ok: false, error: /permission|authori[sz]ation/i.test(msg)
+      ? 'Google has not approved making certificates here yet. Open the APWA Check-In project at script.google.com, run setup, and allow access to Google Docs. (' + msg.slice(0, 200) + ')' : msg };
+  }
+}
+function certBoardList_() { return {}; }
+
+// The rows of one event on the Certificates tab: [{ i, r }], i = index in v (Sheet row i + 1).
+function certEventRows_(v, eventId) {
+  const out = [];
+  for (let i = 1; i < v.length; i++) if (String(v[i][CERT_C['Event ID']]) === eventId) out.push({ i: i, r: v[i] });
+  return out;
+}
+// Tells rows apart when the Sheet was sorted or edited since the board loaded it.
+function certRowKey_(r) { return ['Event ID', 'Attendee ID', 'Name', 'Email'].map(function (c) { return String(r[CERT_C[c]]); }).join('|'); }
+function certFindRow_(v, b) {
+  const i = Number(b.row) - 1, key = String(b.rowKey || '');
+  if (i > 0 && v[i] && certRowKey_(v[i]) === key) return i;
+  const hit = [];
+  for (let k = 1; k < v.length; k++) if (certRowKey_(v[k]) === key) hit.push(k);
+  if (hit.length !== 1) throw new Error('That person\'s row was changed in the Sheet. Reload the list and try again.');
+  return hit[0];
+}
+
+// An event's details: what most of its rows say (one person's own topic or hours do not count), else Square, else PDH Settings.
+function certEventInfo_(eventId, rows, checks) {
+  const s = certSettings_();
+  const most = function (col, text) {
+    const n = {}; let best = '';
+    rows.forEach(function (x) { const t = text(x.r[CERT_C[col]]); if (t) { n[t] = (n[t] || 0) + 1; if (!best || n[t] > n[best]) best = t; } });
+    return best;
+  };
+  const str = function (x) { return x == null ? '' : String(x).trim(); };
+  const ck = checks.filter(function (e) { return e.id === eventId; })[0] || {};
+  const d = rows.length ? {} : certDetails_()[eventId] || {};
+  return {
+    id: eventId,
+    name: most('Event', str) || ck.name || '',
+    date: most('Date', function (x) { return x && certIsDate_(certDate_(x)) ? certDay_(x) : ''; }) || (/^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : ck.date || ''),
+    topic: most('Topic', str) || str(d.topic),
+    speaker: rows.length ? most('Speaker', str) : str(d.speaker),
+    pdh: Number(most('PDH', str)) || (d.pdh > 0 ? Number(d.pdh) : Number(s['Default PDH']) || 1),
+    location: most('Location', str) || str(d.where) || str(s['Default location']),
+    fromSquare: !rows.length && !!d.topic,
+  };
+}
+
+// Everything the tab shows: the events, and for one of them its details, its rows, and who is checked in but not listed yet.
+function certBoardView_(eventId) {
+  const s = certSettings_();
+  const v = certTab_(CERT_TAB, CERT_HEAD).getDataRange().getValues(), ck = certValues_('Check-ins');
+  const checks = certEventsFromChecks_(ck);
+  const by = {}, events = [];
+  const add = function (e) { by[e.id] = { id: e.id, name: e.name, date: e.date, checkedIn: e.count || 0, rows: 0, made: 0, left: 0 }; events.push(by[e.id]); };
+  checks.forEach(add);
+  for (let i = 1; i < v.length; i++) {
+    const r = certRowObj_(v[i]);
+    if (!r.eventId) continue;
+    if (!by[r.eventId]) add({ id: r.eventId, name: r.event, date: r.date && certIsDate_(r.date) ? certDay_(r.date) : '' });
+    const e = by[r.eventId];
+    e.rows++;
+    if (!r.status) e.left++; else if (r.status !== CERT_SKIPPED) e.made++;
+  }
+  events.sort(function (a, b) { return b.date.localeCompare(a.date); });
+  const out = { ready: !!(certIdOf_(s['Template document']) && certIdOf_(s['Certificates folder'])), events: events };
+  if (!eventId) return out;
+  const rows = certEventRows_(v, eventId), have = {};
+  rows.forEach(function (x) { have[String(x.r[CERT_C['Attendee ID']])] = true; });
+  out.event = certEventInfo_(eventId, rows, checks);
+  out.people = rows.map(function (x) {
+    const r = certRowObj_(x.r), link = String(x.r[CERT_C['PDF']] || '');
+    return {
+      row: x.i + 1, rowKey: certRowKey_(x.r), name: r.name, email: r.email, emailOk: certEmailOk_(r.email), pdh: Number(r.pdh) || 0, topic: r.topic,
+      note: String(x.r[CERT_C['Note']] || ''), status: r.status, certId: r.id, pdf: /^https:\/\//.test(link) ? link : '', problem: r.status ? '' : certRowProblem_(r),
+    };
+  });
+  out.waiting = certBuildRows_(eventId, ck, certValues_('Attendees')).filter(function (p) { return !have[p.attendeeId]; })
+    .map(function (p) { return { name: p.name, email: p.email, note: p.note }; });
+  return out;
+}
+
+function certBoardPrepare_(b) {
+  const id = String(b.eventId || '');
+  const rows = certEventRows_(certTab_(CERT_TAB, CERT_HEAD).getDataRange().getValues(), id);
+  const was = certEventInfo_(id, rows, certEventsFromChecks_(certValues_('Check-ins')));
+  return { message: certPrepare({ eventId: id, eventName: was.name, topic: b.topic, speaker: b.speaker, pdh: b.pdh, date: b.date, location: b.location, was: was }).split('\n\n')[0] };
+}
+
+// The name, email, hours and topic typed for one person.
+function certPerson_(b) {
+  const p = { name: String(b.name || '').trim(), email: String(b.email || '').trim(), topic: String(b.topic || '').trim(), pdh: Number(b.pdh) };
+  if (!p.name) throw new Error('Enter a name.');
+  if (p.email && !certEmailOk_(p.email)) throw new Error('That email address looks wrong.');
+  if (!p.topic) throw new Error('Enter the presentation topic. It is printed on the certificate.');
+  if (!(p.pdh > 0 && p.pdh <= 8)) throw new Error('PDH hours should be between 0.25 and 8.');
+  return p;
+}
+
+function certBoardSave_(b) {
+  const p = certPerson_(b);
+  const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues(), i = certFindRow_(v, b);
+  if (String(v[i][CERT_C['Status']] || '').trim()) throw new Error('That certificate is already finished. Choose Make again first.');
+  sh.getRange(i + 1, CERT_C['Name'] + 1, 1, 4).setValues([[p.name, p.email, p.pdh, p.topic].map(certText_)]);   // Name, Email, PDH, Topic
+  // Notes ask someone to check the name or email, which was just done.
+  if (/email|confirm/i.test(String(v[i][CERT_C['Note']] || ''))) sh.getRange(i + 1, CERT_C['Note'] + 1).setValue('');
+  return { message: 'Saved ' + p.name + '.' };
+}
+
+function certBoardAdd_(b) {
+  const id = String(b.eventId || ''), v = certTab_(CERT_TAB, CERT_HEAD).getDataRange().getValues(), rows = certEventRows_(v, id);
+  // With rows on the tab, the menu no longer adds that event's check-ins by itself, so those come first.
+  if (!rows.length) throw new Error('List the people checked in first, then add others.');
+  const p = certPerson_(b), same = function (x, y) { return String(x).trim().toLowerCase() === y.toLowerCase(); };
+  if (rows.some(function (x) { return same(x.r[CERT_C['Name']], p.name) && same(x.r[CERT_C['Email']], p.email); })) return { message: p.name + ' is already on the list.' };
+  const ev = certEventInfo_(id, rows, []), presenter = b.kind === 'presenter';
+  certAddPresenterRow({
+    eventId: id, eventName: ev.name, date: ev.date, location: ev.location, speaker: ev.speaker || (presenter ? p.name : ' '),
+    name: p.name, email: p.email, topic: p.topic, pdh: p.pdh,
+    note: presenter ? 'Presenter PDH' : 'Walk-in', attendeeId: (presenter ? 'PRES-' : 'WALK-') + Utilities.getUuid().slice(0, 8),
+  });
+  return { message: 'Added ' + p.name + '.' };
+}
+
+function certBoardStatus_(b) {
+  const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues(), i = certFindRow_(v, b);
+  const now = String(v[i][CERT_C['Status']] || '').trim(), name = String(v[i][CERT_C['Name']]);
+  const from = { skip: now === '', unskip: now === CERT_SKIPPED, redo: now !== '' && now !== CERT_SKIPPED };
+  if (!from[b.action]) throw new Error('That person\'s row was changed in the Sheet. Reload the list and try again.');
+  sh.getRange(i + 1, CERT_C['Status'] + 1).setValue(b.action === 'skip' ? CERT_SKIPPED : '');
+  return { message: b.action === 'skip' ? name + ' will not get a certificate.' : b.action === 'unskip' ? name + ' is back on the list.'
+    : name + ' can be edited and made again, with the same certificate number. Delete the earlier Gmail draft if it was not sent.' };
+}
+
+// Makes the next few certificates of the event. The board asks again until none are left, or a batch makes nothing.
+function certBoardMake_(b) {
+  const s = certSettings_(), id = String(b.eventId || '');
+  const tplId = certIdOf_(s['Template document']), rootId = certIdOf_(s['Certificates folder']);
+  if (!tplId || !rootId) throw new Error('Certificates are not set up yet. In the Luncheon Registration Sheet, choose APWA PDH > Set up certificates.');
+  const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues();
+  const mine = certTodo_(v).filter(function (i) { return String(v[i][CERT_C['Event ID']]) === id; });
+  certRefreshBlanks_(sh, v, mine);
+  const todo = mine.filter(function (i) { return !certRowProblem_(certRowObj_(v[i])); });
+  const ctx = { s: s, tplId: tplId, root: DriveApp.getFolderById(rootId), gsig: todo.length ? certGmailSignature_() : '', drafts: true };
+  const t0 = Date.now(), problems = [];
+  let made = 0, drafted = 0, done = 0;
+  for (let k = 0; k < todo.length && k < CERT_BATCH && Date.now() - t0 < CERT_BATCH_MS; k++) {
+    const i = todo[k];
+    try {
+      const status = certIssue_(sh, i, v[i], ctx);
+      done++;
+      if (status) made++;
+      if (status === 'Gmail draft saved') drafted++;
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (/permission|authori[sz]ation/i.test(msg)) throw e;
+      problems.push(String(v[i][CERT_C['Name']]) + ': ' + msg);
+    }
+    SpreadsheetApp.flush();
+  }
+  return { made: made, drafted: drafted, left: todo.length - done, problems: problems };
 }
 
 // ---------- sponsor thank-you emails ----------

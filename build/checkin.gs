@@ -97,6 +97,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileLogo_(b); });
   }
+  if (/^cert-/.test(String(b.op || ''))) {   // PDH certificates, from the board page (build/certificates.gs, in this project too)
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return certBoard_(b); });
+  }
   if (b.op === 'sp-list') {   // for the table tents (build/sponsors.mjs): the only thing the passphrase opens
     if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return out_({ ok: true, sponsors: spList_() });
