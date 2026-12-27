@@ -124,6 +124,7 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ct-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 #cert details{border:1px solid var(--line);border-radius:12px;padding:10px 13px;margin-top:12px}#cert summary{cursor:pointer;font-weight:600;color:var(--navy)}
 .sp.ct-check{border-left-color:var(--accent)}.sp.ct-ready{border-left-color:var(--teal)}.sp.ct-done{border-left-color:var(--green)}.sp.ct-skip{opacity:.6}
+.ct-tag{font-weight:500;font-size:13px;color:var(--muted)}.ct-mail{min-height:22px;line-height:22px}.ct-mail .badge-warn{margin:0;padding:0 8px;line-height:18px}
 .ct-bar{height:10px;background:var(--chip);border-radius:99px;overflow:hidden;margin:10px 0}.ct-bar i{display:block;height:100%;background:var(--teal);transition:width .3s}
 /* Room to spare: every tab in view, no sideways scrolling, and lists side by side. */
 @media (min-width:640px){.wrap{max-width:1080px}.tabs{flex-wrap:wrap;justify-content:center;overflow-x:visible}#f{max-width:440px}}
@@ -2092,9 +2093,12 @@ function certPersonHtml(st,p,i,kind){
     +certField(st,'ct-e-topic','Topic',p.topic)+'<div class="ct-2">'+certField(st,'ct-e-pdh','PDH hours',p.pdh,'number',CERT_HRS)+'</div></div>'
     +'<div class="b">'+btn('save','Save')+btn('cancel','Cancel')+'</div>'+(st.at==='edit'?certSaid(st):'')+'</div>';
   const ev=st.data.event,own=[p.pdh!=null&&p.pdh!==ev.pdh?p.pdh+' PDH':'',p.topic&&p.topic!==ev.topic?'Topic: '+p.topic:''].filter(Boolean).join(' · ');
-  return '<div class="sp ct-'+kind+'"><div class="co">'+esc(p.name||'(no name)')+'</div><div class="mt">'+(p.email?esc(p.email):'')+(own?(p.email?' · ':'')+esc(own):'')+'</div>'
-    +(kind==='check'||kind==='ready'?(p.problem?'<span class="badge-warn">Cannot be made: '+esc(p.problem)+'</span> ':'')+(!p.emailOk?'<span class="badge-warn">'+(p.email?'Email looks wrong':'No email')+'</span>':''):'')
-    +(p.note&&kind!=='done'?'<div class="mt note">'+esc(p.note)+'</div>':'')
+  // Short facts go beside the name and on the email line, so every card in Ready is the same height.
+  const tag=/^(Walk-in|Presenter PDH|Checked)(, checked)?$/i.test(p.note)&&kind!=='done'?p.note.replace('Presenter PDH','presenter').toLowerCase():'';
+  const mail=p.emailOk||kind==='done'||kind==='skip'?esc(p.email):(p.email?esc(p.email)+' ':'')+'<span class="badge-warn">'+(p.email?'Email looks wrong':'No email')+'</span>';
+  return '<div class="sp ct-'+kind+'"><div class="co">'+esc(p.name||'(no name)')+(tag?'<span class="ct-tag"> ('+esc(tag)+')</span>':'')+'</div><div class="mt ct-mail">'+[mail,esc(own)].filter(Boolean).join(' · ')+'</div>'
+    +(p.problem&&(kind==='check'||kind==='ready')?'<span class="badge-warn">Cannot be made: '+esc(p.problem)+'</span>':'')
+    +(p.note&&!tag&&kind!=='done'?'<div class="mt note">'+esc(p.note)+'</div>':'')
     +(kind==='done'?'<div class="mt note">'+(/^PDF only/.test(p.status)?'<span class="badge-warn">'+esc(p.status)+'</span>':esc(p.status))+(p.certId?' · '+esc(p.certId):'')+'</div>':'')
     +'<div class="b">'+(kind==='skip'?btn('unskip','Put back'):kind==='done'?(p.pdf?'<a class="act" href="'+esc(p.pdf)+'" target="_blank" rel="noopener noreferrer">Open PDF</a>':'')+btn('redo','Make again…'):(kind==='check'&&!p.problem?btn('approve',p.emailOk?'Looks right':'OK without email'):'')+btn('edit','Edit')+btn('skip','Leave out'))+'</div></div>';
 }

@@ -167,6 +167,7 @@ test('make: small batches until none are left; skipped people and rows with prob
   let l = w.ask('cert-prepare', w.details);
   l = w.ask('cert-status', { ...w.id(l, 'Pat Ray'), action: 'skip' });
   assert.equal(l.people.find((p) => p.name === 'Pat Ray').status, 'Skipped');
+  assert.match(w.ask('cert-prepare', w.details).message, /updated 4 already listed; 1 left out\./);
   w.ask('cert-add', { kind: 'walkin', name: 'Wally Kin', email: 'w@x.com', pdh: 1, topic: 'T' });
   w.rows()[3][C.PDH] = '';   // Sam Cho
   const a = w.ask('cert-make');
