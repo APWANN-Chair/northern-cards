@@ -1371,7 +1371,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
       }
       if (url === '/api/board/speakers/square') {
         const sending = JSON.parse(init.body).version !== undefined;
-        return { ok: true, status: 200, redirected: false, async json() { return sending ? { ok: true } : { ok: true, name: 'March Luncheon', version: '7', current: 'Old <b>', next: 'New text' }; } };
+        return { ok: true, status: 200, redirected: false, async json() { return sending ? { ok: true } : { ok: true, name: 'March Luncheon', version: '7', headshot: true, headshotSent: false, hasPicture: true, current: 'Old <b>', next: 'New text' }; } };
       }
       if (url === '/api/board/speakers/topics') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
@@ -1446,8 +1446,10 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   assert.deepEqual(squareCalls(), [{ speakerId: 'spk-1' }]);
   assert.ok(calls.some(c => c.url === '/api/board/speakers/description'), 'the text is saved before it is compared');
   assert.match(getEl('#spk-sq-0').innerHTML, /Old &lt;b&gt;[\s\S]*New text[\s\S]*Replace it in Square/);
+  assert.match(getEl('#spk-sq-0').innerHTML, /id="spk-sq-hs-0" checked> Include headshot \(replaces the event's main picture\)/);
+  getEl('#spk-sq-hs-0').checked = true;
   await getEl('#spk-sq-yes-0').onclick();
-  assert.deepEqual(squareCalls()[1], { speakerId: 'spk-1', version: '7' });
+  assert.deepEqual(squareCalls()[1], { speakerId: 'spk-1', version: '7', headshot: true });
   assert.match(getEl('#spk-dmsg-0').textContent, /^Sent\./);
   icsBtns[0].onclick();
   assert.equal(downloadedHref, 'blob:mock-ics');

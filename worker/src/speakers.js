@@ -11,7 +11,7 @@ import { createGmailDrafter } from './gmail.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
 import { findLuncheon, shortLuncheon } from './sponsor-loop.js';
-import { resolveEventsAndVariations, squareFetch } from './square.js';
+import { resolveEventsAndVariations, setSquarePicture, squareFetch } from './square.js';
 import {
   cleanText,
   decodeBase64Image,
@@ -547,23 +547,27 @@ const squareProblem = (err) => (/returned 40[13]\b/.test(err?.message)
 // What a send is meant to change, and what Square stamps on every save.
 const EXPECTED = new Set(['version', 'updated_at', 'description', 'description_html', 'description_plaintext']);
 
+// These follow the main picture.
+const PICTURE = new Set(['image_ids', 'image_id', 'image_url', 'ecom_image_uris']);
+
 /** Every other field that differs between two copies of a Square item, as "path (before → after)". */
-export function squareChanges(before, after, path = '') {
+export function squareChanges(before, after, path = '', withPicture = false) {
   if (Array.isArray(before) || Array.isArray(after)) {
     const byKey = (list) => Object.fromEntries((list || []).map((v) => (v && typeof v === 'object' ? [v.id || JSON.stringify(v), v] : [v, v])));
-    return squareChanges(byKey(before), byKey(after), path);
+    return squareChanges(byKey(before), byKey(after), path, withPicture);
   }
   if ((before && typeof before === 'object') || (after && typeof after === 'object')) {
     return [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
-      .filter((k) => !EXPECTED.has(k))
-      .flatMap((k) => squareChanges(before?.[k], after?.[k], path ? `${path}.${k}` : k));
+      .filter((k) => !EXPECTED.has(k) && !(withPicture && path === 'item_data' && PICTURE.has(k)))
+      .flatMap((k) => squareChanges(before?.[k], after?.[k], path ? `${path}.${k}` : k, withPicture));
   }
   return before === after ? [] : [`${path.replace(/^item_data\./, '')} (${before ?? 'none'} → ${after ?? 'none'})`];
 }
 
 /**
  * POST /api/board/speakers/square: without "version", returns the Square listing's text now and the text it would get.
- * With the version from that answer, replaces the description and nothing else, then reads the item back to check.
+ * With the version from that answer, replaces the description (and, with "headshot", the main picture) and nothing
+ * else, then reads the item back to check.
  */
 export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}) {
   const fail = (error, status) => jsonResponse({ ok: false, error }, status, BOARD_HEADERS);
@@ -582,13 +586,18 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
   }
   const path = `/catalog/object/${encodeURIComponent(itemId)}`;
   const text = sp.description || defaultDescription(sp, env);
+  // The same headshot is not offered twice for one luncheon.
+  const sentKey = `square-headshot:${itemId}`;
+  const canPicture = Boolean(sp.headshotKey) && sp.headshotApproved === 'Yes';
+  if (body.headshot === true && !canPicture) return fail(sp.headshotKey ? 'The headshot is not approved' : 'There is no headshot', 400);
   try {
     const { object } = await squareFetch(env, path, null, deps);
     if (object?.type !== 'ITEM' || !object.item_data) return fail('That is not a Square event', 400);
     const was = object.item_data.description_html || object.item_data.description || '';
     if (body.version === undefined) {
       return jsonResponse({
-        ok: true, test: mode === 'test', name: object.item_data.name || '', visibility: object.item_data.ecom_visibility || '', version: String(object.version),
+        ok: true, headshot: canPicture, headshotSent: canPicture && (await env.APWA_KV.get(sentKey)) === sp.headshotKey, hasPicture: Boolean(object.item_data.image_ids?.length),
+        test: mode === 'test', name: object.item_data.name || '', visibility: object.item_data.ecom_visibility || '', version: String(object.version),
         current: object.item_data.description_plaintext || was.replace(/<br\s*\/?>/gi, '').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ''), next: text,
       }, 200, BOARD_HEADERS);
     }
@@ -601,12 +610,24 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
       idempotency_key: crypto.randomUUID(),
       object: { ...object, item_data: { ...itemData, description_html: descriptionHtml(text) } },
     }, deps);
+    let pictureProblem = '';
+    if (body.headshot === true) {
+      try {
+        const saved = await env.APWA_KV.getWithMetadata(sp.headshotKey, 'arrayBuffer');
+        if (!saved?.value) throw new Error('the picture is not on file');
+        await setSquarePicture(env, itemId, { bytes: saved.value, type: saved.metadata?.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', name: sp.name }, deps);
+        await env.APWA_KV.put(sentKey, sp.headshotKey);
+      } catch (err) {
+        pictureProblem = squareProblem(err);
+      }
+    }
     const { object: after } = await squareFetch(env, path, null, deps);
-    const changed = squareChanges(object, after);
+    const changed = squareChanges(object, after, '', body.headshot === true);
     if (changed.length) {
       console.error(`Square item ${itemId} changed beyond its description: ${changed.join('; ')}; backup square-backup:${itemId}:${object.version}`);
       return fail(`The description was sent, but Square also changed: ${changed.slice(0, 5).join('; ')}. Check the event in Square now.`, 502);
     }
+    if (pictureProblem) return fail(`The description was sent, but the headshot was not: ${pictureProblem}`, 502);
     console.log(`Square description of ${itemId} updated by ${auth.email}`);
     return jsonResponse({ ok: true, name: object.item_data.name || '' }, 200, BOARD_HEADERS);
   } catch (err) {
