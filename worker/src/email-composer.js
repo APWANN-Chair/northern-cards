@@ -416,6 +416,25 @@ async function loadKit(deps, ask, notes) {
   }
 }
 
+/** The Young Professionals box of the newsletter form, or null when it is empty. Throws on a link that isn't a web address. */
+function youngProfessionals(yp) {
+  const f = (k, max) => String(yp?.[k] ?? '').trim().slice(0, max);
+  const [title, when, place, details] = [f('title', 200), f('when', 200), f('place', 300), f('details', 5000)];
+  let link = f('link', 1000);
+  if (link && !/^[a-z][a-z\d+.-]*:/i.test(link)) link = `https://${link}`;
+  if (link && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(link)) throw new Error('The Young Professionals link must be a web address, such as https://apwann.org/');
+  if (!title && !when && !place && !details && !link) return null;
+  const rows = [['When', when], ['Where', place]].filter(([, v]) => v);
+  return {
+    html: section(`${heading('Young Professionals')}
+      ${title ? `<p style="margin:0 0 8px;font-size:19px;font-weight:700;color:${NAVY};">${escapeHtml(title)}</p>` : ''}
+      ${rows.length ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;font-size:15px;line-height:1.45;">${rows.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;color:${ORANGE};font-weight:700;">${k}</td><td valign="top" style="padding:3px 0;">${escapeHtml(v)}</td></tr>`).join('')}</table>` : ''}
+      ${textToHtmlParagraphs(details)}
+      ${link ? button(link, 'Learn More') : ''}`),
+    text: ['YOUNG PROFESSIONALS', title, ...rows.map(([k, v]) => `${k}: ${v}`), details, link ? `Learn more: ${link}` : ''].filter(Boolean).join('\n'),
+  };
+}
+
 /**
  * Assembles an APWA Northern Nevada newsletter (clean HTML + plain text with `{{unsubUrl}}`
  * placeholder and zero tracking pixels) from events.json, event-details.json, jobs.json,
@@ -424,7 +443,7 @@ async function loadKit(deps, ask, notes) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, now = new Date(), event = null } = {},
+  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, yp = null, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
@@ -587,6 +606,12 @@ export async function assembleNewsletter(
   if (event) {
     htmlSections.push(event.html);
     textSections.push(event.text);
+  }
+
+  const ypPart = youngProfessionals(yp);
+  if (ypPart) {
+    htmlSections.push(ypPart.html);
+    textSections.push(ypPart.text);
   }
 
   if (lastLuncheonSponsors.length > 0) {

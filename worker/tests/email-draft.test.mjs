@@ -311,3 +311,16 @@ test('a saved signature still works when the script is down, and the missing log
   assert.match(p.html, /Sam New/);
   assert.match(p.notes.join(' '), /No logo for Wilson Eng: upload it on the Sponsors tab/);
 });
+
+test('the newsletter has a Young Professionals section only when that box is filled in', async () => {
+  const { post } = await setup();
+  assert.doesNotMatch((await post('preview', { ...NEWS, yp: { title: ' ', details: '' } })).html, /Young Professionals/);
+  const p = await post('preview', { ...NEWS, yp: { title: 'Trivia <Night>', when: 'Thu, Feb 4, 5:30 PM', place: 'Reno', details: 'Bring a friend.\n\nAll welcome.', link: 'apwann.org/yp' } });
+  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*Young Professionals<\/h2>[\s\S]*Trivia &lt;Night&gt;[\s\S]*Thu, Feb 4, 5:30 PM[\s\S]*Reno[\s\S]*Bring a friend\.<\/p>[\s\S]*All welcome\.[\s\S]*href="https:\/\/apwann\.org\/yp"[\s\S]*Thank You, Sponsors/);
+  assert.match(p.text, /YOUNG PROFESSIONALS\nTrivia <Night>\nWhen: Thu, Feb 4, 5:30 PM\nWhere: Reno\nBring a friend\.[\s\S]*Learn more: https:\/\/apwann\.org\/yp/);
+  for (const link of ['javascript:alert(1)', 'mailto:a@b.co', 'https://a b.co']) {
+    const bad = await post('preview', { ...NEWS, yp: { link } });
+    assert.equal(bad.status, 400);
+    assert.match(bad.error, /Young Professionals link/);
+  }
+});

@@ -1300,6 +1300,9 @@ const EMAIL_AUDIENCES=[
 const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep private: may use To and RSVP
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
+// The newsletter's Young Professionals box: field, name sent to the server, label.
+const EMAIL_YP=[['ypTitle','title','Title'],['ypWhen','when','Date and time'],['ypPlace','place','Place'],['ypText','details','Details'],['ypLink','link','Link (optional)']];
+const emailYpBlank=()=>Object.fromEntries(EMAIL_YP.map(f=>[f[0],'']));
 const EMAIL_MAX_MB=10;
 const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
 const emailBlankText=h=>!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim();
@@ -1315,7 +1318,7 @@ function initEmailState(){
   if(EM)return EM;
   EM={
     mode:'newsletter',
-    nl:{subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},
+    nl:Object.assign({subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},emailYpBlank()),
     ann:{subject:'',html:'',audience:'all',eventId:''},
     cal:emailCalBlank(),
     files:[],
@@ -1358,6 +1361,7 @@ function emailPayload(em){
     payload.chairNoteHtml=emailBlankText(cur.noteHtml)?'':cur.noteHtml;
     payload.includeJobs=Boolean(cur.includeJobs);
     if(cur.includeSpeaker===false)payload.includeSpeaker=false;
+    if(EMAIL_YP.some(f=>String(cur[f[0]]||'').trim()))payload.yp=Object.fromEntries(EMAIL_YP.map(f=>[f[1],String(cur[f[0]]||'').trim()]));
   }else{
     payload.bodyHtml=String(cur.html||'');
   }
@@ -1498,6 +1502,8 @@ function renderEmail(em){
       +'<input type="text" id="em-subj" value="'+esc(c.subject)+'" placeholder="'+(isNl?'APWA Northern Nevada Branch news: '+esc(defaultNewsletterMonth()):'Announcement subject')+'">'
       +(isNl
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
+          +'<details id="em-yp" class="af"'+(EMAIL_YP.some(f=>c[f[0]])?' open':'')+'><summary>Young Professionals (optional)</summary><p class="small">Gets its own section in the newsletter. Leave it all empty to skip it.</p>'
+          +EMAIL_YP.map(f=>'<label class="small" for="em-'+f[0]+'">'+f[2]+'</label>'+(f[0]==='ypText'?'<textarea id="em-ypText" rows="4">'+esc(c.ypText)+'</textarea>':'<input type="text" id="em-'+f[0]+'" value="'+esc(c[f[0]])+'"'+(f[0]==='ypLink'?' placeholder="https://"':f[0]==='ypWhen'?' placeholder="Thu, Feb 4, 5:30 PM"':'')+'>')).join('')+'</details>'
           +'<label class="chk"><input type="checkbox" id="em-spk"'+(c.includeSpeaker!==false?' checked':'')+'> Include the next speaker\'s bio and talk description (from the Square listing)</label>'
           +'<label class="chk"><input type="checkbox" id="em-jobs"'+(c.includeJobs?' checked':'')+'> Include jobs</label>'
         :editorHtml('em-msg-body','Message',c.html,'Write your announcement message...'))
@@ -1510,6 +1516,7 @@ function renderEmail(em){
     $('#em-subj').oninput=()=>{cur().subject=$('#em-subj').value;resetPreview()};
     if(isNl){
       wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()});
+      EMAIL_YP.forEach(f=>{const el=$('#em-'+f[0]);el.oninput=()=>{cur()[f[0]]=el.value;resetPreview()}});
       $('#em-spk').onchange=()=>{cur().includeSpeaker=Boolean($('#em-spk').checked);resetPreview()};
       $('#em-jobs').onchange=()=>{cur().includeJobs=Boolean($('#em-jobs').checked);resetPreview()};
     }else{
@@ -1667,6 +1674,7 @@ function renderEmail(em){
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
   function loadMsg(d,notes){
     em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
+    if(em.mode==='newsletter')Object.assign(em.nl,emailYpBlank());   // not kept from the message before
     Object.assign(cur(),d.fields||{});
     if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
     Object.assign(em.cal,emailCalBlank(),d.cal||{});

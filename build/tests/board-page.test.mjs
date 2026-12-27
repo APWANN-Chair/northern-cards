@@ -773,6 +773,17 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     chairNoteHtml: '<p>See you <b>Thursday</b>!</p>',
     includeJobs: true,
   });
+
+  // The Young Professionals box is sent only once something is typed in it
+  assert.match(getEl('#em-form').innerHTML, /<details id="em-yp" class="af"><summary>Young Professionals \(optional\)/);
+  getEl('#em-ypTitle').value = 'Trivia Night';
+  getEl('#em-ypTitle').oninput();
+  assert.equal(getEl('#em-draft').disabled, true, 'a change needs a new preview');
+  await getEl('#em-preview').onclick();
+  assert.deepEqual(JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body).yp, { title: 'Trivia Night', when: '', place: '', details: '', link: '' });
+  getEl('#em-ypTitle').value = '';
+  getEl('#em-ypTitle').oninput();
+  await getEl('#em-preview').onclick();
   assert.match(getEl('#em-count-wrap').innerHTML, /42 recipients/);
   assert.equal(getEl('#em-frame').srcdoc, '<p>Hello <script>evil()</script> Members</p>');
   assert.equal(getEl('#em-test').disabled, false, 'Send Test enabled after preview');
