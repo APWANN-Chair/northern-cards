@@ -60,6 +60,7 @@ const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
 const ERR={
   name:'Please enter your name.',
   email:'That email address does not look right. Please check it.',
+  bio:'Please enter a short speaker bio.',
   title:'Please enter a presentation title.',
   abstract:'Please enter a short abstract or description.',
   headshot:'Could not process that headshot image. Try a PNG, JPG, or WebP file.',
@@ -140,11 +141,11 @@ function form(){
   '<div class="row"><div><label for="n">Name</label><input id="n" name="name" autocomplete="name" required maxlength="100"></div>'+
   '<div><label for="cr">Credentials <span class="opt">(optional)</span></label><input id="cr" name="credentials" placeholder="e.g., PE, PTOE" maxlength="60"></div></div>'+
   '<label for="o">Organization</label><input id="o" name="organization" autocomplete="organization" maxlength="120">'+
+  '<label for="bi">Speaker bio</label><textarea id="bi" name="bio" required maxlength="2000" placeholder="2-4 sentences for the luncheon announcement"></textarea>'+
   '<div class="row"><div><label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254"></div>'+
   '<div><label for="p">Phone <span class="opt">(optional)</span></label><input id="p" name="phone" type="tel" autocomplete="tel" maxlength="40"></div></div>'+
   '<label for="ti">Presentation title</label><input id="ti" name="title" required maxlength="200">'+
   '<label for="ab">Abstract</label><textarea id="ab" name="abstract" required maxlength="3000" placeholder="Brief summary of the presentation"></textarea>'+
-  '<label for="bi">About you <span class="opt">(optional)</span></label><textarea id="bi" name="bio" maxlength="2000" placeholder="A short bio for the luncheon announcement"></textarea>'+
   '<label for="lo">Learning objectives <span class="opt">(optional)</span></label><textarea id="lo" name="objectives" maxlength="1000" placeholder="What attendees will take away (helpful for PDH documentation)"></textarea>'+
   '<label for="pm">Preferred months <span class="opt">(optional)</span></label><input id="pm" name="preferredMonths" maxlength="200" placeholder="e.g., March 2027, May 2027, or any">'+
   '<label for="av">AV needs <span class="opt">(optional)</span></label><input id="av" name="avNeeds" maxlength="300" placeholder="Projector/HDMI, microphone, internet, etc.">'+
@@ -182,6 +183,7 @@ function form(){
     const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.'};
     if(!String(d.name||'').trim())return bad('name');
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad('email');
+    if(!String(d.bio||'').trim())return bad('bio');
     if(!String(d.title||'').trim())return bad('title');
     if(!String(d.abstract||'').trim())return bad('abstract');
     const tk=tsToken();

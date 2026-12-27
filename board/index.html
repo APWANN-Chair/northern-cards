@@ -1571,6 +1571,7 @@ function spkNormalize(raw,fbEvents,fbData){
       pdh:x&&x.pdh!=null&&x.pdh!==''?String(x.pdh):'1.0',
       received:String(x&&(x.received||x.created)||''),
       reply:(x&&x.reply)||null,
+      bio:String(x&&x.bio||''),
       description:String(x&&x.description||'')
     };
   });
@@ -1645,6 +1646,7 @@ function renderSpeakers(spk){
         +'</div></div>'
         +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+'</div>'
         +(sp.abstract?'<div class="mt note">'+esc(sp.abstract)+'</div>':'')
+        +'<div class="mt"><b>Bio:</b> '+(sp.bio?esc(sp.bio):'No bio yet')+'</div>'
         +(sp.objectives?'<div class="mt"><b>Learning objectives:</b> '+esc(sp.objectives)+'</div>':'')
         +(sp.preferredMonths?'<div class="mt"><b>Preferred months:</b> '+esc(sp.preferredMonths)+'</div>':'')
         +(sp.avNeeds?'<div class="mt"><b>AV needs:</b> '+esc(sp.avNeeds)+'</div>':'')
