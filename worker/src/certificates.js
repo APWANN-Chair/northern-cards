@@ -12,13 +12,14 @@ const FIELDS = {
   status: [...ROW, 'action'],
   approve: [],   // and rows, below
   make: [],
+  reopen: [],
 };
 const PLAIN = {
   key: 'Certificates are not connected: the APWA Check-In script does not accept the website key.',
   op: 'The APWA Check-In script does not know about certificates yet. It needs its latest update.',
 };
 
-/** { status, data } for one request: { do: 'list' | 'prepare' | 'save' | 'add' | 'status' | 'approve' | 'make', eventId, ...fields }. */
+/** { status, data } for one request: { do: 'list' | 'prepare' | 'save' | 'add' | 'status' | 'approve' | 'make' | 'reopen', eventId, ...fields }. */
 export async function certificateRequest(body, env, deps = {}) {
   const what = String(body?.do || '');
   if (!Object.hasOwn(FIELDS, what)) return { status: 400, data: { ok: false, error: 'Unknown request.' } };
