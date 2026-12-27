@@ -833,6 +833,16 @@ function lstmplList_() {
 // What the board's Email tab adds to a message: this account's Gmail signature and the pictures in the "Newsletter Images"
 // folder (its link is on the Newsletter tab of the APWA Members Sheet; newsletter.gs makes the folder).
 const KIT_BIG = 200 * 1024;
+// Drive's small copy of a picture, or null. getThumbnail() has none for some files, so its web address is tried too.
+function smallPicture_(f) {
+  const ok = function (b) { return b && /^image\/(png|jpeg|gif)$/.test(b.getContentType()) && b.getBytes().length <= KIT_BIG; };
+  try { const t = f.getThumbnail(); if (ok(t)) return t; } catch (e) { /* none */ }
+  try {
+    const r = UrlFetchApp.fetch('https://drive.google.com/thumbnail?sz=w360&id=' + encodeURIComponent(f.getId()), { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() === 200 && ok(r.getBlob())) return r.getBlob();
+  } catch (e) { /* none */ }
+  return null;
+}
 function newsletterKit_(b) {
   const out = { ok: true, signature: draftSignature_(), headshot: null, penned: null, logos: {}, skipped: [] };
   const names = (Array.isArray(b.logos) ? b.logos : []).slice(0, 10).map(String);
@@ -840,13 +850,18 @@ function newsletterKit_(b) {
   const key = function (s) { return String(s).toLowerCase().replace(/\.(png|jpe?g|gif)$/, '').replace(/[^a-z0-9]/g, ''); };
   const files = function (folder) {
     const m = {}, it = folder.getFiles();
-    while (it.hasNext()) { const f = it.next(); if (/\.(png|jpe?g|gif)$/i.test(f.getName())) m[key(f.getName())] = f; }
+    while (it.hasNext()) { 
+      const f = it.next();
+      if (!/\.(png|jpe?g|gif)$/i.test(f.getName())) continue;
+      const k = key(f.getName());
+      if (!m[k] || f.getSize() < m[k].getSize()) m[k] = f;   // two with one name: the smaller, meant for email
+    }
     return m;
   };
   const pic = function (f) {
     if (!f) return null;
     let blob = f.getBlob();
-    if (blob.getBytes().length > KIT_BIG) blob = f.getThumbnail();   // Drive's small copy: this goes to the whole list
+    if (blob.getBytes().length > KIT_BIG) blob = smallPicture_(f);   // this goes to the whole list
     if (!blob || blob.getBytes().length > KIT_BIG) { out.skipped.push(f.getName()); return null; }
     return { type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
   };
