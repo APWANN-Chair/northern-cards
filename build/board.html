@@ -1479,6 +1479,13 @@ async function showEmail(){
 }
 // ---- Speakers (#speakers) ----
 const SPK_STATUSES=['Proposed','Scheduled','Completed','Declined'];
+// Square lets only its own Dashboard create events, so a month with no event yet gets the details to enter there.
+function spkNewEvent(monthId){
+  const m=/^m(\d{4})(\d{2})$/.exec(monthId||'');if(!m)return null;
+  const first=new Date(Date.UTC(+m[1],+m[2]-1,1)),third=new Date(Date.UTC(+m[1],+m[2]-1,1+(4-first.getUTCDay()+7)%7+14));
+  const f=(d,o)=>new Intl.DateTimeFormat('en-US',Object.assign({timeZone:'UTC'},o)).format(d);
+  return {name:'APWA Northern Nevada '+f(first,{month:'long',year:'numeric'})+' Luncheon',date:f(third,{weekday:'long',month:'long',day:'numeric',year:'numeric'})};
+}
 function spkIcsText(sp,ev){
   const icsEsc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
   const fmtUtc=ms=>{
@@ -1568,7 +1575,7 @@ function spkNormalize(raw,fbEvents,fbData){
     fbData.luncheons.forEach(l=>{(l.topics||[]).forEach(t=>addTopic(t,1,false))});
   }
   approvedList.forEach(t=>addTopic(t,0,true));
-  return {speakers,statuses,events,topics:[...tMap.values()],gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off')};
+  return {speakers,statuses,events,topics:[...tMap.values()],gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off'),squareTemplate:String(d.squareTemplate||'')};
 }
 function renderSpeakers(spk){
   shell('Speakers',
@@ -1595,15 +1602,21 @@ function renderSpeakers(spk){
       const ev=(spk.events||[]).find(e=>e.id===sp.eventId)||null;
       const booked=sp.status==='Scheduled';
       const inSquare=Boolean(ev&&ev.start);
+      const newEv=booked&&!inSquare&&spk.squareSend==='on'?spkNewEvent(sp.eventId):null;
       const descHtml=sp.status==='Declined'?'':'<details class="kit-box"'+(booked||sp._descOpen?' open':'')+' data-si="'+si+'"><summary class="small" style="font-weight:600;cursor:pointer">Luncheon description</summary>'
         +'<textarea class="spk-desc" id="spk-desc-'+si+'" data-si="'+si+'" rows="12" maxlength="10000" aria-label="Luncheon description" style="margin-top:8px">'+esc(sp.description)+'</textarea>'
         +'<p class="small" style="margin:4px 0">Keep the Topic, Speaker and PDH lines: the website and the PDH certificates read them from Square.</p>'
+        +(newEv?'<div class="small" style="margin:8px 0"><b>This luncheon is not on the website yet.</b><ol style="margin:4px 0;padding-left:20px">'
+          +'<li>In Square, duplicate '+(/^[A-Z0-9]{24}$/.test(spk.squareTemplate)?'<a href="https://app.squareup.com/dashboard/items/library/'+spk.squareTemplate+'" target="_blank" rel="noopener">the event to copy</a>':'a past luncheon')+', or create a new event with the same tickets, location and questions. Keep it hidden for now.</li>'
+          +'<li>Name: <b>'+esc(newEv.name)+'</b><br>Date: the third Thursday is <b>'+esc(newEv.date)+'</b><br>Time: <b>11:30 AM to 1:15 PM</b></li>'
+          +'<li>Save it, open it, and paste its link here. Then press Send to Square.</li></ol>'
+          +'<input type="url" id="spk-link-'+si+'" value="'+esc(sp._link||'')+'" placeholder="https://app.squareup.com/dashboard/items/library/..." aria-label="Link to the new Square event"></div>':'')
         +'<div class="b" style="flex-wrap:wrap">'
         +'<button type="button" class="act" data-spk-desc-save="'+si+'">Save description</button>'
         +'<button type="button" class="act" data-spk-desc-copy="'+si+'">Copy description</button>'
-        +(booked&&(spk.squareSend==='test'||(spk.squareSend==='on'&&inSquare))?'<button type="button" class="act" data-spk-square="'+si+'">Send to Square'+(spk.squareSend==='test'?' (test event)':'')+'</button>':'')
+        +(booked&&(spk.squareSend==='test'||(spk.squareSend==='on'&&(inSquare||newEv)))?'<button type="button" class="act" data-spk-square="'+si+'">Send to Square'+(spk.squareSend==='test'?' (test event)':'')+'</button>':'')
         +'</div>'
-        +(booked&&!inSquare?'<p class="small" style="margin:4px 0">Create this luncheon in Square to get its calendar invite and add the speaker to the headcount.</p>':'')
+        +(booked&&!inSquare&&!newEv?'<p class="small" style="margin:4px 0">Create this luncheon in Square to get its calendar invite and add the speaker to the headcount.</p>':'')
         +'<div class="small" id="spk-dmsg-'+si+'" role="status" style="min-height:1.1em"></div><div id="spk-sq-'+si+'"></div></details>';
       const evOpts=spLunchOptions({eventId:sp.eventId,luncheon:sp.eventName});   // the same luncheons as the Sponsors tab
       return '<div class="sp" data-s="'+esc(sp.status)+'">'
@@ -1704,8 +1717,10 @@ function renderSpeakers(spk){
       const si=+btn.dataset.spkSquare,sp=spk.speakers[si],box=document.getElementById('spk-sq-'+si);if(!sp||!box)return;
       btn.disabled=true;descNote(si,'Reading the Square listing…');
       try{
+        const linkEl=document.getElementById('spk-link-'+si),link=String((linkEl&&linkEl.value)||'').trim(),req=Object.assign({speakerId:sp.id},link?{link}:{});
+        sp._link=link;
         await saveDescription(si);
-        const p=await call('speakers-square',{speakerId:sp.id});
+        const p=await call('speakers-square',req);
         if(!p.ok)throw new Error(p.error||'Square is not available');
         descNote(si,'');
         const pre=(label,text)=>'<div><div class="small" style="font-weight:600">'+label+'</div><div class="mt note" style="white-space:pre-wrap">'+esc(text||'(empty)')+'</div></div>';
@@ -1721,9 +1736,9 @@ function renderSpeakers(spk){
           const hs=document.getElementById('spk-sq-hs-'+si),withHs=Boolean(p.headshot&&hs&&hs.checked);
           yes.disabled=true;descNote(si,'Sending to Square…');
           try{
-            const r=await call('speakers-square',Object.assign({speakerId:sp.id,version:p.version},withHs?{headshot:true}:{}));
+            const r=await call('speakers-square',Object.assign({},req,{version:p.version},withHs?{headshot:true}:{}));
             if(!r.ok)throw new Error(r.error||'Send failed');
-            descNote(si,'Sent. Square now has this description'+(withHs?' and headshot':'')+'; the website picks it up within about an hour.');
+            descNote(si,'Sent. Square now has this description'+(withHs?' and headshot':'')+(linkEl?'. Make the event visible in Square when it is ready; the website lists it within about an hour.':'; the website picks it up within about an hour.'));
           }catch(e){descNote(si,'Not confirmed: '+e.message,true)}
           close();
         };

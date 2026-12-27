@@ -393,6 +393,7 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     statuses: SPK_STATUSES,
     events: (events || []).map((e) => ({ id: e.id, name: e.name, when: e.when || '', start: e.start || '', end: e.end || '' })),
     squareSend: squareSendMode(env),
+    squareTemplate: String(env?.SQUARE_TEMPLATE_EVENT || '').trim(),
     // The board's email links open in this account; only a Gmail address can.
     gmailAccount: /@gmail\.com$/i.test(String(env?.CHAIR_EMAIL || '').trim()) ? String(env.CHAIR_EMAIL).trim() : '',
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
@@ -579,9 +580,17 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
   if (sp.status !== 'Scheduled') return fail('Set the speaker to Scheduled first', 400);
 
   let itemId = String(env.SQUARE_DESCRIPTION_SEND).trim();
+  // A month whose event is still hidden is not in the events list, so the board gives the event's Dashboard link.
+  let month = '';
   if (mode === 'on') {
     const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
     itemId = sp.eventId ? findLuncheon(events, sp.eventId)?.id || '' : '';
+    if (!itemId && /^m\d{6}$/.test(sp.eventId || '')) {
+      month = sp.eventId;
+      const link = String(body.link || '').trim();
+      itemId = link ? /\b[A-Z0-9]{24}\b/.exec(link)?.[0] || '' : (await env.APWA_KV.get(`square-event:${month}`)) || '';
+      if (!itemId) return fail(link ? 'That is not a link to a Square item' : 'Paste the link of the new Square event first', 400);
+    }
     if (!itemId) return fail('This luncheon is not in Square yet', 400);
   }
   const path = `/catalog/object/${encodeURIComponent(itemId)}`;
@@ -593,6 +602,11 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
   try {
     const { object } = await squareFetch(env, path, null, deps);
     if (object?.type !== 'ITEM' || !object.item_data) return fail('That is not a Square event', 400);
+    if (month) {
+      const start = object.item_data.event?.start_at;
+      if (!start) return fail('That Square item has no event date', 400);
+      if (!findLuncheon([{ start }], month)) return fail(`"${object.item_data.name}" is in a different month than this speaker's luncheon. Check its date in Square, or the link.`, 400);
+    }
     const was = object.item_data.description_html || object.item_data.description || '';
     if (body.version === undefined) {
       return jsonResponse({
@@ -610,6 +624,7 @@ export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}
       idempotency_key: crypto.randomUUID(),
       object: { ...object, item_data: { ...itemData, description_html: descriptionHtml(text) } },
     }, deps);
+    if (month) await env.APWA_KV.put(`square-event:${month}`, itemId);
     let pictureProblem = '';
     if (body.headshot === true) {
       try {

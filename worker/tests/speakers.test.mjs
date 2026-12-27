@@ -386,7 +386,7 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
       posted.push(JSON.parse(init.body).object);
       item = { ...posted.at(-1), version: item.version + 1 };
       if (lose) item.item_data = { ...item.item_data, variations: [] };
-    } else assert.match(String(url), /\/catalog\/object\/EVT_MAR$/);
+    } else assert.ok(String(url).endsWith(`/catalog/object/${item.id}`), url);
     return new Response(JSON.stringify({ object: item }));
   } });
   const send = (body, mode = 'on') => square.fetch(new Request('https://apwann.org/api/board/speakers/square', { method: 'POST', headers: authHeaders, body: JSON.stringify({ speakerId: 'SPK-101', ...body }) }), { ...env, SQUARE_DESCRIPTION_SEND: mode });
@@ -420,6 +420,25 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.match((await (await send({ version: '11' })).json()).error, /also changed: variations\.V1/);
   assert.deepEqual(squareChanges(before, { ...before, version: 9, item_data: { ...before.item_data, description_html: 'x', ecom_visibility: 'UNINDEXED', tax_ids: ['T'] } }), ['ecom_visibility (HIDDEN → UNINDEXED)']);
   assert.deepEqual(squareChanges({ a: ['x', 'y'] }, { a: ['y', 'x'] }), [], 'order does not matter');
+  // A month with no listed event: the new, still hidden event is given by its link, and must be in that month
+  lose = false;
+  await spkPost('status', { speakerId: 'SPK-101', eventId: 'm202705', eventName: 'May 2027 luncheon' });
+  const NEW_ID = 'ABCDEFGHJKLMNPQRSTUVWX23';
+  const link = `https://app.squareup.com/dashboard/items/library/${NEW_ID}?from=x`;
+  item = { ...structuredClone(before), id: NEW_ID, item_data: { ...structuredClone(before.item_data), name: 'May Luncheon' } };
+  const sent = posted.length;
+  assert.match((await (await send({})).json()).error, /Paste the link/);
+  assert.match((await (await send({ link: 'https://example.com/' })).json()).error, /not a link/);
+  assert.match((await (await send({ link })).json()).error, /"May Luncheon" is in a different month/);
+  assert.equal((await send({ link, version: '7' })).status, 400);
+  assert.equal(posted.length, sent, 'an event in another month is never changed');
+  delete item.item_data.event;
+  assert.match((await (await send({ link })).json()).error, /no event date/);
+  item.item_data.event = { start_at: '2027-05-20T18:30:00Z' };
+  assert.equal((await (await send({ link })).json()).version, '7');
+  assert.equal((await send({ link, version: '7' })).status, 200);
+  assert.equal(posted.at(-1).id, NEW_ID);
+  assert.equal((await (await send({})).json()).version, '8', 'the link is remembered after a send');
   await spkPost('status', { speakerId: 'SPK-101', status: 'Proposed' });
   assert.equal((await send({})).status, 400, 'only a Scheduled speaker');
 });
