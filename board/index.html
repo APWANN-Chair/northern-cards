@@ -181,7 +181,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','promo-draft':'/promo/draft','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1130,14 +1130,8 @@ function renderHeadcount(st,notice){
   };
 }
 
-const urlToR2Key=u=>{
-  const s=String(u||'').trim();if(!s)return '';
-  try{if(/^https?:\/\//i.test(s))return new URL(s).pathname.replace(/^\/+/,'')}catch(_){}
-  return s.split(/[?#]/)[0].replace(/^\/+/,'');
-};
 function promoCards(raw){
   const d=(raw&&raw.promo)?raw.promo:(raw||{});
-  const socialTo=String(d.chapterSocialEmail||d.socialEmail||'').trim();
   const norm=(c,defKind,idx)=>{
     if(!c||typeof c!=='object')return null;
     const files=c.files||{};
@@ -1150,9 +1144,6 @@ function promoCards(raw){
     const title=c.title||c.eventName||c.name||kind;
     const linkedinUrl=safeUrl(li);
     const squareUrl=safeUrl(sq);
-    const r2Keys=Array.isArray(c.r2Keys)&&c.r2Keys.length
-      ?c.r2Keys.map(k=>String(k||'').trim()).filter(Boolean)
-      :[...new Set([linkedinUrl,squareUrl].map(urlToR2Key).filter(Boolean))];
     return {
       id:String(c.id||c.key||kind.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+idx),
       kind,title,
@@ -1160,10 +1151,7 @@ function promoCards(raw){
       eventKey:c.eventKey||c.eventId||c.id||'',
       linkedinUrl,
       squareUrl,
-      r2Keys,
-      caption:String(c.caption||c.text||c.copy||''),
-      draftSubject:String(c.subject||c.emailSubject||('APWA Northern Nevada Social Card: '+title)),
-      draftTo:String(c.to||socialTo||'')
+      caption:String(c.caption||c.text||c.copy||'')
     };
   };
   if(Array.isArray(d.cards))return d.cards.map((c,i)=>norm(c,'Social Card',i)).filter(Boolean);
@@ -1172,13 +1160,6 @@ function promoCards(raw){
   if(d.luncheon)out.push(norm(d.luncheon,'Luncheon',0));
   if(d.jobs)out.push(norm(d.jobs,'Jobs',1));
   return out.filter(Boolean);
-}
-function promoDraftBody(card,caption){
-  const lines=['Hello Nevada Chapter social team,','','Please find our ready-to-post social media card and caption below:','',caption];
-  if(card.linkedinUrl)lines.push('','1200x628 LinkedIn / Facebook image: '+card.linkedinUrl);
-  if(card.squareUrl)lines.push('1080x1080 Square / Instagram image: '+card.squareUrl);
-  lines.push('','Thank you,','APWA Northern Nevada Branch');
-  return lines.join('\n');
 }
 const LI_PAGE='https://www.linkedin.com/company/144316173/admin/dashboard/';   // APWA Northern Nevada; only the Page's admins can open it
 const LI_RESULT={connected:'LinkedIn is connected.',cancelled:'LinkedIn was not connected.',expired:'That LinkedIn sign-in took too long. Try again.',failed:'LinkedIn did not accept the sign-in. Try again.',unconfigured:'LinkedIn posting is not set up yet.'};
@@ -1212,7 +1193,7 @@ async function showPromo(){
     if(liMsg&&typeof history!=='undefined')history.replaceState(null,'',location.pathname+location.hash);
   }
   shell('Promo',
-    '<p class="addr">Ready-to-post cards and captions for your LinkedIn or the Nevada Chapter social channels. Nothing is posted or sent until you do it.</p>'
+    '<p class="addr">Ready-to-post cards and captions for the chapter LinkedIn Page or your own. Nothing is posted until you do it.</p>'
     +(liMsg?'<p class="small">'+esc(liMsg)+'</p>':'')
     +(!li?'':li.connected
       ?'<p class="small">Posting to LinkedIn as <b>'+esc(li.name||'you')+'</b> until '+esc(new Date(li.expiresAt).toLocaleDateString('en-US',{month:'long',day:'numeric'}))+', then connect again. <button type="button" class="act" id="li-off">Disconnect</button></p>'
@@ -1232,7 +1213,6 @@ async function showPromo(){
         +'<button type="button" class="act" data-ppg="'+i+'">Post as APWA Northern Nevada</button>'
         +'<button type="button" class="act" data-pli="'+i+'">'+(li&&li.connected?'Post to my own LinkedIn now':'Post on my own LinkedIn')+'</button>'
         +'<button type="button" class="act" data-pcopy="'+i+'">Copy Caption</button>'
-        +'<button type="button" class="act" data-pdraft="'+i+'">Create Chapter Email Draft</button>'
         +'</div><p class="small" id="pmsg-'+i+'" style="min-height:1.2em"></p></div>';
     }).join('')
   );
@@ -1263,24 +1243,6 @@ async function showPromo(){
     const ok=await copyText(ta?ta.value:cards[i].caption);
     m.className='small'+(ok?'':' err');
     m.textContent=ok?'Caption copied to clipboard.':'Could not copy caption.';
-  });
-  document.querySelectorAll('button[data-pdraft]').forEach(btn=>btn.onclick=async()=>{
-    const i=+btn.dataset.pdraft,c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
-    const caption=ta?ta.value:c.caption;
-    if(!ACCESS_MODE&&!CK){m.className='small err';m.textContent='Check-in / draft endpoint is not configured.';return}
-    m.className='small';m.textContent='Creating Gmail draft…';
-    try{
-      const r2Keys=Array.isArray(c.r2Keys)&&c.r2Keys.length
-        ?c.r2Keys
-        :[...new Set([c.linkedinUrl,c.squareUrl].map(urlToR2Key).filter(Boolean))];
-      const res=ACCESS_MODE
-        ?await call('promo-draft',{id:c.id,type:c.kind,eventKey:c.eventKey,subject:c.draftSubject,caption,body:promoDraftBody(c,caption),linkedinUrl:c.linkedinUrl,squareUrl:c.squareUrl,r2Keys})
-        :await call('draft-email',{to:c.draftTo,subject:c.draftSubject,eventKey:'promo_'+(c.eventKey||c.id),body:promoDraftBody(c,caption)});
-      if(!res.ok)throw new Error(res.error||'Draft failed');
-      m.className='badge-ok';m.textContent=(res.updated?'Gmail draft updated (not sent)':'Gmail draft created (not sent)')+(res.needsTo?'. Add who it goes to before sending.':'');
-    }catch(e){
-      m.className='small err';m.textContent='Could not create draft: '+e.message;
-    }
   });
 }
 
