@@ -62,7 +62,7 @@ test('prepare, then edit: one person\'s own hours and topic survive a change to 
   const saved = w.ask('cert-save', { ...w.id(first, 'Dee Nomail'), name: 'Dee Mail', email: 'dee@x.com', pdh: 0.5, topic: 'Own topic' });
   assert.equal(saved.ok, true);
   const now = saved.people.find((p) => p.name === 'Dee Mail');
-  assert.deepEqual([now.email, now.pdh, now.topic, now.note], ['dee@x.com', 0.5, 'Own topic', '']);
+  assert.deepEqual([now.email, now.pdh, now.topic, now.note], ['dee@x.com', 0.5, 'Own topic', 'Checked']);
   assert.equal(saved.event.topic, 'Pavement Preservation');
   const again = w.ask('cert-prepare', { ...w.details, topic: 'New title', pdh: 1.5 });
   assert.match(again.message, /Added 0 people.*updated 5/);
@@ -100,6 +100,22 @@ test('a row that moved is found again; one that changed asks for a reload', () =
   assert.equal(w.rows().at(-1)[C.Name], 'Ann B. Lee');
   assert.equal(w.rows()[1][C.Name], 'Pat Ray');
   assert.match(w.ask('cert-status', { ...ann, action: 'skip' }).error, /Reload/);
+});
+
+test('0 PDH hours: for one person or the whole luncheon, printed as 0.0; blank is still refused', () => {
+  const w = world();
+  let l = w.ask('cert-prepare', w.details);
+  assert.match(w.ask('cert-save', { ...w.id(l, 'Dee Nomail'), name: 'Dee Nomail', email: '', pdh: '', topic: 'T' }).error, /between 0 and 8/);
+  l = w.ask('cert-save', { ...w.id(l, 'Dee Nomail'), name: 'Dee Nomail', email: '', pdh: 0, topic: 'Pavement Preservation' });
+  const dee = l.people.find((p) => p.name === 'Dee Nomail');
+  assert.deepEqual([dee.pdh, dee.problem, dee.note, l.event.pdh], [0, '', 'Checked', 1]);
+  l = w.ask('cert-prepare', { ...w.details, pdh: 0 });
+  assert.equal(l.event.pdh, 0);
+  assert.deepEqual(l.people.map((p) => p.pdh), [0, 0, 0, 0, 0]);
+  assert.equal(w.ask('cert-make').made, 3);
+  assert.match(w.log.files[0].data, /\| 0\.0 \|/);
+  assert.equal(w.ss.getSheetByName('PDH Index').rows[1][6], 0);
+  assert.equal(w.ask('cert-list').event.pdh, 0);
 });
 
 test('looks right: notes become Checked, one or several at a time; a changed row stops them all', () => {

@@ -79,6 +79,13 @@ function onOpen() {
 
 // ---------- pure helpers (tested offline in build/tests) ----------
 
+// PDH hours typed or in a cell: a number from 0 to 8, else NaN. 0 is allowed (a talk that did not qualify); blank is not 0.
+function certHours_(x) {
+  const n = x == null || String(x).trim() === '' ? NaN : Number(x);
+  return n >= 0 && n <= 8 ? n : NaN;
+}
+const CERT_HOURS_MSG = 'PDH hours should be between 0 and 8.';
+
 function certFmtPdh_(n) {
   if (n === '' || n == null) return '';
   const x = Math.round(Number(n) * 100) / 100;
@@ -201,7 +208,7 @@ function certMap_(row, s) {
 function certRowProblem_(row) {
   if (!String(row.name || '').trim()) return 'no name';
   if (!certIsDate_(row.date)) return 'no event date';
-  if (!certFmtPdh_(row.pdh) || Number(row.pdh) <= 0) return 'no PDH hours';
+  if (isNaN(certHours_(row.pdh))) return 'no PDH hours';
   if (!String(row.topic || '').trim()) return 'no topic';
   return '';
 }
@@ -428,7 +435,7 @@ function certShowPrepare() {
   events.forEach(function (e) {
     for (let i = 1; i < v.length; i++) if (String(v[i][CERT_C['Event ID']]) === e.id) {
       const r = certRowObj_(v[i]);
-      e.topic = r.topic || e.topic; e.speaker = r.speaker || e.speaker; e.pdh = r.pdh || e.pdh; e.location = r.location || e.location;
+      e.topic = r.topic || e.topic; e.speaker = r.speaker || e.speaker; e.pdh = isNaN(certHours_(r.pdh)) ? e.pdh : certHours_(r.pdh); e.location = r.location || e.location;
       if (r.date) e.date = certDay_(r.date);
       e.fromSquare = false;
       break;
@@ -444,13 +451,13 @@ function certShowPrepare() {
     '<label for="ev">Event</label><select id="ev"></select><p id="src"></p>' +
     '<label for="topic">Presentation topic (printed on the certificate)</label><input id="topic">' +
     '<label for="speaker">Speaker (optional)</label><input id="speaker">' +
-    '<div class="row"><div><label for="pdh">PDH hours</label><input id="pdh" type="number" step="0.25" min="0.25" max="8"></div>' +
+    '<div class="row"><div><label for="pdh">PDH hours</label><input id="pdh" type="number" step="0.25" min="0" max="8"></div>' +
     '<div><label for="date">Date</label><input id="date" type="date"></div></div>' +
     '<label for="loc">Location</label><input id="loc">' +
     '<button id="go">Add to Certificates tab</button><div id="msg"></div>' +
     '<script>const D=' + JSON.stringify(data).replace(/</g, '\\x3c') + ';const $=id=>document.getElementById(id);' +
     'D.events.forEach((e,i)=>{const o=document.createElement("option");o.value=i;o.textContent=(e.date||"?")+"  "+e.name+"  ("+e.count+" checked in)";$("ev").appendChild(o);});' +
-    'function fill(){const e=D.events[$("ev").value];$("topic").value=e.topic||"";$("speaker").value=e.speaker||"";$("pdh").value=e.pdh||D.pdh;$("date").value=e.date||"";$("loc").value=e.location||D.location;$("src").textContent=e.fromSquare?"Filled in from the event on Square Online. Check it, and fill in anything blank.":"";}' +
+    'function fill(){const e=D.events[$("ev").value];$("topic").value=e.topic||"";$("speaker").value=e.speaker||"";$("pdh").value=e.pdh==null?D.pdh:e.pdh;$("date").value=e.date||"";$("loc").value=e.location||D.location;$("src").textContent=e.fromSquare?"Filled in from the event on Square Online. Check it, and fill in anything blank.":"";}' +
     '$("ev").onchange=fill;fill();' +
     '$("go").onclick=()=>{const e=D.events[$("ev").value];$("go").disabled=true;$("msg").className="";$("msg").textContent="Working...";' +
     'google.script.run.withSuccessHandler(m=>{$("msg").textContent=m;$("go").disabled=false;}).withFailureHandler(x=>{$("msg").className="err";$("msg").textContent=x.message;$("go").disabled=false;})' +
@@ -476,11 +483,11 @@ function certDetails_() {
 function certPrepare(f) {
   f = f || {};
   const topic = String(f.topic || '').trim(), speaker = String(f.speaker || '').trim(), location = String(f.location || '').trim();
-  const pdh = Number(f.pdh);
+  const pdh = certHours_(f.pdh);
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f.date || ''));
   if (!f.eventId) throw new Error('Choose an event.');
   if (!topic) throw new Error('Enter the presentation topic. It is printed on the certificate.');
-  if (!(pdh > 0 && pdh <= 8)) throw new Error('PDH hours should be between 0.25 and 8.');
+  if (isNaN(pdh)) throw new Error(CERT_HOURS_MSG);
   if (!m) throw new Error('Enter the event date.');
   const date = new Date(+m[1], +m[2] - 1, +m[3], 12);
   const people = certBuildRows_(f.eventId, certValues_('Check-ins'), certValues_('Attendees'));
@@ -630,7 +637,7 @@ function certAddPresenterRow(f) {
       '<label for="name">Presenter name</label><input id="name">' +
       '<label for="email">Presenter email (optional)</label><input id="email" type="email">' +
       '<label for="topic">Presentation topic</label><input id="topic">' +
-      '<div class="row"><div><label for="pdh">PDH hours</label><input id="pdh" type="number" step="0.25" min="0.25" max="8"></div>' +
+      '<div class="row"><div><label for="pdh">PDH hours</label><input id="pdh" type="number" step="0.25" min="0" max="8"></div>' +
       '<div><label for="date">Date</label><input id="date" type="date"></div></div>' +
       '<label for="loc">Location</label><input id="loc">' +
       '<button id="go">Add presenter row</button><div id="msg"></div>' +
@@ -653,11 +660,11 @@ function certAddPresenterRow(f) {
   const speaker = String(f.speaker || name).trim();
   const location = String(f.location != null && f.location !== '' ? f.location : (s['Default location'] || '')).trim();
   const rawPdh = (f.pdh !== undefined && f.pdh !== '') ? f.pdh : (s['Default PDH'] || 1);
-  const pdh = Number(rawPdh);
+  const pdh = certHours_(rawPdh);
   if (!name) throw new Error('Enter the presenter name.');
   if (email && !certEmailOk_(email)) throw new Error('Presenter email looks wrong.');
   if (!topic) throw new Error('Enter the presentation topic.');
-  if (!(pdh > 0 && pdh <= 8)) throw new Error('PDH hours should be between 0.25 and 8.');
+  if (isNaN(pdh)) throw new Error(CERT_HOURS_MSG);
   let dateObj;
   if (Object.prototype.toString.call(f.date) === '[object Date]' && !isNaN(f.date.getTime())) {
     dateObj = f.date;
@@ -1064,7 +1071,7 @@ function certEventInfo_(eventId, rows, checks) {
     date: most('Date', function (x) { return x && certIsDate_(certDate_(x)) ? certDay_(x) : ''; }) || (/^\d{4}-\d{2}-\d{2}$/.test(d.date || '') ? d.date : ck.date || ''),
     topic: most('Topic', str) || str(d.topic),
     speaker: rows.length ? most('Speaker', str) : str(d.speaker),
-    pdh: Number(most('PDH', str)) || (d.pdh > 0 ? Number(d.pdh) : Number(s['Default PDH']) || 1),
+    pdh: !isNaN(certHours_(most('PDH', str))) ? certHours_(most('PDH', str)) : (d.pdh > 0 ? Number(d.pdh) : Number(s['Default PDH']) || 1),
     location: most('Location', str) || str(d.where) || str(s['Default location']),
     fromSquare: !rows.length && !!d.topic,
   };
@@ -1096,7 +1103,7 @@ function certBoardView_(eventId) {
   out.people = rows.map(function (x) {
     const r = certRowObj_(x.r), link = String(x.r[CERT_C['PDF']] || '');
     return {
-      row: x.i + 1, rowKey: certRowKey_(x.r), name: r.name, email: r.email, emailOk: certEmailOk_(r.email), pdh: Number(r.pdh) || 0, topic: r.topic,
+      row: x.i + 1, rowKey: certRowKey_(x.r), name: r.name, email: r.email, emailOk: certEmailOk_(r.email), pdh: isNaN(certHours_(r.pdh)) ? null : certHours_(r.pdh), topic: r.topic,
       note: String(x.r[CERT_C['Note']] || ''), status: r.status, certId: r.id, pdf: /^https:\/\//.test(link) ? link : '', problem: r.status ? '' : certRowProblem_(r),
     };
   });
@@ -1114,11 +1121,11 @@ function certBoardPrepare_(b) {
 
 // The name, email, hours and topic typed for one person.
 function certPerson_(b) {
-  const p = { name: String(b.name || '').trim(), email: String(b.email || '').trim(), topic: String(b.topic || '').trim(), pdh: Number(b.pdh) };
+  const p = { name: String(b.name || '').trim(), email: String(b.email || '').trim(), topic: String(b.topic || '').trim(), pdh: certHours_(b.pdh) };
   if (!p.name) throw new Error('Enter a name.');
   if (p.email && !certEmailOk_(p.email)) throw new Error('That email address looks wrong.');
   if (!p.topic) throw new Error('Enter the presentation topic. It is printed on the certificate.');
-  if (!(p.pdh > 0 && p.pdh <= 8)) throw new Error('PDH hours should be between 0.25 and 8.');
+  if (isNaN(p.pdh)) throw new Error(CERT_HOURS_MSG);
   return p;
 }
 
@@ -1127,8 +1134,7 @@ function certBoardSave_(b) {
   const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues(), i = certFindRow_(v, b);
   if (String(v[i][CERT_C['Status']] || '').trim()) throw new Error('That certificate is already finished. Choose Make again first.');
   sh.getRange(i + 1, CERT_C['Name'] + 1, 1, 4).setValues([[p.name, p.email, p.pdh, p.topic].map(certText_)]);   // Name, Email, PDH, Topic
-  // Notes ask someone to check the name or email, which was just done.
-  if (/email|confirm/i.test(String(v[i][CERT_C['Note']] || ''))) sh.getRange(i + 1, CERT_C['Note'] + 1).setValue('');
+  certMarkChecked_(sh, i, v[i]);   // looked at just now
   return { message: 'Saved ' + p.name + '.' };
 }
 
@@ -1159,14 +1165,16 @@ function certBoardStatus_(b) {
 
 // "Looks right": the note asking to check someone (or their missing email) becomes "Checked", kept in the Sheet for the next officer.
 const CERT_CHECKED_RE = /(^|, )checked$/i;
+function certMarkChecked_(sh, i, r) {
+  const note = String(r[CERT_C['Note']] || '').trim();
+  if (!CERT_CHECKED_RE.test(note)) sh.getRange(i + 1, CERT_C['Note'] + 1).setValue(/^(Walk-in|Presenter PDH)$/.test(note) ? note + ', checked' : 'Checked');
+}
 function certBoardApprove_(b) {
   const sh = certTab_(CERT_TAB, CERT_HEAD), v = sh.getDataRange().getValues();
   const rows = (Array.isArray(b.rows) ? b.rows : []).map(function (x) { return certFindRow_(v, x || {}); });   // all found before any is changed
   if (!rows.length) throw new Error('Choose someone first.');
   rows.forEach(function (i) {
-    const note = String(v[i][CERT_C['Note']] || '').trim();
-    if (String(v[i][CERT_C['Status']] || '').trim() || CERT_CHECKED_RE.test(note)) return;
-    sh.getRange(i + 1, CERT_C['Note'] + 1).setValue(/^(Walk-in|Presenter PDH)$/.test(note) ? note + ', checked' : 'Checked');
+    if (!String(v[i][CERT_C['Status']] || '').trim()) certMarkChecked_(sh, i, v[i]);
   });
   return { message: rows.length === 1 ? String(v[rows[0]][CERT_C['Name']]) + ' is marked as checked.' : rows.length + ' people are marked as checked.' };
 }
