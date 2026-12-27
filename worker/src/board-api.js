@@ -18,6 +18,7 @@ import {
   saveHeadcount,
 } from './headcount.js';
 import { createGmailDrafter } from './gmail.js';
+import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
@@ -1052,6 +1053,12 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/stats/refresh' && request.method === 'POST') {
     return handleStats(request, url, env, deps);
+  }
+  if (path === '/api/board/linkedin' || path.startsWith('/api/board/linkedin/')) {
+    return handleLinkedIn(request, url, auth, env, deps, async (link) => {
+      const res = await fetchSitePicture(extractR2KeyFromUrl(link, env?.R2_PUBLIC_BASE), env, deps);
+      return res ? res.arrayBuffer() : null;
+    });
   }
   if (path === '/api/board/promo' && request.method === 'GET') {
     return handleGetPromo(env, deps);

@@ -64,6 +64,7 @@ SNS_TOPIC_ARN = ""
 # - PDH_TOKEN_SECRET
 # - LOGO_TOKEN_SECRET
 # - VENUE_EMAIL, VENUE_CONTACT (who gets the headcount; secrets because this repo is public)
+# - LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET (the chapter's LinkedIn app, for posting from the board's Promo tab)
 # Only for Amazon SES bulk sending: SES_ACCESS_KEY, SES_SECRET_KEY, UNSUB_SECRET
 # Optional: GOATCOUNTER_API_TOKEN (read-only statistics). SQUARE_TOKEN needs PAYOUTS_READ to show payouts.
 

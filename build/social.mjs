@@ -379,12 +379,14 @@ async function renderCards({ root, outDir, events, details, sponsors, jobs }) {
   const templatePath = path.join(root, 'build/social.html');
   const tempHtmlPath = path.join(root, 'build/social.out.html');
   const template = fs.readFileSync(templatePath, 'utf8');
-  // Black on white with nothing in the middle: these are scanned off a screen, small and squashed by LinkedIn.
+  // The square card carries the chapter's green Register code, as on the cards and table tents. On the wide card it is too
+  // small to scan with the logo in it (tested at 400 px wide), so that one has a plain black code to the same address.
   const qr = url => QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 2, scale: 20 });
   const jobsQrDataUrl = jobs.length ? await qr(JOBS_PAGE_URL) : '';
   const registerQrDataUrl = await qr(REGISTER_URL_DEFAULT);
+  const registerQrGreenDataUrl = 'data:image/png;base64,' + fs.readFileSync(path.join(root, 'Register_QR_NorthernBranch.png')).toString('base64');
   const specs = buildCardSpecs({ events, details, sponsors, jobs, jobsQrDataUrl, registerQrDataUrl });
-  for (const s of specs) if (s.kind === 'luncheon') s.payload.photo = await fetchEventPhoto(s.event.url);
+  for (const s of specs) if (s.kind === 'luncheon') Object.assign(s.payload, { registerQrGreenDataUrl, photo: await fetchEventPhoto(s.event.url) });
 
   fs.mkdirSync(outDir, { recursive: true });
   const rendered = [];
