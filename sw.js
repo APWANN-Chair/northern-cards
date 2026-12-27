@@ -1,7 +1,8 @@
 // Generated from build/sw.template.js. Lets the cards open with no signal after the first visit.
-const V = 'cards-c6110640b93b';
+const V = 'cards-58d70bdd07b2';
 const CORE = ["./","index.html","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png","assets/icon-board-180.png"];
-const isUncacheable = p => /^\/(?:api\/(?:public|webhooks)|cdn-cgi)(?:\/|$)/.test(p);
+// Of the board data, only the attendee list and sponsors are kept for no signal; the rest names people and needs one.
+const isUncacheable = p => /^\/(?:api\/(?:public|webhooks)|cdn-cgi)(?:\/|$)/.test(p) || /^\/api\/board\/(?!(?:attendees|sponsors)$)/.test(p);
 const isBoardData = p => p.endsWith('.json') || p === '/api/board' || p.startsWith('/api/board/');
 self.addEventListener('install', e => {
   e.waitUntil(

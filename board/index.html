@@ -2255,8 +2255,15 @@ async function showStats(fy){
   }
 }
 addEventListener('hashchange',()=>{const t=tabOf(location.hash);if(t===TAB)return;TAB=t;if(KEY||ACCESS_MODE)show()});
+// Behind the sign-in the old passphrase is no longer used, and an attendee list from a past luncheon has no reason to stay here.
+function dropOldSaved(now){
+  store(PASS,null);
+  let at=NaN;try{at=Date.parse(JSON.parse(stored('apwa-att-cache')).updated)}catch(_){}
+  if(!(now-at<14*864e5))store('apwa-att-cache',null);
+}
 (async()=>{
   if(ACCESS_MODE){
+    dropOldSaved(Date.now());
     try{const c=JSON.parse(stored(CACHE)||'null');if(c&&c.sp&&c.fb){SP=c.sp;FB=c.fb}}catch(_){}
     show();
     return;
