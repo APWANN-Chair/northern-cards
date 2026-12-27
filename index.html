@@ -315,11 +315,14 @@ function go(){
   renderHome();
 }
 addEventListener('hashchange',go);
+addEventListener('popstate',go);   // Back and Forward: drawn before the browser puts the scroll position back
+// Each card opened from the page is a step in the browser history, so Back returns to the view before it.
+function step(url){try{if(new URL(url,location.href).href!==location.href)history.pushState(null,'',url)}catch(_){}}
 document.addEventListener('click',e=>{
   const home=e.target.closest('a[data-home], #home-logo');
-  if(home&&document.body.dataset.mode==='card'){e.preventDefault();try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}renderHome();window.scrollTo({top:0,behavior:'instant'});return}
+  if(home&&document.body.dataset.mode==='card'){e.preventDefault();step(location.pathname+location.search);renderHome();window.scrollTo({top:0,behavior:'instant'});return}
   const a=e.target.closest('a[data-s]');
-  if(a){e.preventDefault();try{history.replaceState(null,'','#'+a.dataset.s)}catch(_){}render(M.find(m=>m.slug===a.dataset.s));window.scrollTo({top:0,behavior:'instant'});return}
+  if(a){e.preventDefault();step('#'+a.dataset.s);render(M.find(m=>m.slug===a.dataset.s));window.scrollTo({top:0,behavior:'instant'});return}
   const t=e.target.closest('a[data-t]');if(t)track('event/'+t.dataset.t,true);
   const b=e.target.closest('button.copy');
   if(b){const t=b.dataset.c;const done=()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1400)};
