@@ -1001,8 +1001,8 @@ function renderHeadcount(st,notice){
     const tb=hcTables(calc);
     $('#hc-tables').textContent=calc.total?tb.text:'';
     if($('#hc-fill')){
-      $('#hc-fill').style.display=calc.total&&tb.fill!==tb.filled?'':'none';
-      $('#hc-fill').textContent='Round to full tables ('+(calc.total-tb.filled+tb.fill)+' seats)';
+      $('#hc-fill').style.display=tb.filled||(calc.total&&tb.fill)?'':'none';
+      $('#hc-fill').textContent=tb.filled?'Undo rounding (back to '+(calc.total-tb.filled)+' seats)':'Round to full tables ('+(calc.total+tb.fill)+' seats)';
     }
     $('#hc-dedup-note').textContent=calc.dedupCount?calc.dedupCount+' comp email already paid (excluded)':'';
     calc.rows.forEach((r,i)=>{
@@ -1060,11 +1060,11 @@ function renderHeadcount(st,notice){
     renderAdjRows();updateDerived();
   };
   if($('#hc-fill'))$('#hc-fill').onclick=()=>{
-    const fill=hcTables(hcCalc(st)).fill;
+    const tb=hcTables(hcCalc(st)),fill=tb.filled?0:tb.fill;   // a second click takes the rounding off
     st.adjustments=st.adjustments.filter(r=>r.id!=='tables');
     if(fill)st.adjustments.push({id:'tables',label:'Open seats to fill tables of 8',count:fill,email:'',dietary:''});
     renderAdjRows();updateDerived();
-    const msg=$('#hc-msg');msg.className='small';msg.textContent='Rounded to full tables. Click Save adjustments to keep it.';
+    const msg=$('#hc-msg');msg.className='small';msg.textContent=(fill?'Rounded to full tables.':'Rounding removed.')+' Click Save adjustments to keep it.';
   };
   $('#hc-add').onclick=()=>{
     st.adjustments.push({id:'custom-'+Date.now(),label:'',count:1,email:'',dietary:''});
