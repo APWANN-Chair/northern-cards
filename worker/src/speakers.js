@@ -236,7 +236,9 @@ export async function handlePublicSpeak(request, env, deps = {}) {
   const name = cleanText(body.name, 120);
   const title = cleanText(body.title, 200);
   const abstract = cleanText(body.abstract, 3000);
+  const bio = cleanText(body.bio, 2000);
   if (!name) return jsonResponse({ ok: false, error: 'name' }, 400);
+  if (!bio) return jsonResponse({ ok: false, error: 'bio' }, 400);
   if (!title) return jsonResponse({ ok: false, error: 'title' }, 400);
   if (!abstract) return jsonResponse({ ok: false, error: 'abstract' }, 400);
 
@@ -293,7 +295,7 @@ export async function handlePublicSpeak(request, env, deps = {}) {
     headshotKey,
     headshotApproved: 'No',
     notes: '',
-    bio: cleanText(body.bio, 2000),
+    bio,
   };
 
   const lockRes = await callRosterLock(env, 'speaker-submit', payload, withFallbackRosterLock(env, deps));

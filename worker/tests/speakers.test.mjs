@@ -90,6 +90,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
       email: 'jane@unr.edu',
       title: 'Bridge Inspection',
       abstract: 'Overview of UAV bridge inspection.',
+      bio: 'Jane teaches at UNR.',
       headshot: `data:image/svg+xml;base64,${base64Encode(utf8Encode('<svg><script>alert(1)</script></svg>'))}`,
       el: 4000,
       ts: 'ok',
@@ -109,6 +110,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
       email: 'jane@unr.edu',
       title: 'Bridge Inspection',
       abstract: 'Overview of UAV bridge inspection.',
+      bio: 'Jane teaches at UNR.',
       headshot: base64Encode(oversized),
       el: 4000,
       ts: 'ok',
@@ -126,12 +128,21 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
       email: 'jane@unr.edu',
       title: 'Bridge Inspection',
       abstract: 'Overview of UAV bridge inspection.',
+      bio: 'Jane teaches at UNR.',
       headshot: base64Encode(utf8Encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')),
       el: 4000,
       ts: 'ok',
     }),
   }), env);
   assert.equal(spoofRes.status, 400);
+
+  // The bio is required
+  const noBio = await handler.fetch(new Request('https://apwann.org/api/public/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
+    body: JSON.stringify({ name: 'Dr. Jane Doe', email: 'jane@unr.edu', title: 'T', abstract: 'A', bio: ' ', el: 4000, ts: 'ok' }),
+  }), env);
+  assert.deepEqual([noBio.status, (await noBio.json()).error], [400, 'bio']);
 
   // Accept valid JPEG headshot <= 200 KB -> stores in KV under speakers/${speakerId}.png, Headshot Approved = 'No'
   const okRes = await handler.fetch(new Request('https://apwann.org/api/public/speak', {
