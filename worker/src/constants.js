@@ -25,7 +25,6 @@ export const SHEET_SIGNUPS = 'Sign-ups';
 export const SHEET_BOUNCED = 'Bounced';
 export const SHEET_SPONSORS = 'Sponsors';
 export const SHEET_SPEAKERS = 'Speakers';
-export const SHEET_APPROVED_TOPICS = 'Approved Topics';
 
 export const CK_HEAD = ['Event ID', 'Event', 'Attendee ID', 'Name', 'Checked in', 'By', 'At', 'Updated'];
 export const RO_HEAD = [
@@ -57,7 +56,6 @@ export const SPK_HEAD = [
   'Status', 'Event ID', 'Event Name', 'PDH', 'Headshot Key', 'Headshot Approved', 'Notes',
   'Bio', 'Description',
 ];
-export const APPROVED_TOPICS_HEAD = ['Topic', 'Approved By', 'Approved At'];
 
 export const DEFAULT_SPONSOR_FEE = 400;   // when SPONSOR_FLAT_FEE is not set
 export const SP_STATUSES = ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'];

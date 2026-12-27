@@ -261,9 +261,7 @@ test('public page templates (pdh.html, speak.html, sponsor-logo.html) syntax, Tu
   assert.match(pdhHtml, /window\.print\(\)/);
 
   const speakHtml = fs.readFileSync(path.join(BUILD, 'speak.html'), 'utf8');
-  assert.match(speakHtml, /\/api\/public\/speak\/topics/);
   assert.match(speakHtml, /\/api\/public\/speak/);
-  assert.match(speakHtml, /What Northern Nevada public works pros want to hear about/);
   assert.match(speakHtml, /createElement\('canvas'\)/);
   assert.match(speakHtml, /image\/png/);
 
@@ -352,7 +350,7 @@ test('pdh.html renders request form and ?token= year-grouped summary in VM', asy
   assert.match(elsSummary.v.innerHTML, /Print Summary/);
 });
 
-test('speak.html loads requested topics and renders all speaker proposal fields in VM', async () => {
+test('speak.html renders all speaker proposal fields in VM', async () => {
   const html = fs.readFileSync(path.join(BUILD, 'speak.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
@@ -366,21 +364,11 @@ test('speak.html loads requested topics and renders all speaker proposal fields 
     querySelector: () => ({ isConnected: false }),
   });
   const document = { getElementById: id => (els[id] ??= el(id)) };
-  let topicsUrl = '';
   vm.runInNewContext(script, {
     document,
     setTimeout,
     Image: class {},
-    fetch: async (u) => {
-      topicsUrl = u;
-      return { ok: true, json: async () => ({ ok: true, topics: ['AI in Traffic Ops', 'Winter Maintenance'] }) };
-    },
   });
-  await new Promise(r => setTimeout(r, 20));
-  assert.equal(topicsUrl, '/api/public/speak/topics');
-  assert.equal(els['topics-box'].hidden, false);
-  assert.match(els['topics-list'].innerHTML, /AI in Traffic Ops/);
-  assert.match(els['topics-list'].innerHTML, /Winter Maintenance/);
   for (const field of ['name', 'credentials', 'organization', 'email', 'phone', 'title', 'abstract', 'objectives', 'preferredMonths', 'avNeeds', 'website']) {
     assert.ok(els.v.innerHTML.includes(`name="${field}"`), `speak form has field ${field}`);
   }

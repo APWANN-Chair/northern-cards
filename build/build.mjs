@@ -200,7 +200,7 @@ writeIfChanged('feedback/index.html', withTurnstile(read('build/feedback.html'),
 writeIfChanged('pdh/index.html', withTurnstile(read('build/pdh.html'), ts)
   .replace('/*GC*/""', () => json(gc)));
 
-// ---- speak/ : speaker proposals and requested topics ----
+// ---- speak/ : speaker proposals ----
 writeIfChanged('speak/index.html', withTurnstile(read('build/speak.html'), ts)
   .replace('/*GC*/""', () => json(gc)));
 

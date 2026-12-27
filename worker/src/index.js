@@ -5,7 +5,7 @@ import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { handleSesWebhook } from './sns-webhook.js';
-import { handlePublicSpeak, handlePublicSpeakTopics } from './speakers.js';
+import { handlePublicSpeak } from './speakers.js';
 import { fileInvoices } from './invoice.js';
 import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
@@ -89,10 +89,6 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/public/pdh/pdf') {
         return handlePdhPdf(request, env, effectiveDeps);
-      }
-
-      if (path === '/api/public/speak/topics') {
-        return handlePublicSpeakTopics(request, env, effectiveDeps);
       }
 
       if (path === '/api/public/speak') {
