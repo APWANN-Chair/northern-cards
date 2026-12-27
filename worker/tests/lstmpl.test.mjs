@@ -20,10 +20,11 @@ test('a List Sender message opens as an announcement with its event, plain forma
   assert.match(data.fields.html, /^<p>Board, hello<\/p>\n<a href="https:\/\/forms\.gle\/a">Form<\/a>\n---\nafter$/);
   assert.deepEqual(data.cal, {
     on: true, title: 'Board Meeting', date: '2026-11-05', start: '12:00', end: '13:00', allDay: false, place: 'Main Hall, 1 Main Street, Reno', link: '',
-    details: 'One\nTwo \\ three', reminder: '60', rsvp: true, repeat: 'monthnth', ends: 'until', count: '10', until: '2027-07-01', skip: ['2026-12-03'],
+    details: 'One\nTwo \\ three', reminders: ['60', '1440'], rsvp: true, repeat: 'monthnth', ends: 'until', count: '10', until: '2027-07-01', skip: ['2026-12-03'],
   });
-  assert.deepEqual(notes, ['Attach again: Flyer 1.pdf.', 'Only one reminder was kept.']);
-  assert.ok(buildEmailEvent(data.cal, { nowMs: Date.parse('2026-10-01') }).attachment, 'the board accepts the event');
+  assert.deepEqual(notes, ['Attach again: Flyer 1.pdf.']);
+  const ics = atob(buildEmailEvent(data.cal, { nowMs: Date.parse('2026-10-01') }).attachment.data);
+  assert.deepEqual(ics.match(/TRIGGER:\S+/g), ['TRIGGER:-PT60M', 'TRIGGER:-PT1440M']);
 });
 
 test('older plain-text messages, custom repeats and messages without an event', () => {

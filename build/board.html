@@ -1288,7 +1288,7 @@ const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep pri
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
 const EMAIL_MAX_MB=10;
-const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminder:'1440',rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
+const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
 const emailBlankText=h=>!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim();
 // The repeat choices in plain words, from the event's date.
 function emailRepeats(date){
@@ -1316,7 +1316,7 @@ function initEmailState(){
   };
   return EM;
 }
-const EMAIL_REMINDERS=[['','No reminder'],['0','At the start'],['15','15 minutes before'],['30','30 minutes before'],['60','1 hour before'],['120','2 hours before'],['1440','1 day before'],['2880','2 days before'],['10080','1 week before']];
+const EMAIL_REMINDERS=[['0','At the start'],['15','15 minutes before'],['30','30 minutes before'],['60','1 hour before'],['120','2 hours before'],['1440','1 day before'],['2880','2 days before'],['10080','1 week before']];
 // Starts the calendar event from the next luncheon; everything can be changed.
 function emailCalFrom(ev){
   const f=iso=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(iso)).map(x=>[x.type,x.value]));return {d:p.year+'-'+p.month+'-'+p.day,t:p.hour+':'+p.minute}};
@@ -1331,7 +1331,7 @@ function emailPayload(em){
   if(cur.audience==='unregistered'&&evId)payload.eventId=evId;
   const board=emailOpen(cur.audience);
   if(em.cal.on){
-    const k=em.cal,ev=payload.event={title:k.title,date:k.date,place:k.place,link:k.link,details:k.details,reminder:k.reminder,rsvp:board&&k.rsvp};
+    const k=em.cal,ev=payload.event={title:k.title,date:k.date,place:k.place,link:k.link,details:k.details,reminders:k.reminders,rsvp:board&&k.rsvp};
     if(k.allDay){ev.allDay=true;if(k.endDate)ev.endDate=k.endDate}else{ev.start=k.start;ev.end=k.end}
     if(k.repeat){
       ev.repeat=k.repeat;ev.ends=k.ends;ev.skip=k.skip;
@@ -1513,11 +1513,11 @@ function renderEmail(em){
         +'<div class="b" id="em-cal-skips" style="flex-wrap:wrap">'+k.skip.map(s=>'<button type="button" class="act" data-skip="'+esc(s)+'" title="Stop skipping this date">'+esc(day(s))+' ✕</button>').join('')+'</div>')
       +fld('place','Place or address','text')+fld('link','Online meeting link (optional)','text',' placeholder="https://"')
       +'<label class="small" for="em-cal-details">Details (optional)</label><textarea id="em-cal-details" rows="3">'+esc(k.details)+'</textarea>'
-      +sel('reminder','Reminder',EMAIL_REMINDERS)
+      +'<span class="small" id="em-cal-rem-l">Reminders (tick any)</span><div id="em-cal-reminders" role="group" aria-labelledby="em-cal-rem-l" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:6px">'+EMAIL_REMINDERS.map(r=>'<label class="chk"><input type="checkbox" data-r="'+r[0]+'"'+(k.reminders.includes(r[0])?' checked':'')+'> '+r[1]+'</label>').join('')+'</div>'
       +'<div id="em-rsvp-wrap"><label class="chk"><input type="checkbox" id="em-cal-rsvp"'+(k.rsvp?' checked':'')+'> Ask for an RSVP (a real invitation)</label><p class="small">Everyone invited can see the other board members\' addresses. Replies come to the chapter Gmail.</p></div>';
     if(k.on){
       const redraw=()=>{renderCal();resetPreview()};
-      ['title','place','link','details','reminder'].concat(k.allDay?['endDate']:['start','end'],k.repeat&&k.ends!=='never'?[k.ends]:[]).forEach(id=>{const el=$('#em-cal-'+id);el.oninput=el.onchange=()=>{k[id]=el.value;resetPreview()}});
+      ['title','place','link','details'].concat(k.allDay?['endDate']:['start','end'],k.repeat&&k.ends!=='never'?[k.ends]:[]).forEach(id=>{const el=$('#em-cal-'+id);el.oninput=el.onchange=()=>{k[id]=el.value;resetPreview()}});
       $('#em-cal-date').onchange=()=>{k.date=$('#em-cal-date').value;const r=$('#em-cal-repeat');r.innerHTML=emailRepeats(k.date).map(x=>'<option value="'+x[0]+'"'+(k.repeat===x[0]?' selected':'')+'>'+esc(x[1])+'</option>').join('');resetPreview()};
       $('#em-cal-allDay').onchange=()=>{k.allDay=Boolean($('#em-cal-allDay').checked);redraw()};
       $('#em-cal-repeat').onchange=()=>{k.repeat=$('#em-cal-repeat').value;redraw()};
@@ -1527,6 +1527,7 @@ function renderEmail(em){
         $('#em-cal-skipadd').onclick=()=>{const s=$('#em-cal-skipdate').value;if(s&&!k.skip.includes(s)){k.skip=k.skip.concat(s).sort();redraw()}};
         $('#em-cal-skips').onclick=e=>{const s=e.target.dataset.skip;if(s){k.skip=k.skip.filter(x=>x!==s);redraw()}};
       }
+      $('#em-cal-reminders').onchange=e=>{const r=e.target.dataset.r;k.reminders=k.reminders.filter(x=>x!==r).concat(e.target.checked?[r]:[]);resetPreview()};
       $('#em-cal-rsvp').onchange=()=>{k.rsvp=Boolean($('#em-cal-rsvp').checked);resetPreview()};
     }
     renderBoardOnly();
@@ -1590,6 +1591,7 @@ function renderEmail(em){
     Object.assign(cur(),d.fields||{});
     if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
     Object.assign(em.cal,emailCalBlank(),d.cal||{});
+    if(d.cal&&!d.cal.reminders&&d.cal.reminder!=null)em.cal.reminders=d.cal.reminder===''?[]:[d.cal.reminder];   // saved when only one could be chosen
     em.sendTo=d.sendTo==='to'?'to':'bcc';
     renderEmailFields();renderCal();resetPreview();
     msgNote(['Loaded.'].concat(em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));

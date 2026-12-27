@@ -39,7 +39,7 @@ export function parseLstmpl(text) {
     cal.link = unline(h.EventUrl);
     cal.details = unline(h.EventDesc);
     const wanted = listOf(h.EventReminders ?? (Number(h.EventReminder) >= 0 ? h.EventReminder : ''));
-    cal.reminder = wanted.find((r) => REMINDERS.has(r)) || '';
+    cal.reminders = wanted.filter((r) => REMINDERS.has(r));
     cal.rsvp = h.EventRsvp === '1';
     cal.repeat = REPEATS[Number(h.EventRepeat) || 0] || '';
     if (cal.repeat) {
@@ -49,7 +49,7 @@ export function parseLstmpl(text) {
       cal.skip = listOf(h.EventExcept).filter(isDay);
     }
     if (on) {
-      if (wanted.length > 1) notes.push('Only one reminder was kept.');
+      if (cal.reminders.length < wanted.length) notes.push('A reminder the board does not offer was left out.');
       if (h.EventRepeat === '8') notes.push('Its custom repeat was not carried over: set the repeat again.');
       if (h.EventZone && h.EventZone !== 'Pacific Standard Time') notes.push('It was set for another time zone: check the times.');
     }

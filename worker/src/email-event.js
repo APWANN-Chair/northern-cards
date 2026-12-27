@@ -138,7 +138,9 @@ export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attend
   if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
   if (link && !/^https?:\/\/[^\s"<>\\]+\.[^\s"<>\\]+$/i.test(link)) throw new Error('The meeting link does not look like a web address.');
   const rsvp = raw.rsvp === true;
-  const reminder = raw.reminder === '' || raw.reminder == null ? null : Number(raw.reminder);
+  // Several, soonest first; `reminder` is the single one older saved messages kept.
+  const picked = (Array.isArray(raw.reminders) ? raw.reminders : [raw.reminder]).filter((r) => r != null && r !== '').map(Number);
+  const reminders = [...new Set(picked)].filter((r) => REMINDERS.has(r)).sort((a, b) => a - b);
 
   const f = (ms, o) => new Intl.DateTimeFormat('en-US', { timeZone: ZONE, ...o }).format(ms).replace(/\s/g, ' ');
   const clock = { hour: 'numeric', minute: '2-digit' };
@@ -171,7 +173,7 @@ export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attend
       `ORGANIZER;CN="APWA Northern Nevada Branch":mailto:${organizer}`,
       ...attendees.map((a) => `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${a}`),
     ] : []),
-    ...(REMINDERS.has(reminder) ? ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, `TRIGGER:${reminder ? `-PT${reminder}M` : 'PT0S'}`, 'END:VALARM'] : []),
+    ...reminders.flatMap((r) => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(title)}`, `TRIGGER:${r ? `-PT${r}M` : 'PT0S'}`, 'END:VALARM']),
     'END:VEVENT', 'END:VCALENDAR', '',
   ].map(fold).join('\r\n');
 
