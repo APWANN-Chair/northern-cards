@@ -588,7 +588,11 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   getEl('#hc-fill').onclick();
   assert.equal(withContact.adjustments.at(-1).count, 6);
   assert.equal(getEl('#hc-tables').textContent, '9 tables of 8');
-  assert.equal(getEl('#hc-fill').style.display, 'none');
+  assert.equal(getEl('#hc-fill').textContent, 'Undo rounding (back to 66 seats)');
+  getEl('#hc-fill').onclick();
+  assert.equal(withContact.adjustments.some((r) => r.id === 'tables'), false, 'a second click takes the rounding off');
+  assert.equal(getEl('#hc-fill').textContent, 'Round to full tables (72 seats)');
+  assert.equal(getEl('#hc-fill').style.display, '');
   assert.match(getEl('#v').innerHTML, /id="hc-mailto" data-account="kelly@gmail\.com"/);
   assert.match(decodeURIComponent(getEl('#hc-mailto').href), /^mailto:v@x\.test\?[\s\S]*body=Hello Pat,/);
   b.renderHeadcount(st, '');
