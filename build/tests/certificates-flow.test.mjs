@@ -49,7 +49,7 @@ test('prepare: issued rows are left alone; bad input is refused', () => {
   assert.match(msg, /updated 4 already listed; 1 already issued/);
   assert.equal(w.certs()[1][C.Topic], 'Pavement Preservation');
   assert.throws(() => w.gs.certPrepare({ ...form, topic: ' ' }), /topic/);
-  assert.throws(() => w.gs.certPrepare({ ...form, pdh: '0' }), /PDH/);
+  for (const pdh of ['', ' ', '-1', '9', 'x']) assert.throws(() => w.gs.certPrepare({ ...form, pdh }), /PDH/, pdh);   // 0 is allowed: a talk that did not qualify
   assert.throws(() => w.gs.certPrepare({ ...form, date: '' }), /date/);
   assert.throws(() => w.gs.certPrepare({ ...form, eventId: 'EV3' }), /No one is checked in/);
 });

@@ -120,11 +120,28 @@ test('a refused edit keeps what was typed and shows why', async () => {
   await b.t.certDo(b.t.state(), 'edit', 0);
   b.type('ct-e-email', 'oops');
   await b.t.certDo(b.t.state(), 'save', 0);
-  assert.match(b.html(), /That email address looks wrong\./);
+  assert.match(b.html(), /data-do="cancel"[^]*?That email address looks wrong\./, 'next to Save');
+  assert.equal(b.html().split('That email address looks wrong').length, 2, 'and only there');
   assert.match(b.html(), /id="ct-e-email" value="oops"/);
   await b.t.certDo(b.t.state(), 'make');
   assert.match(b.html(), /Save or cancel the person/);
   assert.equal(b.asked.some((q) => q.do === 'make'), false);
+});
+
+test('0 hours are sent as 0, a blank as blank, and Make says how many show 0', async () => {
+  const b = board(() => list([person('Ann', { pdh: 0 })]));
+  await b.t.showCertificates();
+  assert.match(b.html(), /0 PDH/);
+  await b.t.certDo(b.t.state(), 'edit', 0);
+  assert.match(b.html(), /id="ct-e-pdh" value="0"/);
+  await b.t.certDo(b.t.state(), 'save', 0);
+  assert.equal(b.asked.at(-1).pdh, 0);
+  await b.t.certDo(b.t.state(), 'edit', 0);
+  b.type('ct-e-pdh', '');
+  await b.t.certDo(b.t.state(), 'save', 0);
+  assert.equal(b.asked.at(-1).pdh, '');
+  await b.t.certDo(b.t.state(), 'make');
+  assert.match(b.confirms.at(-1), /1 shows 0 PDH hours/);
 });
 
 test('make: batches with progress until none are left; unsaved details are not ignored', async () => {
