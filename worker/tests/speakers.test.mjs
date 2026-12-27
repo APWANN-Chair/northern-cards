@@ -23,28 +23,6 @@ import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } fr
 const TEAM_DOMAIN = 'apwann.cloudflareaccess.com';
 const AUD = 'board-aud-speakers';
 
-function createMemoryR2() {
-  const objects = new Map();
-  return {
-    objects,
-    async get(key) {
-      if (!objects.has(key)) return null;
-      const entry = objects.get(key);
-      return {
-        key,
-        httpMetadata: entry.httpMetadata,
-        async arrayBuffer() {
-          return entry.bytes.buffer.slice(entry.bytes.byteOffset, entry.bytes.byteOffset + entry.bytes.byteLength);
-        },
-      };
-    },
-    async put(key, value, opts = {}) {
-      const bytes = value instanceof Uint8Array ? new Uint8Array(value) : new Uint8Array(value);
-      objects.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
-    },
-  };
-}
-
 const VALID_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
@@ -75,13 +53,11 @@ test('GET /api/public/speak/topics exposes ONLY Approved Topics allowlist and ne
 
 test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB headshots, rejects SVG/>200KB, writes via RosterLock, and emails Chair', async () => {
   const kv = createMemoryKV();
-  const r2 = createMemoryR2();
   const sheets = createMockSheets({
     [`speakers!${SHEET_SPEAKERS}`]: [SPK_HEAD],
   });
   const env = {
     APWA_KV: kv,
-    APWA_R2: r2,
     SPEAKERS_SHEET_ID: 'speakers',
     TURNSTILE_SECRET: 'ts-secret',
     CHAIR_EMAIL: 'chair@apwann.org',
@@ -118,7 +94,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
     }),
   }), env);
   assert.equal(svgRes.status, 400);
-  assert.equal(r2.objects.size, 0);
+  assert.equal([...kv.store.keys()].some((k) => k.startsWith('speakers/')), false);
 
   // Reject > 200 KB headshot with 400
   const oversized = new Uint8Array(200 * 1024 + 1);
@@ -137,7 +113,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
     }),
   }), env);
   assert.equal(bigRes.status, 400);
-  assert.equal(r2.objects.size, 0);
+  assert.equal([...kv.store.keys()].some((k) => k.startsWith('speakers/')), false);
 
   // Reject spoofed non-PNG/JPEG bytes with 400
   const spoofRes = await handler.fetch(new Request('https://apwann.org/api/public/speak', {
@@ -155,7 +131,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
   }), env);
   assert.equal(spoofRes.status, 400);
 
-  // Accept valid JPEG headshot <= 200 KB -> stores in R2 under speakers/${speakerId}.png, Headshot Approved = 'No'
+  // Accept valid JPEG headshot <= 200 KB -> stores in KV under speakers/${speakerId}.png, Headshot Approved = 'No'
   const okRes = await handler.fetch(new Request('https://apwann.org/api/public/speak', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
@@ -181,7 +157,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
   assert.equal(okData.status, 'Proposed');
   assert.match(okData.speakerId, /^SPK-[a-f0-9]{8}$/);
   assert.equal(okData.headshotKey, `speakers/${okData.speakerId}.png`);
-  assert.equal(r2.objects.has(`speakers/${okData.speakerId}.png`), true);
+  assert.deepEqual(await kv.getWithMetadata(`speakers/${okData.speakerId}.png`), { value: VALID_JPEG, metadata: { type: 'image/jpeg' } });
 
   const spRows = sheets.sheets.get(`speakers!${SHEET_SPEAKERS}`);
   assert.equal(spRows.length, 2);
@@ -280,6 +256,17 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.equal(listData.feedbackTopics[0].count, 2);
   assert.equal(listData.feedbackTopics[0].approved, false);
   assert.equal(listData.r2PublicBase, 'https://assets.apwann.org');
+
+  // The uploaded headshot is served to the board only
+  assert.equal(listData.speakers[0].headshotUrl, '/api/board/speakers/headshot?id=SPK-101');
+  await kv.put('speakers/SPK-101.png', VALID_JPEG, { metadata: { type: 'image/jpeg' } });
+  const hsUrl = `https://apwann.org${listData.speakers[0].headshotUrl}`;
+  assert.equal((await handler.fetch(new Request(hsUrl), env)).status, 401);
+  const hsRes = await handler.fetch(new Request(hsUrl, { headers: authHeaders }), env);
+  assert.equal(hsRes.status, 200);
+  assert.equal(hsRes.headers.get('Content-Type'), 'image/jpeg');
+  assert.deepEqual(new Uint8Array(await hsRes.arrayBuffer()), VALID_JPEG);
+  assert.equal((await handler.fetch(new Request('https://apwann.org/api/board/speakers/headshot?id=SPK-none', { headers: authHeaders }), env)).status, 404);
 
   // POST /api/board/speakers/topics (approve & remove)
   const appRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/topics', {
