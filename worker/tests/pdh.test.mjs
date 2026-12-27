@@ -197,6 +197,34 @@ test('POST /api/public/pdh enforces guards, never enumerates emails, and sends 1
   assert.equal(limited.status, 429);
 });
 
+test('POST /api/public/pdh says so, for every address, when the secret or email sending is missing', async () => {
+  const sheets = createMockSheets({
+    [`checkin!${SHEET_PDH_INDEX}`]: [
+      PDH_HEAD,
+      ['CERT-2027-01', 'alex@nv.gov', 'Alex Engineer', 'Jan Luncheon', '2027-01-21', 'Pavement Rehab', '1.0', 'drv-01', '2027-01-22T10:00:00Z'],
+    ],
+  });
+  const fetchImpl = async () => new Response(JSON.stringify({ success: true }), { status: 200 });
+  const sent = [];
+  const ask = (email, env, deps) => createHandler({ sheets, fetchImpl, nowMs: 1_780_000_000_000, ...deps })
+    .fetch(new Request('https://apwann.org/api/public/pdh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.5.5.5' },
+      body: JSON.stringify({ email, el: 3000, ts: 'ok' }),
+    }), { APWA_KV: createMemoryKV(), CHECKIN_SHEET_ID: 'checkin', TURNSTILE_SECRET: 'ts-secret', ...env });
+
+  for (const email of ['alex@nv.gov', 'nobody@nv.gov']) {
+    const noSecret = await ask(email, {}, { sendEmail: async (msg) => { sent.push(msg); } });
+    assert.equal(noSecret.status, 503);
+    assert.deepEqual(await noSecret.json(), { ok: false, error: 'pdh_unconfigured' });
+
+    const noSender = await ask(email, { PDH_TOKEN_SECRET: 'pdh-secret-123' });
+    assert.equal(noSender.status, 503);
+    assert.deepEqual(await noSender.json(), { ok: false, error: 'pdh_unconfigured' });
+  }
+  assert.equal(sent.length, 0);
+});
+
 test('GET /api/public/pdh/lookup & /pdf group by year, block IDOR (403), and cache PDF strictly by driveFileId in R2', async () => {
   const r2 = createMemoryR2();
   const sheets = createMockSheets({

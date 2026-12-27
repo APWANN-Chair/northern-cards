@@ -124,7 +124,7 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Saved messages:** subject, text, audience and calendar event under a name, shared by all officers (KV `email:saved`, up to 50). Attachments are not kept.
 - **Unsubscribe link:** everyone gets the same copy, so it opens `apwann.org/join/?leave`.
 - **Bounced addresses** are not removed automatically; delete them from **APWA Members** by hand.
-- **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page answers normally but sends no link.
+- **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page says the lookup is not available and gives the chair's email.
 - **To stop website email,** set `CHECKIN_URL = ""` in `worker/wrangler.toml` and merge.
 
 The rest of this section applies only if the branch later chooses Amazon SES. Once `SES_ACCESS_KEY` and `SES_SECRET_KEY` are set, SES takes over all Worker email.
