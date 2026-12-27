@@ -149,6 +149,7 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 <script>
 const CK="/api/board";
 const SP_MONTHS=[{"id":"ETOXZ2QXSDJ4REM7QDIOETGO","name":"APWA Northern Nevada January 2027 Luncheon","when":"Thu, Jan 21 · 11:30 AM – 1:15 PM","end":"2027-01-21T21:15:00.000Z"},{"id":"m202702","name":"February 2027 luncheon","when":"","end":"2027-03-01T08:00:00.000Z"},{"id":"m202703","name":"March 2027 luncheon","when":"","end":"2027-04-01T08:00:00.000Z"},{"id":"m202705","name":"May 2027 luncheon","when":"","end":"2027-06-01T08:00:00.000Z"},{"id":"m202706","name":"June 2027 luncheon","when":"","end":"2027-07-01T08:00:00.000Z"},{"id":"m202707","name":"July 2027 luncheon","when":"","end":"2027-08-01T08:00:00.000Z"}];
+const OFFICERS=[{"name":"Randall Rice","role":"Branch Chair"},{"name":"Kelly Dustin","role":"Branch Treasurer"},{"name":"Rachel Cave","role":"Branch Secretary"},{"name":"Mike Wilhelm","role":"Branch Past-Chair"},{"name":"Frankie Vigil","role":"Branch 2nd Year Trustee"},{"name":"Michon Reede","role":"Branch 1st Year Trustee"},{"name":"Tanner Richardson","role":"Young Professional Chair"},{"name":"Launie McRoberts","role":"Young Professional Co-Chair"}];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}};
@@ -157,7 +158,7 @@ const stored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 // so a phone that had the passphrase, ticks or unsent offline ticks there keeps them here.
 const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-const TABS=['sponsors','feedback','attendees','certificates','headcount','promo','email','speakers','stats'];
+const TABS=['sponsors','feedback','attendees','certificates','headcount','promo','email','speakers','agenda','stats'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
 let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=false,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
 const CACHE='apwa-board-cache';
@@ -205,7 +206,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'cert':'/certificates','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -272,7 +273,7 @@ function lock(msg){
   login(msg||'');
 }
 function nav(){
-  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['certificates','Certificates'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
+  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['certificates','Certificates'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
     +'<a href="#" id="lk" class="lock">'+(ACCESS_MODE?'Sign out':'Lock')+'</a></nav>';
 }
 function wireNav(){
@@ -536,7 +537,7 @@ function boardTab(){
   loadBoard().then(()=>{if(TAB==='sponsors'||TAB==='feedback')show()})
     .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Access session expired. Reload to sign in again.':'Could not load. Check your connection and reload.')+'</p>')});
 }
-function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='certificates')showCertificates();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else if(TAB==='stats')showStats();else boardTab()}
+function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='certificates')showCertificates();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else if(TAB==='agenda')showAgenda();else if(TAB==='stats')showStats();else boardTab()}
 
 // ---- Attendees (moved here from the cards; the list is encrypted with the board passphrase) ----
 let ATT=null,SH={ev:null,checks:{},status:''},POLL=null,ONLINE=null;
@@ -2265,6 +2266,65 @@ async function showCertificates(){
   const st=CERT||(CERT=certNew());
   if(st.busy)return certDraw(st);   // still making certificates, or loading
   await certAsk(st,{do:'list'});   // the newest luncheon, or the one picked before
+}
+
+// ---- Agenda. A Google Doc for each board meeting; the Worker fills in the dates, luncheons and monthly duties ----
+let AGENDA=null;
+const AG_PLACE='apwa-agenda-place',AG_TIME='apwa-agenda-time';
+// The board meets on the first Thursday: this month's if it is still ahead, else next month's.
+function agendaNext(now){
+  const first=(y,m)=>{const d=new Date(Date.UTC(y,m,1));d.setUTCDate(1+(4-d.getUTCDay()+7)%7);return d.toISOString().slice(0,10)};
+  const p=pacParts(now.toISOString()),today=p.year+'-'+p.month+'-'+p.day,here=first(+p.year,+p.month-1);
+  return here>=today?here:first(+p.year,+p.month);
+}
+const agendaLink=(a,label)=>/^https:\/\/docs\.google\.com\//.test(a.url||'')?'<a class="act" href="'+esc(a.url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>':'';
+function agendaHtml(st){
+  const off=st.busy?' disabled':'',made=(st.agendas||[]).find(a=>a.date===st.date),btn=(what,label)=>'<button class="act" data-do="'+what+'"'+off+'>'+label+'</button>';
+  const said=(st.busy?'<p class="small" role="status">'+esc(st.busy)+'</p>':'')+(st.err?'<p class="err" role="alert">'+esc(st.err)+'</p>':'')+(st.msg?'<p class="notice" role="status">'+esc(st.msg)+'</p>':'');
+  if(!st.agendas)return said+(st.busy?'':'<div class="b">'+btn('list','Try again')+'</div>');
+  const field=(id,label,type,v)=>'<label>'+label+'<input type="'+type+'" id="'+id+'" value="'+esc(v)+'"'+off+'></label>';
+  const older=st.agendas.filter(a=>a!==made);
+  return '<p class="addr">Makes the board meeting agenda as a Google Doc, with the dates, luncheons and everyone\'s monthly duties filled in. Open action items and future ideas carry over from the last one.</p>'
+    +'<div class="ct"><div class="ct-2">'+field('ag-date','Meeting date','date',st.date)+(made?'':field('ag-time','Time','text',st.time)+field('ag-place','Place','text',st.place))+'</div></div>'
+    +'<div class="b">'+(made?agendaLink(made,'Open agenda')+btn('update','Update luncheons'):btn('make','Make agenda'))+'</div>'+said
+    +'<p class="small">'+(made?'Update luncheons adds speakers marked Scheduled and sponsors marked Confirmed or Paid. It changes only the luncheon table, so notes are safe.':'Speakers marked Scheduled and sponsors marked Confirmed or Paid are added to the luncheon table.')+'</p>'
+    +(older.length?'<h2>Other agendas</h2>'+older.map(a=>'<div class="sp"><div class="co">'+esc(certDay(a.date))+'</div><div class="b">'+agendaLink(a,'Open')+'</div></div>').join(''):'');
+}
+async function agendaDo(st,what){
+  if(st.busy)return;
+  st.err=st.msg='';
+  if(what!=='list'&&!st.date){st.err='Choose the meeting date.';return agendaDraw(st)}
+  st.busy=what==='make'?'Making the agenda. This takes about half a minute…':what==='update'?'Updating the luncheon table…':'Loading agendas…';
+  agendaDraw(st);
+  try{
+    const months=SP_MONTHS.map(m=>({id:m.id,end:m.end}));
+    const j=await call('agenda',what==='list'?{do:what}:what==='update'?{do:what,date:st.date,months}:{do:what,date:st.date,time:st.time,place:st.place,months,officers:OFFICERS});
+    if(!j.ok)throw new Error(j.error||'unknown');
+    if(what==='list')st.agendas=j.agendas||[];
+    else{
+      st.agendas=[j.agenda].concat(st.agendas.filter(a=>a.date!==j.agenda.date)).sort((a,b)=>a.date<b.date?1:-1);
+      st.msg=what==='make'?'Agenda made.'+(j.carried?' '+certN(j.carried,'open action item')+' carried over.':''):(j.changed||[]).length?'Updated: '+j.changed.join(', ')+'.':'The luncheon table was already up to date.';
+      if(what==='make'){store(AG_PLACE,st.place);store(AG_TIME,st.time)}
+    }
+  }catch(e){
+    if(e.message==='key')return;
+    st.err=e.status===401?'Access session expired. Reload to sign in again.':'That did not work: '+e.message;
+  }finally{st.busy=''}
+  agendaDraw(st);
+}
+function agendaDraw(st){
+  if(AGENDA!==st||TAB!=='agenda')return;
+  shell('Agenda','<div id="agenda">'+agendaHtml(st)+'</div>');
+  const root=$('#agenda');if(!root)return;
+  root.onclick=e=>{const b=e.target.closest('[data-do]');if(b)agendaDo(st,b.dataset.do)};
+  root.oninput=e=>{const k={'ag-time':'time','ag-place':'place'}[e.target.id];if(k)st[k]=e.target.value};
+  root.onchange=e=>{if(e.target.id==='ag-date'){st.date=e.target.value;st.msg=st.err='';agendaDraw(st)}};
+}
+async function showAgenda(){
+  if(!ACCESS_MODE){shell('Agenda','<div class="notice">Agendas work here once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>');return}
+  const st=AGENDA||(AGENDA={date:agendaNext(new Date()),time:stored(AG_TIME)||'12:00–1:00 PM',place:stored(AG_PLACE)||'',agendas:null,busy:'',msg:'',err:''});
+  if(st.busy)return agendaDraw(st);
+  await agendaDo(st,'list');
 }
 
 // ---- Stats (#stats Executive Dashboard + Annual / PACE Report) ----
