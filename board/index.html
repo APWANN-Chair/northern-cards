@@ -154,6 +154,7 @@ function openInGmail(e){
   if(!a||(!account&&!own)||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
   e.preventDefault();
   if(a.dataset&&a.dataset.spMail)return openDraft(a,account,'sponsors-draft',a.dataset.spMail);
+  if(a.dataset&&a.dataset.spkMail)return openDraft(a,account,'speakers-draft',a.dataset.spkMail);
   if(a.dataset&&a.dataset.fbMail)return openDraft(a,account,'feedback-draft',a.dataset.fbMail);
   window.open(gmailUrl(a.getAttribute('href'),account),'_blank','noopener');
 }
@@ -180,7 +181,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','promo-draft':'/promo/draft','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','promo-draft':'/promo/draft','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1567,6 +1568,7 @@ function spkLogisticsEmail(sp,ev,kit){
   }
   return {to,subject,body,mailto};
 }
+const spkMailto=sp=>'mailto:'+encodeURIComponent(sp.email)+(sp.reply?'?subject='+encodeURIComponent(sp.reply.subject||'')+'&body='+encodeURIComponent(sp.reply.text||''):'');
 function spkNormalize(raw,fbEvents,fbData){
   const d=(raw&&typeof raw==='object')?raw:{};
   const r2Base=String(d.r2PublicBase||'').replace(/\/+$/,'');
@@ -1597,6 +1599,7 @@ function spkNormalize(raw,fbEvents,fbData){
       notes:String(x&&x.notes||''),
       pdh:x&&x.pdh!=null&&x.pdh!==''?String(x.pdh):'1.0',
       received:String(x&&(x.received||x.created)||''),
+      reply:(x&&x.reply)||null,
       kit:(x&&x.kit)||null
     };
   });
@@ -1623,7 +1626,7 @@ function spkNormalize(raw,fbEvents,fbData){
     fbData.luncheons.forEach(l=>{(l.topics||[]).forEach(t=>addTopic(t,1,false))});
   }
   approvedList.forEach(t=>addTopic(t,0,true));
-  return {speakers,statuses,events,topics:[...tMap.values()]};
+  return {speakers,statuses,events,topics:[...tMap.values()],gmailAccount:String(d.gmailAccount||'')};
 }
 function renderSpeakers(spk){
   shell('Speakers',
@@ -1652,7 +1655,7 @@ function renderSpeakers(spk){
       const kitHtml=canKit&&sp.kit?(()=>{
         const sq=spkSquareBlock(sp,sp.kit);
         const em=spkLogisticsEmail(sp,ev,sp.kit);
-        const hcMsg=(sp.kit&&sp.kit.headcountMessage)||'Speaker is auto-synced to #headcount comps (with paid-order dedup).';
+        const hcMsg=(sp.kit&&sp.kit.headcountMessage)||(sp.kit.ics?'Speaker is auto-synced to #headcount comps (with paid-order dedup).':'The speaker is added to the headcount once this luncheon is in Square.');
         return '<div class="kit-box" id="spk-kit-'+si+'">'
           +'<div><div class="small" style="font-weight:600;margin-bottom:4px">Square Online description block</div>'
           +'<textarea readonly rows="4" id="spk-sq-'+si+'">'+esc(sq)+'</textarea>'
@@ -1661,13 +1664,13 @@ function renderSpeakers(spk){
           +'<div class="b" style="flex-wrap:wrap">'
           +'<a class="act" id="spk-mailto-'+si+'" href="'+esc(em.mailto)+'">Open Logistics Email</a>'
           +'<button type="button" class="act" data-spk-copy-em="'+si+'" id="spk-copy-em-'+si+'">Copy Logistics Email</button>'
-          +'<button type="button" class="act" data-spk-ics="'+si+'" id="spk-ics-'+si+'">Download .ics Calendar Invite</button>'
+          +(sp.kit.ics?'<button type="button" class="act" data-spk-ics="'+si+'" id="spk-ics-'+si+'">Download .ics Calendar Invite</button>':'<span class="small">The calendar invite is ready once this luncheon is in Square.</span>')
           +'</div></div>'
           +'<div class="notice" style="margin:0">'+esc(hcMsg)+' <a href="#headcount">View #headcount</a></div>'
           +'<div class="small" id="spk-kmsg-'+si+'" style="min-height:1.1em"></div>'
           +'</div>';
       })():'';
-      const evOpts='<option value="">Unassigned</option>'+(spk.events||[]).map(e=>'<option value="'+esc(e.id)+'"'+(e.id===sp.eventId?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>').join('');
+      const evOpts=spLunchOptions({eventId:sp.eventId,luncheon:sp.eventName});   // the same luncheons as the Sponsors tab
       return '<div class="sp" data-s="'+esc(sp.status)+'">'
         +'<div class="row2"><div class="co">'+esc(sp.title||'Untitled Proposal')+'</div>'
         +'<select class="st spk-st" id="spk-st-'+si+'" data-si="'+si+'" data-s="'+esc(sp.status)+'" aria-label="Status of '+esc(sp.name)+'">'+(spk.statuses||SPK_STATUSES).map(x=>'<option'+(x===sp.status?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div>'
@@ -1676,7 +1679,7 @@ function renderSpeakers(spk){
         +'<div><div style="font-weight:600">'+esc(sp.name)+(sp.credentials?', '+esc(sp.credentials):'')+'</div>'
         +(sp.organization?'<div class="mt">'+esc(sp.organization)+'</div>':'')
         +'</div></div>'
-        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" href="mailto:'+esc(sp.email)+'">Email</a>':'')+'</div>'
+        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+'</div>'
         +(sp.abstract?'<div class="mt note">'+esc(sp.abstract)+'</div>':'')
         +(sp.objectives?'<div class="mt"><b>Learning objectives:</b> '+esc(sp.objectives)+'</div>':'')
         +(sp.preferredMonths?'<div class="mt"><b>Preferred months:</b> '+esc(sp.preferredMonths)+'</div>':'')
@@ -1707,6 +1710,7 @@ function renderSpeakers(spk){
         const res=await call('speakers-status',{id:sp.id,speakerId:sp.id,status:sp.status,eventId:sp.eventId,luncheonId:sp.eventId,eventName,headshotApproved:sp.headshotApproved,notes:sp.notes});
         if(!res.ok)throw new Error(res.error||'Save failed');
         if(m){m.className='small';m.textContent='Saved'}
+        if(res.reply){sp.reply=res.reply;const ml=document.getElementById('spk-mail-'+si);if(ml&&sp.email)ml.href=spkMailto(sp)}
         drawTiles();
         if(redrawAfter)drawList();
       }catch(e){
@@ -1723,7 +1727,8 @@ function renderSpeakers(spk){
       sp.eventId=sel.value;
       const ev=sp.eventId?(spk.events||[]).find(e=>e.id===sp.eventId):null;
       const selOpt=(sel.selectedOptions&&sel.selectedOptions[0])||(sel.options&&sel.selectedIndex>=0&&sel.options[sel.selectedIndex]);
-      const optText=!ev&&sp.eventId&&selOpt?selOpt.text:'';
+      const month=SP_MONTHS.find(x=>x.id===sp.eventId);
+      const optText=month?month.name:!ev&&sp.eventId&&selOpt?selOpt.text:'';
       sp.eventName=sp.eventId?String((ev&&ev.name)||optText||''):'';
       return saveSpeaker(si,Boolean(sp.kit));
     });
