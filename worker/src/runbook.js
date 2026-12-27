@@ -9,6 +9,7 @@ import {
 import { defaultHeadcountDueAt, getHeadcount } from './headcount.js';
 import { createEmailer } from './gmail.js';
 import * as defaultSheets from './sheets.js';
+import { moveSpeakersToEvents } from './speakers.js';
 import { runSponsorThanks } from './sponsor-thanks.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
@@ -456,6 +457,7 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
   // 5. Sponsor thank-yous at 9:00 AM PT, from the morning after the luncheon
   let sponsorThanks = [];
   if (pt.hour === 9) {
+    await moveSpeakersToEvents(events, env, deps).catch((err) => console.error('Speakers not moved to their events:', err?.message || err));
     sponsorThanks = await runSponsorThanks({
       today: pt.dateStr, events, env, deps, sendEmail, replyTo: chairEmail, now: new Date(now),
     }).catch((err) => {

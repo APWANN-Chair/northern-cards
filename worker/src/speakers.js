@@ -7,8 +7,10 @@ import {
   sheetIds,
 } from './constants.js';
 import { enforceEmailRateLimit, enforcePublicGuards, resolveSendEmail } from './public-forms.js';
+import { createGmailDrafter } from './gmail.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
+import { findLuncheon, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import {
   cleanText,
@@ -53,6 +55,97 @@ function rowToSpeaker(r) {
     headshotApproved: stripQuote(r[SPK_C['Headshot Approved']]).trim(),
     notes: stripQuote(r[SPK_C.Notes]).trim(),
   };
+}
+
+/** The board's email to a speaker, worded for the proposal's status. No sign-off: the chapter Gmail adds its signature. */
+export function speakerEmail(sp, event) {
+  const first = sp.name.split(/\s+/)[0];
+  const talk = sp.title ? `"${sp.title}"` : 'your presentation';
+  const luncheon = shortLuncheon(sp.eventName || event?.name || '');
+  const headshot = sp.headshotKey ? '' : 'Please reply with a headshot (PNG or JPG) that we can use to promote your talk.';
+  const av = sp.avNeeds ? `AV needs you listed: ${sp.avNeeds}` : '';
+  const about = `APWA Northern Nevada luncheon speaker${luncheon ? ` — ${luncheon}` : ''}`;
+  let subject = about;
+  let parts;
+  if (sp.status === 'Declined') {
+    subject = 'Your APWA Northern Nevada speaker proposal';
+    parts = [`Thank you for offering to present ${talk} at an APWA Northern Nevada luncheon. We are not able to fit it into our schedule at this time, but we appreciate your interest.`];
+  } else if (sp.status === 'Completed') {
+    subject = `Thank you for speaking${luncheon ? ` — ${luncheon}` : ''}`;
+    parts = [`Thank you for presenting ${talk} at ${luncheon ? `the ${luncheon}` : 'our luncheon'}. We appreciate you sharing your time and knowledge with our members.`];
+  } else if (sp.status === 'Scheduled' || sp.status === 'Confirmed') {
+    const details = [
+      event?.when ? `When: ${event.when}` : '',
+      event?.where ? `Where: ${event.where}` : '',
+      av,
+    ].filter(Boolean).join('\n');
+    parts = [
+      `Thank you for agreeing to present ${talk} at ${luncheon ? `the ${luncheon}` : 'an APWA Northern Nevada luncheon'}.`,
+      details,
+      event ? 'Please arrive by 11:15 AM so we can test your slides before lunch begins at 11:30 AM. Your lunch is complimentary.' : luncheon ? 'We will send the exact date and details once they are set.' : 'We will follow up to settle the date.',
+      headshot,
+    ];
+  } else {
+    subject = 'Your APWA Northern Nevada speaker proposal';
+    parts = [
+      `Thank you for offering to present ${talk} at an APWA Northern Nevada luncheon. We are reviewing your proposal.`,
+      [sp.preferredMonths ? `Months you prefer: ${sp.preferredMonths}` : '', av].filter(Boolean).join('\n'),
+      headshot,
+    ];
+  }
+  return { subject, text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${parts.filter(Boolean).join('\n\n')}\n\n` };
+}
+
+async function eventFinder(speakers, env, deps) {
+  if (!speakers.some((sp) => sp.eventId)) return () => null;
+  const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
+  return (sp) => (sp.eventId ? findLuncheon(events, sp.eventId) : null);
+}
+
+/**
+ * Speakers can be given a month before its Square event exists (m202703). Once it does, this moves them onto it,
+ * which also adds a Scheduled speaker's seat to that luncheon's headcount. Runs with the 9 AM Pacific runbook.
+ */
+export async function moveSpeakersToEvents(events, env, deps = {}) {
+  if (!sheetIds(env).speakers) return [];
+  const sheets = deps.sheets || defaultSheets;
+  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:S`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const moved = [];
+  for (const sp of rows.slice(1).map(rowToSpeaker)) {
+    const event = /^m\d{6}$/.test(sp.eventId) ? findLuncheon(events, sp.eventId) : null;
+    if (!event || !sp.speakerId) continue;
+    const res = await callRosterLock(env, 'speaker-status', { speakerId: sp.speakerId, eventId: event.id, eventName: event.name || sp.eventName }, withFallbackRosterLock(env, deps));
+    if (res?.ok !== false) moved.push(sp.speakerId);
+  }
+  return moved;
+}
+
+async function findSpeaker(speakerId, env, deps) {
+  const sheets = deps.sheets || defaultSheets;
+  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:S`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  return rows.slice(1).map(rowToSpeaker).find((sp) => sp.speakerId === speakerId) || null;
+}
+
+/** POST /api/board/speakers/draft: starts an email to a speaker as a draft in the chapter Gmail; nothing is sent. The address comes from the Sheet, not the request. */
+export async function handlePostBoardSpeakerDraft(request, env, deps = {}) {
+  const body = await request.json().catch(() => null);
+  const speakerId = String(body?.row || '').trim();
+  if (!speakerId) return jsonResponse({ ok: false, error: 'Missing speakerId' }, 400, BOARD_HEADERS);
+  const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
+  if (!draftEmail) return jsonResponse({ ok: false, error: 'draft_unconfigured' }, 503, BOARD_HEADERS);
+  if (!sheetIds(env).speakers) return jsonResponse({ ok: false, error: 'speakers_unconfigured' }, 503, BOARD_HEADERS);
+  try {
+    const sp = await findSpeaker(speakerId, env, deps);
+    const to = normalizeEmail(sp?.email);
+    if (!to) return jsonResponse({ ok: false, error: sp ? 'no_email' : 'missing' }, sp ? 400 : 404, BOARD_HEADERS);
+    const event = (await eventFinder([sp], env, deps))(sp);
+    // An unsent draft is opened again as it is; a new status or luncheon starts a new one.
+    const draftKey = ['speaker', speakerId, sp.status, sp.eventId].filter(Boolean).join('_');
+    const draft = await draftEmail({ to, ...speakerEmail(sp, event), draftKey, keep: true });
+    return jsonResponse({ ok: true, threadId: String(draft?.threadId || '') }, 200, BOARD_HEADERS);
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err?.message || 'draft_failed' }, 502, BOARD_HEADERS);
+  }
 }
 
 function parseApprovedTopics(rows) {
@@ -250,6 +343,9 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     speakers.push(sp);
   }
 
+  const eventOf = await eventFinder(speakers, env, deps);
+  for (const sp of speakers) sp.reply = speakerEmail(sp, eventOf(sp));
+
   const approvedTopics = parseApprovedTopics(topicRows);
   const approvedSet = new Set(approvedTopics.map((t) => t.topic.toLowerCase()));
 
@@ -271,6 +367,8 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     approvedTopics,
     feedbackTopics,
     statuses: SPK_STATUSES,
+    // The board's email links open in this account; only a Gmail address can.
+    gmailAccount: /@gmail\.com$/i.test(String(env?.CHAIR_EMAIL || '').trim()) ? String(env.CHAIR_EMAIL).trim() : '',
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
   }, 200, BOARD_HEADERS);
 }
@@ -333,6 +431,11 @@ export async function handlePostBoardSpeakerStatus(request, auth, env, deps = {}
     },
     withFallbackRosterLock(env, deps),
   );
+  if (res?.ok !== false) {
+    // The email's wording follows the status and luncheon just saved.
+    const sp = await findSpeaker(speakerId, env, deps).catch(() => null);
+    if (sp) return jsonResponse({ ...res, reply: speakerEmail(sp, (await eventFinder([sp], env, deps))(sp)) }, 200, BOARD_HEADERS);
+  }
 
   return jsonResponse(res, res?.ok === false ? (res.status || 400) : 200, BOARD_HEADERS);
 }
@@ -441,7 +544,7 @@ export async function handlePostBoardSpeakerKit(request, env, deps = {}) {
   }
 
   const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
-  const eventMeta = (events || []).find((e) => String(e.id) === speaker.eventId) || null;
+  const eventMeta = speaker.eventId ? findLuncheon(events, speaker.eventId) : null;
   const eventName = speaker.eventName || eventMeta?.name || body?.eventName || 'APWA Northern Nevada Luncheon';
   const eventWhen = body?.eventWhen || eventMeta?.when || body?.eventDate || eventMeta?.date || '';
   const location = String(body?.location || eventMeta?.where || env?.VENUE_NAME || 'APWA Northern Nevada Luncheon Venue').trim();
@@ -510,6 +613,7 @@ export async function handlePostBoardSpeakerKit(request, env, deps = {}) {
       subject: logisticsSubject,
       body: logisticsBody,
     },
-    ics,
+    // No invite until the luncheon has a date.
+    ics: eventMeta || body?.eventStart || body?.eventDate ? ics : '',
   }, 200, BOARD_HEADERS);
 }

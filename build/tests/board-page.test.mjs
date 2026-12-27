@@ -1311,6 +1311,7 @@ test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public to
   let downloadedHref = '';
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
+    .replace('/*SPONSOR_MONTHS*/[]', JSON.stringify([{ id: 'm209903', name: 'March 2099 luncheon', when: '', end: '2099-04-01T08:00:00Z' }]))
     .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkSquareBlock, spkLogisticsEmail, spkIcsText };');
 
   const ctx = vm.createContext({
@@ -1358,6 +1359,7 @@ test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public to
           async json() {
             return {
               ok: true,
+              gmailAccount: 'c@gmail.com',
               approvedTopics: [{ topic: 'Stormwater BMPs', approvedBy: 'chair@apwa.test', approvedAt: '2027-01-01T00:00:00Z' }],
               feedbackTopics: [
                 { topic: 'Stormwater BMPs', count: 3, approved: true },
@@ -1375,6 +1377,7 @@ test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public to
                   avNeeds: 'Wireless lavalier mic',
                   headshotUrl: 'https://cdn.apwann.org/speakers/jane.png',
                   headshotApproved: 'No',
+                  reply: { subject: 'S&T', text: 'Hi "Jane"' },
                   status: 'Proposed',
                   eventId: 'EV1',
                   notes: '',
@@ -1426,6 +1429,7 @@ test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public to
 
   await b.showSpeakers();
   assert.match(spkListEl.innerHTML, /Modern Pavement &lt;Design&gt;/, 'escapes speaker title');
+  assert.match(spkListEl.innerHTML, /data-spk-mail="spk-1" data-account="c@gmail\.com" href="mailto:jane%40reno\.test\?subject=S%26T&amp;body=Hi%20%22Jane%22"/);
   assert.doesNotMatch(spkListEl.innerHTML, /class="spk-hs"[^>]*checked/, 'headshotApproved "No" renders unchecked');
   assert.equal(b.spkNormalize({ speakers: [{ headshotApproved: 'No' }, { headshotApproved: 'Yes' }] }).speakers.map(s => s.headshotApproved).join(','), 'false,true');
   assert.equal(kitBtns.length, 0, 'Proposed speaker does not show 1-Click Speaker Kit yet');
@@ -1460,6 +1464,14 @@ test('board.html: Speakers tab renders proposals, 1-Click Speaker Kit, public to
   const setEvCall = calls.filter(c => c.url === '/api/board/speakers/status').pop();
   assert.equal(JSON.parse(setEvCall.init.body).eventId, 'EV1');
   assert.equal(JSON.parse(setEvCall.init.body).eventName, 'March Luncheon');
+
+  // A later month can be chosen before its Square event exists
+  assert.match(spkListEl.innerHTML, /<option value="m209903">March 2099 luncheon<\/option>/);
+  evSelects[0].value = 'm209903';
+  await evSelects[0].onchange();
+  assert.equal(JSON.parse(calls.filter(c => c.url === '/api/board/speakers/status').pop().init.body).eventName, 'March 2099 luncheon');
+  evSelects[0].value = 'EV1';
+  await evSelects[0].onchange();
 
   // Generate 1-Click Speaker Kit
   await kitBtns[0].onclick();
@@ -1881,6 +1893,10 @@ test('board.html: a sponsor Email button saves a draft and opens the chapter mai
   await settle();
   assert.deepEqual(asked, [['sponsors-draft', { row: 'k1' }]]);
   assert.equal(went[0], 'https://mail.google.com/mail/?authuser=c%40gmail.com#drafts/19a1b2');
+  open({ target: { closest: () => ({ dataset: { spkMail: 'SPK-1', account: 'c@gmail.com' }, getAttribute: () => 'mailto:s@x.test' }) }, preventDefault() {} });
+  await settle();
+  assert.deepEqual(asked.pop(), ['speakers-draft', { row: 'SPK-1' }]);
+  assert.equal(went.pop(), went[0]);
   answer = async () => { throw new Error('offline'); };
   click();
   await settle();
