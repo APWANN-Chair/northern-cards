@@ -7,6 +7,8 @@ const ROOT_DIR = path.resolve(GAS_DIR, '..');
 export const TARGETS = [
   { name: 'checkin', src: 'build/checkin.gs', dest: 'gas/checkin/Code.gs', manifest: 'gas/checkin/appsscript.json' },
   { name: 'certificates', src: 'build/certificates.gs', dest: 'gas/certificates/Code.gs', manifest: 'gas/certificates/appsscript.json' },
+  // The board page's Certificates tab reaches the same code through the check-in web app.
+  { name: 'checkin-certificates', src: 'build/certificates.gs', dest: 'gas/checkin/Certificates.gs', manifest: 'gas/checkin/appsscript.json' },
   { name: 'newsletter', src: 'build/newsletter.gs', dest: 'gas/newsletter/newsletter.gs', manifest: 'gas/newsletter/appsscript.json' },
 ];
 

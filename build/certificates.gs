@@ -1,8 +1,8 @@
 // APWA Northern Branch - PDH certificates of attendance, for people checked in on this Sheet.
 //
 // Install (once): this goes in the "PDH Certificate" project at script.google.com (My Projects), which is attached to the
-// Luncheon Registration Sheet (Extensions > Apps Script opens the same project). NOT in the standalone "APWA Check-In" project (which holds
-// checkin.gs): only a script attached to the Sheet can add a menu. Replace Code.gs with this whole file, save,
+// Luncheon Registration Sheet (Extensions > Apps Script opens the same project). The menu does not work from the standalone "APWA Check-In" project (which
+// holds checkin.gs): only a script attached to the Sheet can add a menu. Replace Code.gs with this whole file, save,
 // then reload the Sheet. An "APWA PDH" menu appears.
 // First use: APWA PDH > Set up certificates (Google asks once for access to Drive, Docs and Gmail drafts).
 //
@@ -13,7 +13,8 @@
 // and fills any blank topic or speaker (so a speaker added on the day still lands on the certificates).
 // Nothing is ever sent: each certificate is saved as a Gmail draft in this Google account; open Drafts and press Send.
 //
-// Every name here starts with cert / CERT_ so it can share a project with checkin.gs.
+// This file is also in the "APWA Check-In" project (as Certificates.gs), where the board page's Certificates tab uses it.
+// So no name here may also be in checkin.gs (a test checks); most start with cert / CERT_.
 
 const CERT_SHEET_ID = '1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY';   // the chapter's check-in Google Sheet
 const CERT_TZ = 'America/Los_Angeles';

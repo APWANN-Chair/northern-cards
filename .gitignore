@@ -2,6 +2,7 @@ build/node_modules/
 build/.social-out/
 build/social.out.html
 gas/*/Code.gs
+gas/*/Certificates.gs
 gas/*/newsletter.gs
 gas/*/.clasp.json
 .wrangler/

@@ -943,6 +943,13 @@ function setup() {
   MailApp.getRemainingDailyQuota();   // asks for the send-email permission now
   DriveApp.getRootFolder();           // asks for the Drive permission (sponsor invoices)
   if (typeof GmailApp !== 'undefined' && GmailApp.getAliases) GmailApp.getAliases();   // asks for the Gmail draft permission at install time
+  if (typeof certSettings_ === 'function') {   // certificates.gs, for the board's Certificates tab: asks for the Google Docs permission
+    try {
+      const id = certIdOf_(certSettings_()['Template document']);
+      if (id) DocumentApp.openById(id);
+      Logger.log(id ? 'Certificates: ready for the board page.' : 'Certificates: not set up yet. In the Luncheon Registration Sheet, choose APWA PDH > Set up certificates.');
+    } catch (e) { Logger.log('Certificates: cannot open the certificate template (' + (e && e.message || e) + ').'); }
+  }
   const p = PropertiesService.getScriptProperties().getProperty('ATTENDEES_PASSPHRASE');
   Logger.log(p ? 'Ready. The passphrase is set.' : 'Tabs created. Now add the ATTENDEES_PASSPHRASE script property.');
 }
