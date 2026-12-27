@@ -26,7 +26,8 @@ import {
   handleGetBoardSpeakerHeadshot,
   handleGetBoardSpeakers,
   handlePostBoardSpeakerDraft,
-  handlePostBoardSpeakerKit,
+  handlePostBoardSpeakerDescription,
+  handlePostBoardSpeakerSquare,
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
 } from './speakers.js';
@@ -1022,8 +1023,11 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   if (path === '/api/board/speakers/draft' && request.method === 'POST') {
     return handlePostBoardSpeakerDraft(request, env, deps);
   }
-  if (path === '/api/board/speakers/kit' && request.method === 'POST') {
-    return handlePostBoardSpeakerKit(request, env, deps);
+  if (path === '/api/board/speakers/description' && request.method === 'POST') {
+    return handlePostBoardSpeakerDescription(request, auth, env, deps);
+  }
+  if (path === '/api/board/speakers/square' && request.method === 'POST') {
+    return handlePostBoardSpeakerSquare(request, auth, env, deps);
   }
   if (path === '/api/board/feedback' && request.method === 'GET') {
     return handleGetFeedback(env, deps);

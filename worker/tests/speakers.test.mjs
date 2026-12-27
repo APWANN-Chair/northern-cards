@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { parseDetails } from '../../build/event-details.mjs';
 import { clearJwksCache } from '../src/auth.js';
 import {
   APPROVED_TOPICS_HEAD,
@@ -17,7 +18,7 @@ import {
 import { getHeadcount } from '../src/headcount.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { moveSpeakersToEvents, speakerEmail } from '../src/speakers.js';
+import { descriptionHtml, moveSpeakersToEvents, speakerEmail } from '../src/speakers.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -145,6 +146,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
       title: 'UAV Bridge Inspection',
       abstract: 'Using drones for rapid bridge deck surveys.',
       objectives: 'Identify thermal delamination.',
+      bio: 'Jane teaches at UNR.',
       preferredMonths: ['March', 'April'],
       avNeeds: 'HDMI projector',
       headshot: `data:image/jpeg;base64,${base64Encode(VALID_JPEG)}`,
@@ -163,6 +165,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
   const spRows = sheets.sheets.get(`speakers!${SHEET_SPEAKERS}`);
   assert.equal(spRows.length, 2);
   assert.equal(spRows[1][SPK_C.Status], 'Proposed');
+  assert.equal(spRows[1][SPK_C.Bio], 'Jane teaches at UNR.');
   assert.equal(spRows[1][SPK_C['Headshot Key']], `speakers/${okData.speakerId}.png`);
   assert.equal(spRows[1][SPK_C['Headshot Approved']], 'No');
   assert.equal(spRows[1][SPK_C.Phone], "'+17755550199");
@@ -172,7 +175,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
   assert.equal(sentEmails[0].replyTo, 'jane@unr.edu');
 });
 
-test('Board speaker routes manage topics, schedule speaker with Headcount dedup comp sync, and generate Speaker Kit (.ics, Square desc, email)', async () => {
+test('Board speaker routes manage topics, schedule speaker with Headcount dedup comp sync, write the luncheon description, and send it to Square', async () => {
   clearJwksCache();
   const { privateKey, publicJwk } = await generateRsaKeyPair('spk-board-1');
   const nowSec = 1_780_000_000;
@@ -275,14 +278,14 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   const spkPost = (route, body, headers = authHeaders) => mailer.fetch(new Request(`https://apwann.org/api/board/speakers/${route}`, { method: 'POST', headers, body: JSON.stringify(body) }), env);
   assert.deepEqual(await (await spkPost('draft', { row: 'SPK-101', to: 'other@evil.test' })).json(), { ok: true, threadId: '19ab' });
   assert.deepEqual([drafts[0].to, drafts[0].keep, drafts[0].draftKey], ['sam.speaker@nv.gov', true, 'speaker_SPK-101_Proposed']);
-  assert.equal(drafts[0].text, 'Hi Sam,\n\nThank you for offering to present "Smart Signals" at an APWA Northern Nevada luncheon. We are reviewing your proposal.\n\nMonths you prefer: March\nAV needs you listed: Mic\n\n');
+  assert.equal(drafts[0].text, 'Hi Sam,\n\nThank you for offering to present "Smart Signals" at an APWA Northern Nevada luncheon. We are reviewing your proposal.\n\nMonths you prefer: March\nAV needs you listed: Mic\n\nPlease reply with a short bio that we can use to promote your talk.\n\n');
   assert.deepEqual(listData.speakers[0].reply, { subject: drafts[0].subject, text: drafts[0].text });
   assert.equal((await spkPost('draft', { row: 'nope' })).status, 404);
   assert.equal((await spkPost('draft', {})).status, 400);
   assert.equal((await spkPost('draft', { row: 'SPK-101' }, {})).status, 401);
   assert.equal((await handler.fetch(new Request('https://apwann.org/api/board/speakers/draft', { method: 'POST', headers: authHeaders, body: '{"row":"SPK-101"}' }), env)).status, 503);
   const base = { name: 'Sam Speaker', title: 'Smart Signals', eventName: 'March Luncheon', headshotKey: '', avNeeds: '', preferredMonths: '' };
-  assert.match(speakerEmail({ ...base, status: 'Scheduled' }, events[0]).text, /at the March Luncheon\.\n\nWhen: Thu, Mar 18, 2027 11:30 AM\n\nPlease arrive by 11:15 AM[^]*reply with a headshot/);
+  assert.match(speakerEmail({ ...base, status: 'Scheduled' }, events[0]).text, /at the March Luncheon\.\n\nWhen: Thu, Mar 18, 2027 11:30 AM\n\nPlease arrive around 11:30 AM[^]*starts at 12:00 PM[^]*reply with a headshot/);
   assert.match(speakerEmail({ ...base, status: 'Scheduled', eventName: '' }, null).text, /settle the date/);
   assert.match(speakerEmail({ ...base, status: 'Completed' }, null).text, /Thank you for presenting/);
   assert.match(speakerEmail({ ...base, status: 'Declined' }, null).text, /not able to fit/);
@@ -341,25 +344,48 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.deepEqual(hc.duplicateEmails, ['sam.speaker@nv.gov']);
   assert.equal(hc.finalTotal, 2);
 
-  // POST /api/board/speakers/kit -> Square description, logistics email, valid RFC 5545 .ics
-  const kitRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/kit', {
-    method: 'POST',
-    headers: authHeaders,
-    body: JSON.stringify({ speakerId: 'SPK-101' }),
-  }), env);
-  assert.equal(kitRes.status, 200);
-  const kit = await kitRes.json();
-  assert.match(kit.squareDescription, /^Topic: Smart Signals\nSpeaker: Sam Speaker, PE \(NDOT\)\nPDH: 1\.0/);
-  assert.equal(kit.logisticsEmail.to, 'sam.speaker@nv.gov');
-  assert.match(kit.logisticsEmail.subject, /March Luncheon/);
-  assert.match(kit.logisticsEmail.body, /Smart Signals/);
-  assert.match(kit.ics, /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\n/);
-  assert.match(kit.ics, /BEGIN:VEVENT\r\n/);
-  assert.match(kit.ics, /UID:SPK-101@apwann\.org\r\n/);
-  assert.match(kit.ics, /DTSTART:20270318T183000Z\r\n/);
-  assert.match(kit.ics, /DTEND:20270318T200000Z\r\n/);
-  assert.match(kit.ics, /LOCATION:Atlantis Casino Resort\r\n/);
-  assert.match(kit.ics, /END:VEVENT\r\nEND:VCALENDAR\r\n$/);
+  // The description: written from the proposal, editable, and back to the standard text when cleared
+  const sam = async () => (await (await handler.fetch(new Request('https://apwann.org/api/board/speakers', { headers: authHeaders }), env)).json()).speakers[0];
+  const standard = (await sam()).description;
+  assert.match(standard, /start at 11:30 AM\nThe presentation starts at 12:00 PM\n\nTopic: Smart Signals\nAdaptive traffic signal timing\.\n\nSpeaker: Sam Speaker, PE \(NDOT\)\n\nPDH: 1\.0$/);
+  assert.deepEqual(parseDetails(descriptionHtml(standard)), { topic: 'Smart Signals', speaker: 'Sam Speaker, PE (NDOT)', pdh: 1 }, 'the site build reads it back from Square');
+  assert.equal(descriptionHtml('Topic: A & <b>\n\nx'), '<p><strong>Topic: A &amp; &lt;b&gt;</strong></p><p><br></p><p>x</p>');
+  assert.equal((await spkPost('description', { speakerId: 'SPK-101', description: 'Topic: Mine\n\nBody' })).status, 200);
+  assert.equal((await sam()).description, 'Topic: Mine\n\nBody');
+  assert.equal((await (await spkPost('description', { speakerId: 'SPK-101', description: '' })).json()).description, standard);
+  assert.equal((await spkPost('description', { speakerId: 'nope', description: 'x' })).status, 404);
+  assert.equal((await spkPost('description', { speakerId: 'SPK-101', description: 'x' }, {})).status, 401);
+
+  // Send to Square: only the description changes, after a comparison, and never on a listing that moved on
+  let item = { type: 'ITEM', id: 'EVT_MAR', version: 7, present_at_all_locations: true, item_data: { name: 'March Luncheon', product_type: 'EVENT', description: 'Old', description_html: '<p>Old</p>', description_plaintext: 'Old', tax_ids: ['T'], variations: [{ type: 'ITEM_VARIATION', id: 'V1', version: 7, item_variation_data: { name: 'Member', price_money: { amount: 3500, currency: 'USD' } } }] } };
+  const before = structuredClone(item);
+  const posted = [];
+  let lose = false;
+  const square = createHandler({ sheets, rosterLock, events, nowMs: nowSec * 1000, fetchImpl: async (url, init) => {
+    if (!String(url).includes('/catalog/object')) return fetchImpl(url, init);
+    if (init?.method === 'POST') {
+      posted.push(JSON.parse(init.body).object);
+      item = { ...posted.at(-1), version: item.version + 1 };
+      if (lose) item.item_data = { ...item.item_data, variations: [] };
+    } else assert.match(String(url), /\/catalog\/object\/EVT_MAR$/);
+    return new Response(JSON.stringify({ object: item }));
+  } });
+  const send = (body, mode = 'on') => square.fetch(new Request('https://apwann.org/api/board/speakers/square', { method: 'POST', headers: authHeaders, body: JSON.stringify({ speakerId: 'SPK-101', ...body }) }), { ...env, SQUARE_DESCRIPTION_SEND: mode });
+  assert.equal((await send({}, '')).status, 503, 'off unless turned on');
+  const look = await (await send({})).json();
+  assert.deepEqual([look.name, look.version, look.current, look.next, look.test], ['March Luncheon', '7', 'Old', standard, false]);
+  assert.equal(posted.length, 0, 'looking changes nothing');
+  assert.equal((await send({ version: '6' })).status, 409);
+  assert.equal(posted.length, 0);
+  assert.equal((await send({ version: '7' })).status, 200);
+  const { description, description_html, description_plaintext, ...rest } = before.item_data;
+  assert.deepEqual(posted[0], { ...before, item_data: { ...rest, description_html: descriptionHtml(standard) } });
+  assert.deepEqual(await kv.get('square-backup:EVT_MAR:7', 'json'), before, 'the old listing is kept');
+  assert.equal((await (await send({}, 'EVT_MAR')).json()).test, true, 'an item ID sends everything to that one item');
+  lose = true;
+  assert.match((await (await send({ version: '8' })).json()).error, /Check its tickets/);
+  await spkPost('status', { speakerId: 'SPK-101', status: 'Proposed' });
+  assert.equal((await send({})).status, 400, 'only a Scheduled speaker');
 });
 
 test('POST /api/board/speakers/status normalizes headshotApproved and resolves/clears eventName when omitted', async () => {
@@ -486,7 +512,7 @@ test('a speaker scheduled for a month with no Square event yet joins the headcou
   assert.equal(headcount().length, 1, 'no headcount row for a month');
   const mail = speakerEmail({ name: 'May Speaker', title: 'Bridges', status: 'Scheduled', eventName: 'May 2027 luncheon' }, null).text;
   assert.match(mail, /at the May 2027 luncheon\.\n\nWe will send the exact date/);
-  assert.doesNotMatch(mail, /11:15/);
+  assert.doesNotMatch(mail, /11:30/);
 
   assert.deepEqual(await moveSpeakersToEvents([{ id: 'JAN', start: '2027-01-21T19:30:00Z' }], env, deps), []);
   const events = [{ id: 'MAY', name: 'May Luncheon', start: '2027-05-20T18:30:00Z' }];

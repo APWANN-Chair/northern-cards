@@ -43,6 +43,11 @@ CHECK_MAILING_ADDRESS = "Kelly Dustin, Branch Treasurer, 5301 Longley Lane, Bldg
 VENUE_NAME = ""
 VENUE_NOTES = ""
 CHAPTER_SOCIAL_EMAIL = ""
+# The last line of the luncheon description written on the board's Speakers tab.
+LUNCHEON_COST = "Member Cost - $35 Non-Member Cost - $45"
+# The board's Send to Square button. "" = off, "on" = updates the speaker's luncheon listing, or a Square item ID =
+# every send goes to that one item (to try it on a hidden test event). The Square token needs ITEMS_READ and ITEMS_WRITE.
+SQUARE_DESCRIPTION_SEND = ""
 # Same address as checkin_url in officers.yml. With the DRAFT_API_KEY secret it lets the Worker send single emails
 # (reminders, PDH links, confirmations) and create drafts in the chapter Gmail. Empty = no Gmail sending.
 CHECKIN_URL = "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"

@@ -11,7 +11,7 @@ import { createGmailDrafter } from './gmail.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
 import { findLuncheon, shortLuncheon } from './sponsor-loop.js';
-import { resolveEventsAndVariations } from './square.js';
+import { resolveEventsAndVariations, squareFetch } from './square.js';
 import {
   cleanText,
   decodeBase64Image,
@@ -47,13 +47,16 @@ function rowToSpeaker(r) {
     objectives: stripQuote(r[SPK_C.Objectives]).trim(),
     preferredMonths: stripQuote(r[SPK_C['Preferred Months']]).trim(),
     avNeeds: stripQuote(r[SPK_C['AV Needs']]).trim(),
-    status: stripQuote(r[SPK_C.Status]).trim(),
+    // Rows saved before the list was shortened: both meant "not scheduled yet".
+    status: stripQuote(r[SPK_C.Status]).trim().replace(/^(Reviewing|Confirmed)$/, 'Proposed'),
     eventId: stripQuote(r[SPK_C['Event ID']]).trim(),
     eventName: stripQuote(r[SPK_C['Event Name']]).trim(),
     pdh: stripQuote(r[SPK_C.PDH]).trim(),
     headshotKey: stripQuote(r[SPK_C['Headshot Key']]).trim(),
     headshotApproved: stripQuote(r[SPK_C['Headshot Approved']]).trim(),
     notes: stripQuote(r[SPK_C.Notes]).trim(),
+    bio: stripQuote(r[SPK_C.Bio]).trim(),
+    description: stripQuote(r[SPK_C.Description]).trim(),
   };
 }
 
@@ -62,7 +65,8 @@ export function speakerEmail(sp, event) {
   const first = sp.name.split(/\s+/)[0];
   const talk = sp.title ? `"${sp.title}"` : 'your presentation';
   const luncheon = shortLuncheon(sp.eventName || event?.name || '');
-  const headshot = sp.headshotKey ? '' : 'Please reply with a headshot (PNG or JPG) that we can use to promote your talk.';
+  const needs = [sp.headshotKey ? '' : 'a headshot (PNG or JPG)', sp.bio ? '' : 'a short bio'].filter(Boolean).join(' and ');
+  const missing = needs ? `Please reply with ${needs} that we can use to promote your talk.` : '';
   const av = sp.avNeeds ? `AV needs you listed: ${sp.avNeeds}` : '';
   const about = `APWA Northern Nevada luncheon speaker${luncheon ? ` — ${luncheon}` : ''}`;
   let subject = about;
@@ -73,7 +77,7 @@ export function speakerEmail(sp, event) {
   } else if (sp.status === 'Completed') {
     subject = `Thank you for speaking${luncheon ? ` — ${luncheon}` : ''}`;
     parts = [`Thank you for presenting ${talk} at ${luncheon ? `the ${luncheon}` : 'our luncheon'}. We appreciate you sharing your time and knowledge with our members.`];
-  } else if (sp.status === 'Scheduled' || sp.status === 'Confirmed') {
+  } else if (sp.status === 'Scheduled') {
     const details = [
       event?.when ? `When: ${event.when}` : '',
       event?.where ? `Where: ${event.where}` : '',
@@ -82,18 +86,31 @@ export function speakerEmail(sp, event) {
     parts = [
       `Thank you for agreeing to present ${talk} at ${luncheon ? `the ${luncheon}` : 'an APWA Northern Nevada luncheon'}.`,
       details,
-      event ? 'Please arrive by 11:15 AM so we can test your slides before lunch begins at 11:30 AM. Your lunch is complimentary.' : luncheon ? 'We will send the exact date and details once they are set.' : 'We will follow up to settle the date.',
-      headshot,
+      event ? 'Please arrive around 11:30 AM, when guests arrive to mingle, so we can also test your slides. Your presentation starts at 12:00 PM. Your lunch is complimentary.' : luncheon ? 'We will send the exact date and details once they are set.' : 'We will follow up to settle the date.',
+      missing,
     ];
   } else {
     subject = 'Your APWA Northern Nevada speaker proposal';
     parts = [
       `Thank you for offering to present ${talk} at an APWA Northern Nevada luncheon. We are reviewing your proposal.`,
       [sp.preferredMonths ? `Months you prefer: ${sp.preferredMonths}` : '', av].filter(Boolean).join('\n'),
-      headshot,
+      missing,
     ];
   }
   return { subject, text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${parts.filter(Boolean).join('\n\n')}\n\n` };
+}
+
+/** The luncheon description, laid out for its Square listing. The site reads the Topic, Speaker and PDH lines back (build/event-details.mjs). */
+export function defaultDescription(sp, env) {
+  const who = [sp.name, sp.credentials].filter(Boolean).join(', ') + (sp.organization ? ` (${sp.organization})` : '');
+  const cost = String(env?.LUNCHEON_COST || '').trim();
+  return [
+    'Check-in and networking start at 11:30 AM\nThe presentation starts at 12:00 PM',
+    [`Topic: ${sp.title || 'TBD'}`, sp.abstract].filter(Boolean).join('\n'),
+    [`Speaker: ${who}`, sp.bio].filter(Boolean).join('\n'),
+    `PDH: ${sp.pdh || '1.0'}`,
+    cost,
+  ].filter(Boolean).join('\n\n');
 }
 
 async function eventFinder(speakers, env, deps) {
@@ -109,7 +126,7 @@ async function eventFinder(speakers, env, deps) {
 export async function moveSpeakersToEvents(events, env, deps = {}) {
   if (!sheetIds(env).speakers) return [];
   const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:S`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
   const moved = [];
   for (const sp of rows.slice(1).map(rowToSpeaker)) {
     const event = /^m\d{6}$/.test(sp.eventId) ? findLuncheon(events, sp.eventId) : null;
@@ -122,7 +139,7 @@ export async function moveSpeakersToEvents(events, env, deps = {}) {
 
 async function findSpeaker(speakerId, env, deps) {
   const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:S`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
   return rows.slice(1).map(rowToSpeaker).find((sp) => sp.speakerId === speakerId) || null;
 }
 
@@ -276,6 +293,7 @@ export async function handlePublicSpeak(request, env, deps = {}) {
     headshotKey,
     headshotApproved: 'No',
     notes: '',
+    bio: cleanText(body.bio, 2000),
   };
 
   const lockRes = await callRosterLock(env, 'speaker-submit', payload, withFallbackRosterLock(env, deps));
@@ -305,6 +323,7 @@ export async function handlePublicSpeak(request, env, deps = {}) {
           '',
           'Abstract:',
           plain(abstract),
+          ...(payload.bio ? ['', 'Bio:', plain(payload.bio)] : []),
           ...(payload.objectives ? ['', 'Learning Objectives:', plain(payload.objectives)] : []),
         ].join('\n'),
       });
@@ -330,7 +349,7 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
   const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
 
   const [spkRows, topicRows, fbRows] = await Promise.all([
-    sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, opts).catch(() => []),
+    sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []),
     sheets.getValues(env, ids.speakers, `${SHEET_APPROVED_TOPICS}!A:C`, opts).catch(() => []),
     sheets.getValues(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, opts).catch(() => []),
   ]);
@@ -343,8 +362,11 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     speakers.push(sp);
   }
 
-  const eventOf = await eventFinder(speakers, env, deps);
-  for (const sp of speakers) sp.reply = speakerEmail(sp, eventOf(sp));
+  const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
+  for (const sp of speakers) {
+    sp.reply = speakerEmail(sp, sp.eventId ? findLuncheon(events, sp.eventId) : null);
+    sp.description ||= defaultDescription(sp, env);
+  }
 
   const approvedTopics = parseApprovedTopics(topicRows);
   const approvedSet = new Set(approvedTopics.map((t) => t.topic.toLowerCase()));
@@ -367,6 +389,8 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     approvedTopics,
     feedbackTopics,
     statuses: SPK_STATUSES,
+    events: (events || []).map((e) => ({ id: e.id, name: e.name, when: e.when || '', start: e.start || '', end: e.end || '' })),
+    squareSend: squareSendMode(env),
     // The board's email links open in this account; only a Gmail address can.
     gmailAccount: /@gmail\.com$/i.test(String(env?.CHAIR_EMAIL || '').trim()) ? String(env.CHAIR_EMAIL).trim() : '',
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
@@ -476,144 +500,101 @@ export async function handlePostBoardSpeakerTopics(request, auth, env, deps = {}
   return jsonResponse(res, res?.ok === false ? (res.status || 400) : 200, BOARD_HEADERS);
 }
 
-function escapeIcsText(val) {
-  return String(val ?? '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\r?\n/g, '\\n')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,');
-}
+const MAX_DESCRIPTION = 10000;
 
-function formatIcsUtc(ms) {
-  return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-}
-
-function resolveEventTimes(eventMeta, body, nowMs) {
-  const startRaw = body?.eventStart || eventMeta?.start || body?.eventDate || eventMeta?.date || '';
-  const endRaw = body?.eventEnd || eventMeta?.end || '';
-  let startMs = Date.parse(String(startRaw));
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(startRaw).trim())) {
-    // Default luncheon start: 11:30 AM PT (19:30 UTC)
-    startMs = Date.parse(`${String(startRaw).trim()}T11:30:00-08:00`);
-  }
-  if (!Number.isFinite(startMs)) {
-    startMs = nowMs + 7 * 86400 * 1000;
-  }
-  let endMs = Date.parse(String(endRaw));
-  if (!Number.isFinite(endMs) || endMs <= startMs) {
-    endMs = startMs + 90 * 60 * 1000;
-  }
-  return { startMs, endMs };
+/** POST /api/board/speakers/description: saves the edited luncheon description. Empty, or the same as the default, goes back to the default. */
+export async function handlePostBoardSpeakerDescription(request, auth, env, deps = {}) {
+  const body = await request.json().catch(() => null);
+  const speakerId = String(body?.speakerId || '').trim();
+  if (!speakerId || typeof body?.description !== 'string') return jsonResponse({ ok: false, error: 'Missing speakerId or description' }, 400, BOARD_HEADERS);
+  const text = body.description.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' ').trim();
+  if (text.length > MAX_DESCRIPTION) return jsonResponse({ ok: false, error: 'The description is too long' }, 400, BOARD_HEADERS);
+  const sp = await findSpeaker(speakerId, env, deps);
+  if (!sp) return jsonResponse({ ok: false, error: 'missing' }, 404, BOARD_HEADERS);
+  const standard = defaultDescription(sp, env);
+  const description = text === standard ? '' : text;
+  const res = await callRosterLock(env, 'speaker-status', { speakerId, description, updatedBy: auth.email }, withFallbackRosterLock(env, deps));
+  if (res?.ok === false) return jsonResponse(res, res.status || 400, BOARD_HEADERS);
+  return jsonResponse({ ok: true, description: description || standard }, 200, BOARD_HEADERS);
 }
 
 /**
- * POST /api/board/speakers/kit: generates a copyable Square Online description,
- * speaker logistics email draft, and RFC 5545 `.ics` calendar invite.
+ * SQUARE_DESCRIPTION_SEND: empty = off; "on" = the speaker's own luncheon; a Square item ID = every send goes to
+ * that one item instead, for trying it on a hidden test event.
  */
-export async function handlePostBoardSpeakerKit(request, env, deps = {}) {
-  let body;
+function squareSendMode(env) {
+  const v = String(env?.SQUARE_DESCRIPTION_SEND || '').trim();
+  return !v || v === 'off' ? 'off' : v === 'on' ? 'on' : 'test';
+}
+
+const escapeHtml = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** Same shape as the listings written in Square: a paragraph per line, with the topic and speaker lines in bold. */
+export function descriptionHtml(text) {
+  return String(text).split('\n').map((line) => {
+    const t = line.trim();
+    if (!t) return '<p><br></p>';
+    return /^(Topic|Speakers?):/i.test(t) ? `<p><strong>${escapeHtml(t)}</strong></p>` : `<p>${escapeHtml(t)}</p>`;
+  }).join('');
+}
+
+const squareProblem = (err) => (/returned 40[13]\b/.test(err?.message)
+  ? 'Square did not allow it. The Square token needs the ITEMS_READ and ITEMS_WRITE permissions.'
+  : /VERSION_MISMATCH|returned 409\b/.test(err?.message) ? 'The Square listing changed. Please try again.' : err?.message || 'Square is not available');
+
+// Everything about the item except its description, to check that a send changed nothing else.
+const ticketsOf = (item) => JSON.stringify([item?.item_data?.name, item?.item_data?.product_type, (item?.item_data?.variations || [])
+  .map((v) => [v.id, v.item_variation_data?.name, v.item_variation_data?.price_money?.amount, v.is_deleted === true])
+  .sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+
+/**
+ * POST /api/board/speakers/square: without "version", returns the Square listing's text now and the text it would get.
+ * With the version from that answer, replaces the description and nothing else, then reads the item back to check.
+ */
+export async function handlePostBoardSpeakerSquare(request, auth, env, deps = {}) {
+  const fail = (error, status) => jsonResponse({ ok: false, error }, status, BOARD_HEADERS);
+  const mode = squareSendMode(env);
+  if (mode === 'off') return fail('Sending to Square is not turned on yet', 503);
+  const body = await request.json().catch(() => null);
+  const sp = await findSpeaker(String(body?.speakerId || '').trim(), env, deps);
+  if (!sp) return fail('missing', 404);
+  if (sp.status !== 'Scheduled') return fail('Set the speaker to Scheduled first', 400);
+
+  let itemId = String(env.SQUARE_DESCRIPTION_SEND).trim();
+  if (mode === 'on') {
+    const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
+    itemId = sp.eventId ? findLuncheon(events, sp.eventId)?.id || '' : '';
+    if (!itemId) return fail('This luncheon is not in Square yet', 400);
+  }
+  const path = `/catalog/object/${encodeURIComponent(itemId)}`;
+  const text = sp.description || defaultDescription(sp, env);
   try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, BOARD_HEADERS);
-  }
-
-  const ids = sheetIds(env);
-  if (!ids.speakers) {
-    return jsonResponse({ ok: false, error: 'speakers_unconfigured' }, 503, BOARD_HEADERS);
-  }
-
-  const speakerId = String(body?.speakerId || '').trim();
-  if (!speakerId) {
-    return jsonResponse({ ok: false, error: 'Missing speakerId' }, 400, BOARD_HEADERS);
-  }
-
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
-  const rows = await sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, opts).catch(() => []);
-  let speaker = null;
-  for (let i = 1; i < rows.length; i++) {
-    const sp = rowToSpeaker(rows[i]);
-    if (sp.speakerId === speakerId) {
-      speaker = sp;
-      break;
+    const { object } = await squareFetch(env, path, null, deps);
+    if (object?.type !== 'ITEM' || !object.item_data) return fail('That is not a Square event', 400);
+    const was = object.item_data.description_html || object.item_data.description || '';
+    if (body.version === undefined) {
+      return jsonResponse({
+        ok: true, test: mode === 'test', name: object.item_data.name || '', version: String(object.version),
+        current: object.item_data.description_plaintext || was.replace(/<br\s*\/?>/gi, '').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, ''), next: text,
+      }, 200, BOARD_HEADERS);
     }
+    if (String(object.version) !== String(body.version)) return fail('The Square listing changed. Please try again.', 409);
+
+    // Square replaces the whole item, so everything it sent goes back; a copy is kept in case it has to be restored.
+    await env.APWA_KV.put(`square-backup:${itemId}:${object.version}`, JSON.stringify(object), { expirationTtl: 180 * 86400 });
+    const { description, description_plaintext, ...itemData } = object.item_data;
+    await squareFetch(env, '/catalog/object', {
+      idempotency_key: crypto.randomUUID(),
+      object: { ...object, item_data: { ...itemData, description_html: descriptionHtml(text) } },
+    }, deps);
+    const { object: after } = await squareFetch(env, path, null, deps);
+    if (ticketsOf(after) !== ticketsOf(object)) {
+      console.error(`Square item ${itemId} changed beyond its description; backup square-backup:${itemId}:${object.version}`);
+      return fail('The description was sent, but something else on the Square event changed too. Check its tickets in Square now.', 502);
+    }
+    console.log(`Square description of ${itemId} updated by ${auth.email}`);
+    return jsonResponse({ ok: true, name: object.item_data.name || '' }, 200, BOARD_HEADERS);
+  } catch (err) {
+    return fail(squareProblem(err), 502);
   }
-  if (!speaker) {
-    return jsonResponse({ ok: false, error: 'speaker_not_found' }, 404, BOARD_HEADERS);
-  }
-
-  const { events } = await resolveEventsAndVariations(env, deps).catch(() => ({ events: [] }));
-  const eventMeta = speaker.eventId ? findLuncheon(events, speaker.eventId) : null;
-  const eventName = speaker.eventName || eventMeta?.name || body?.eventName || 'APWA Northern Nevada Luncheon';
-  const eventWhen = body?.eventWhen || eventMeta?.when || body?.eventDate || eventMeta?.date || '';
-  const location = String(body?.location || eventMeta?.where || env?.VENUE_NAME || 'APWA Northern Nevada Luncheon Venue').trim();
-
-  const speakerLine = [
-    speaker.name,
-    speaker.credentials ? speaker.credentials : '',
-  ].filter(Boolean).join(', ') + (speaker.organization ? ` (${speaker.organization})` : '');
-  const pdhValue = speaker.pdh || body?.pdh || '1.0';
-
-  const squareDescription = [
-    `Topic: ${speaker.title}`,
-    `Speaker: ${speakerLine}`,
-    `PDH: ${pdhValue}`,
-    ...(speaker.abstract ? ['', speaker.abstract] : []),
-  ].join('\n');
-
-  const logisticsSubject = `APWA Northern Nevada Luncheon Speaker Details — ${eventName}`;
-  const logisticsBody = [
-    `Hello ${speaker.name},`,
-    '',
-    `Thank you for speaking at ${eventName}${eventWhen ? ` (${eventWhen})` : ''}!`,
-    '',
-    `Presentation Title: ${speaker.title}`,
-    `PDH Credit: ${pdhValue}`,
-    `Location: ${location}`,
-    `AV Notes: ${speaker.avNeeds || 'Projector and wireless microphone provided'}`,
-    '',
-    'Please plan to arrive by 11:15 AM so we can test your slides before lunch begins at 11:30 AM. Your registration is complimentary.',
-    ...(speaker.headshotApproved !== 'Yes'
-      ? ['', 'If you have not already shared an approved headshot, please reply with a PNG/JPEG photo for our event flyer.']
-      : []),
-    '',
-    'Best regards,',
-    'APWA Northern Nevada Branch',
-  ].join('\n');
-
-  const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
-  const { startMs, endMs } = resolveEventTimes(eventMeta, body, nowMs);
-
-  const icsLines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//APWA Northern Nevada//Speaker Kit//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-    'BEGIN:VEVENT',
-    `UID:${escapeIcsText(speaker.speakerId)}@apwann.org`,
-    `DTSTAMP:${formatIcsUtc(nowMs)}`,
-    `DTSTART:${formatIcsUtc(startMs)}`,
-    `DTEND:${formatIcsUtc(endMs)}`,
-    `SUMMARY:${escapeIcsText(`APWA NN Speaker: ${speaker.title}`)}`,
-    `DESCRIPTION:${escapeIcsText(`${speakerLine}\nPDH: ${pdhValue}\n${speaker.abstract}`)}`,
-    `LOCATION:${escapeIcsText(location)}`,
-    'END:VEVENT',
-    'END:VCALENDAR',
-  ];
-  const ics = `${icsLines.join('\r\n')}\r\n`;
-
-  return jsonResponse({
-    ok: true,
-    speakerId: speaker.speakerId,
-    squareDescription,
-    logisticsEmail: {
-      to: speaker.email,
-      subject: logisticsSubject,
-      body: logisticsBody,
-    },
-    // No invite until the luncheon has a date.
-    ics: eventMeta || body?.eventStart || body?.eventDate ? ics : '',
-  }, 200, BOARD_HEADERS);
 }

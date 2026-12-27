@@ -55,12 +55,13 @@ export const SPK_HEAD = [
   'Speaker ID', 'Received', 'Name', 'Credentials', 'Organization', 'Email', 'Phone',
   'Title', 'Abstract', 'Objectives', 'Preferred Months', 'AV Needs',
   'Status', 'Event ID', 'Event Name', 'PDH', 'Headshot Key', 'Headshot Approved', 'Notes',
+  'Bio', 'Description',
 ];
 export const APPROVED_TOPICS_HEAD = ['Topic', 'Approved By', 'Approved At'];
 
 export const DEFAULT_SPONSOR_FEE = 400;   // when SPONSOR_FLAT_FEE is not set
 export const SP_STATUSES = ['Inquiry', 'Confirmed', 'Paid', 'Thanked', 'Declined'];
-export const SPK_STATUSES = ['Proposed', 'Reviewing', 'Scheduled', 'Completed', 'Declined'];
+export const SPK_STATUSES = ['Proposed', 'Scheduled', 'Completed', 'Declined'];
 
 export function colIndexMap(head) {
   const map = {};

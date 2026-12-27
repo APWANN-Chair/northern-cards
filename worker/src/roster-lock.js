@@ -912,8 +912,9 @@ export class RosterLock {
     row[SPK_C['Headshot Key']] = String(payload.headshotKey || '');
     row[SPK_C['Headshot Approved']] = String(payload.headshotApproved || 'No');
     row[SPK_C.Notes] = String(payload.notes || '');
+    row[SPK_C.Bio] = String(payload.bio || '');
 
-    await sheets.appendValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, [row], opts);
+    await sheets.appendValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, [row], opts);
     return { ok: true, speakerId, status: 'Proposed' };
   }
 
@@ -976,7 +977,7 @@ export class RosterLock {
       return { ok: false, status: 400, error: 'Invalid speaker status' };
     }
 
-    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:S`, opts).catch(() => []);
+    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []);
     if (rows.length <= 1) {
       return { ok: false, status: 404, error: 'missing' };
     }
@@ -1011,12 +1012,13 @@ export class RosterLock {
       target[SPK_C['Headshot Approved']] = normalizeYesNo(payload.headshotApproved);
     }
     if (payload.notes !== undefined) target[SPK_C.Notes] = String(payload.notes || '');
+    if (payload.description !== undefined) target[SPK_C.Description] = String(payload.description || '');
 
     const rowNumber = matchIdx + 1;
     await sheets.updateValues(
       this.env,
       ids.speakers,
-      `${SHEET_SPEAKERS}!A${rowNumber}:S${rowNumber}`,
+      `${SHEET_SPEAKERS}!A${rowNumber}:U${rowNumber}`,
       [target],
       opts,
     );
