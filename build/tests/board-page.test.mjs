@@ -755,7 +755,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(formHtml, /Board Only/);
   assert.match(formHtml, /Unregistered for Next Luncheon/);
 
-  for (const id of ['#em-note', '#em-msg-body']) { const el = getEl(id); el.cloneNode = () => ({ innerHTML: el.innerHTML, querySelectorAll: () => [] }); }
+  for (const id of ['#em-note', '#em-msg-body', '#em-ypPast', '#em-ypNext']) { const el = getEl(id); el.cloneNode = () => ({ innerHTML: el.innerHTML, querySelectorAll: () => [] }); }
 
   // Preview in Newsletter mode
   getEl('#em-subj').value = 'APWA Northern Nevada Branch news: March 2027';
@@ -774,15 +774,15 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     includeJobs: true,
   });
 
-  // The Young Professionals box is sent only once something is typed in it
-  assert.match(getEl('#em-form').innerHTML, /<details id="em-yp" class="af"><summary>Young Professionals \(optional\)/);
-  getEl('#em-ypTitle').value = 'Trivia Night';
-  getEl('#em-ypTitle').oninput();
+  // The Young Professionals section is sent only once something is typed in it
+  assert.match(getEl('#em-form').innerHTML, /<details id="em-yp" class="af"><summary>Young Professionals \(optional\)[\s\S]*What happened[\s\S]*Coming up/);
+  getEl('#em-ypNext').innerHTML = '<p>Trivia Night</p>';
+  getEl('#em-ypNext').oninput();
   assert.equal(getEl('#em-draft').disabled, true, 'a change needs a new preview');
   await getEl('#em-preview').onclick();
-  assert.deepEqual(JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body).yp, { title: 'Trivia Night', when: '', place: '', details: '', link: '' });
-  getEl('#em-ypTitle').value = '';
-  getEl('#em-ypTitle').oninput();
+  assert.deepEqual(JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body).yp, { past: '', next: '<p>Trivia Night</p>' });
+  getEl('#em-ypNext').innerHTML = '';
+  getEl('#em-ypNext').oninput();
   await getEl('#em-preview').onclick();
   assert.match(getEl('#em-count-wrap').innerHTML, /42 recipients/);
   assert.equal(getEl('#em-frame').srcdoc, '<p>Hello <script>evil()</script> Members</p>');

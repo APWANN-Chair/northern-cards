@@ -312,15 +312,17 @@ test('a saved signature still works when the script is down, and the missing log
   assert.match(p.notes.join(' '), /No logo for Wilson Eng: upload it on the Sponsors tab/);
 });
 
-test('the newsletter has a Young Professionals section only when that box is filled in', async () => {
+test('the newsletter has a Young Professionals section, what happened and what is coming up, only when filled in', async () => {
   const { post } = await setup();
-  assert.doesNotMatch((await post('preview', { ...NEWS, yp: { title: ' ', details: '' } })).html, /Young Professionals/);
-  const p = await post('preview', { ...NEWS, yp: { title: 'Trivia <Night>', when: 'Thu, Feb 4, 5:30 PM', place: 'Reno', details: 'Bring a friend.\n\nAll welcome.', link: 'apwann.org/yp' } });
-  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*Young Professionals<\/h2>[\s\S]*Trivia &lt;Night&gt;[\s\S]*Thu, Feb 4, 5:30 PM[\s\S]*Reno[\s\S]*Bring a friend\.<\/p>[\s\S]*All welcome\.[\s\S]*href="https:\/\/apwann\.org\/yp"[\s\S]*Thank You, Sponsors/);
-  assert.match(p.text, /YOUNG PROFESSIONALS\nTrivia <Night>\nWhen: Thu, Feb 4, 5:30 PM\nWhere: Reno\nBring a friend\.[\s\S]*Learn more: https:\/\/apwann\.org\/yp/);
-  for (const link of ['javascript:alert(1)', 'mailto:a@b.co', 'https://a b.co']) {
-    const bad = await post('preview', { ...NEWS, yp: { link } });
-    assert.equal(bad.status, 400);
-    assert.match(bad.error, /Young Professionals link/);
-  }
+  assert.doesNotMatch((await post('preview', { ...NEWS, yp: { past: '<p><br></p>', next: '' } })).html, /Young Professionals/);
+  const yp = { past: '<p><b>Airport tour</b></p><script>evil()</script>', next: '<ul><li>Trivia <a href="https://apwann.org/yp">details</a><img src=x onerror=1></li></ul>' };
+  const p = await post('preview', { ...NEWS, yp });
+  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*Young Professionals<\/h2>[\s\S]*What Happened[\s\S]*Airport tour[\s\S]*Coming Up[\s\S]*Trivia[\s\S]*href="https:\/\/apwann\.org\/yp"[\s\S]*Thank You, Sponsors/);
+  assert.doesNotMatch(p.html, /evil\(|onerror/);
+  assert.match(p.text, /YOUNG PROFESSIONALS\nWhat Happened:\nAirport tour\n\nComing Up:\n- Trivia details \(https:\/\/apwann\.org\/yp\)/);
+  const one = await post('preview', { ...NEWS, yp: { next: yp.next } });
+  assert.match(one.html, /Coming Up/);
+  assert.doesNotMatch(one.html, /What Happened/);
+  const saved = await post('saved', { name: 'YP', data: { mode: 'newsletter', fields: { ypPastHtml: yp.past, ypNextHtml: yp.next } } });
+  assert.doesNotMatch(JSON.stringify(saved.messages), /evil|onerror/);
 });

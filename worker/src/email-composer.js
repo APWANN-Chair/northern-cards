@@ -416,22 +416,15 @@ async function loadKit(deps, ask, notes) {
   }
 }
 
-/** The Young Professionals box of the newsletter form, or null when it is empty. Throws on a link that isn't a web address. */
+/** The Young Professionals section, what happened and what is coming up, or null when both are empty. */
 function youngProfessionals(yp) {
-  const f = (k, max) => String(yp?.[k] ?? '').trim().slice(0, max);
-  const [title, when, place, details] = [f('title', 200), f('when', 200), f('place', 300), f('details', 5000)];
-  let link = f('link', 1000);
-  if (link && !/^[a-z][a-z\d+.-]*:/i.test(link)) link = `https://${link}`;
-  if (link && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(link)) throw new Error('The Young Professionals link must be a web address, such as https://apwann.org/');
-  if (!title && !when && !place && !details && !link) return null;
-  const rows = [['When', when], ['Where', place]].filter(([, v]) => v);
+  const parts = [['What Happened', yp?.past], ['Coming Up', yp?.next]]
+    .map(([label, html]) => [label, sanitizeEmailHtml(html)])
+    .filter(([, html]) => stripHtmlTags(html));
+  if (!parts.length) return null;
   return {
-    html: section(`${heading('Young Professionals')}
-      ${title ? `<p style="margin:0 0 8px;font-size:19px;font-weight:700;color:${NAVY};">${escapeHtml(title)}</p>` : ''}
-      ${rows.length ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;font-size:15px;line-height:1.45;">${rows.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;color:${ORANGE};font-weight:700;">${k}</td><td valign="top" style="padding:3px 0;">${escapeHtml(v)}</td></tr>`).join('')}</table>` : ''}
-      ${textToHtmlParagraphs(details)}
-      ${link ? button(link, 'Learn More') : ''}`),
-    text: ['YOUNG PROFESSIONALS', title, ...rows.map(([k, v]) => `${k}: ${v}`), details, link ? `Learn more: ${link}` : ''].filter(Boolean).join('\n'),
+    html: section(heading('Young Professionals') + parts.map(([label, html]) => `<p style="margin:18px 0 6px;font-size:16px;font-weight:700;color:${TEAL};">${label}</p>${styleRichText(html)}`).join('')),
+    text: `YOUNG PROFESSIONALS\n${parts.map(([label, html]) => `${label}:\n${stripHtmlTags(html)}`).join('\n\n')}`,
   };
 }
 
