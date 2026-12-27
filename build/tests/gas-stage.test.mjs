@@ -33,12 +33,13 @@ test('gas manifests, clasp examples, .gitignore, and stage.mjs --check are valid
 
   const gitignore = fs.readFileSync(path.join(REPO, '.gitignore'), 'utf8');
   assert.match(gitignore, /^gas\/\*\/Code\.gs$/m);
+  assert.match(gitignore, /^gas\/\*\/CheckIn\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/Certificates\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/newsletter\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/\.clasp\.json$/m);
 
   const checkOut = execFileSync(process.execPath, [path.join(REPO, 'gas', 'stage.mjs'), '--check'], { encoding: 'utf8' });
-  assert.match(checkOut, /build\/checkin\.gs -> gas\/checkin\/Code\.gs/);
+  assert.match(checkOut, /build\/checkin\.gs -> gas\/checkin\/CheckIn\.gs/);
   assert.match(checkOut, /build\/certificates\.gs -> gas\/certificates\/Code\.gs/);
   assert.match(checkOut, /build\/certificates\.gs -> gas\/checkin\/Certificates\.gs/);
   assert.match(checkOut, /build\/newsletter\.gs -> gas\/newsletter\/newsletter\.gs/);
