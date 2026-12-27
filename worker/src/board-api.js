@@ -21,6 +21,7 @@ import {
   markHeadcountSent,
   saveHeadcount,
 } from './headcount.js';
+import { createLookKit, readLook, saveLook } from './email-look.js';
 import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit, createTemplateReader } from './gmail.js';
 import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
@@ -705,7 +706,7 @@ async function composeBoardEmail(rawBody, env, deps, attendees = []) {
 
 async function composeWithFooter(body, env, deps) {
   if (usesSes(env)) return composeMessage(body, env, deps);
-  const newsletterKit = deps.newsletterKit || createNewsletterKit(env, deps);
+  const newsletterKit = deps.newsletterKit || createLookKit(env, createNewsletterKit(env, deps));
   const m = await composeMessage(body, env, { ...deps, newsletterKit });
   return { ...m, html: m.html.replaceAll('{{unsubUrl}}', LEAVE_URL), text: m.text.replaceAll('{{unsubUrl}}', LEAVE_URL) };
 }
@@ -1164,6 +1165,17 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/email/saved' && request.method === 'POST') {
     const res = await changeSavedMessage(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
+    return boardJson(res, res.ok ? 200 : 400);
+  }
+  if (path === '/api/board/email/look' && request.method === 'GET') {
+    try {
+      return boardJson(await readLook(env, createNewsletterKit(env, deps)));
+    } catch (err) {
+      return boardJson({ ok: false, error: err?.message || 'not_read' }, 502);
+    }
+  }
+  if (path === '/api/board/email/look' && request.method === 'POST') {
+    const res = await saveLook(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
     return boardJson(res, res.ok ? 200 : 400);
   }
   if (path === '/api/board/email/lstmpl' && request.method === 'GET') {

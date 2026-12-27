@@ -148,14 +148,19 @@ const heading = (text) => `<h2 style="font-family:${DISPLAY};font-style:italic;f
 const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
 
+/** The lines of text in a signature: no pictures or layout, only links. */
+export function signatureRows(html) {
+  return String(html || '').replace(/\s+/g, ' ').replace(/<br\b[^>]*>|<\/(?:p|div|td|tr|li|h\d)\s*>/gi, '\n').split('\n')
+    .map((l) => sanitizeEmailHtml(l).replace(/<(?!\/?a[\s>])[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''))
+    .filter((l) => l.replace(/<[^>]*>/g, '').trim());
+}
+
 /**
- * The words of the Gmail signature for the chair's sign-off: name; title and branch; phone and email. Its pictures and layout are left out: the
+ * The words of the signature for the chair's sign-off: name; title and branch; phone and email. Its pictures and layout are left out: the
  * newsletter already opens with the logo.
  */
 function signatureLines(html) {
-  const rows = String(html || '').replace(/\s+/g, ' ').replace(/<br\b[^>]*>|<\/(?:p|div|td|tr|li|h\d)\s*>/gi, '\n').split('\n')
-    .map((l) => sanitizeEmailHtml(l).replace(/<(?!\/?a[\s>])[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''))
-    .filter((l) => l.replace(/<[^>]*>/g, '').trim());
+  const rows = signatureRows(html);
   if (!rows.length) return '';
   const linked = (l) => l.replace(/<a href=/g, `<a style="color:${TEAL};text-decoration:none;" href=`);
   const isContact = (l) => /@|https?:|www\.|\d{3}\D{0,3}\d{4}/.test(l.replace(/<[^>]*>/g, ''));
@@ -402,11 +407,11 @@ async function loadKit(deps, ask, notes) {
   if (typeof deps.newsletterKit !== 'function') return {};
   try {
     const kit = (await deps.newsletterKit(ask)) || {};
-    if (!kit.signature) notes.push('No signature found in the chapter Gmail.');
+    if (!kit.signature) notes.push('No signature yet: add one under Signature and pictures.');
     if (kit.skipped?.length) notes.push(`Left out (too large or unreadable): ${kit.skipped.join(', ')}.`);
     return kit;
   } catch {
-    notes.push('Could not load the Gmail signature and pictures. Preview again to retry.');
+    notes.push('Could not load the signature and pictures. Preview again to retry.');
     return {};
   }
 }
@@ -509,10 +514,11 @@ export async function assembleNewsletter(
   };
   const headshotUrl = addPicture('headshot', kit.headshot);
   const signatureUrl = addPicture('penned', kit.penned);
-  if (kit.ok && !headshotUrl) notes.push('No Headshot picture in the Newsletter Images folder.');
-  if (kit.ok && !signatureUrl) notes.push('No Signature picture in the Newsletter Images folder.');
+  if (kit.ok && !headshotUrl) notes.push('No headshot yet: add one under Signature and pictures.');
+  if (kit.ok && !signatureUrl) notes.push('No signature picture yet: add one under Signature and pictures.');
   lastLuncheonSponsors.forEach((s, i) => {
     if (!s.logoUrl) s.logoUrl = addPicture(`logo${i}`, kit.logos?.[s.company]);
+    if (kit.ok && !s.logoUrl) notes.push(`No logo for ${s.company}: upload it on the Sponsors tab.`);
   });
 
   const resolvedSubject = String(subject || '').trim()
@@ -653,7 +659,7 @@ export async function assembleNewsletter(
 export async function composeAdHocEmail(message, deps = {}) {
   const notes = [];
   const kit = await loadKit(deps, {}, notes);
-  return { ...buildAdHocEmail({ ...message, signature: kit.signature }), notes };
+  return { ...buildAdHocEmail({ ...message, signature: kit.saved ? signatureLines(kit.signature) : kit.signature }), notes };
 }
 
 export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null } = {}) {

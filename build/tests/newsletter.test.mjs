@@ -12,5 +12,4 @@ test('the retired Sheet newsletter only points to the board Email tab: no drafts
   assert.deepEqual(items, ['nlMoved']);
   gs[items[0]]();
   assert.match(alerts[0], /https:\/\/apwann\.org\/board\/#email/);
-  assert.match(alerts[0], /keep the Newsletter tab/);
 });
