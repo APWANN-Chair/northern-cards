@@ -530,12 +530,16 @@ test('newsletter-kit op: signature and pictures from the Newsletter Images folde
   const members = new FakeSpreadsheet({ Newsletter: [['Setting', 'Value'], ['Images folder', 'https://drive.google.com/drive/folders/' + folderId]] });
   const s = makeServices(members, { props: { DRAFT_API_KEY: 'k1' }, gmailSendAs: [{ isDefault: true, signature: '<b>Pat</b>' }] });
   const pic = (name, size, thumb = 10) => ({
-    getName: () => name,
+    getName: () => name, getSize: () => size, getId: () => name,
     getBlob: () => ({ getBytes: () => Buffer.alloc(size), getContentType: () => 'image/png' }),
     getThumbnail: () => (thumb ? { getBytes: () => Buffer.alloc(thumb, 1), getContentType: () => 'image/jpeg' } : null),
   });
   const iter = (list) => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
   const logos = { getFiles: () => iter([pic('Wilson Eng.png', 20), pic('Huge Co.png', 300 * 1024, 0)]) };
+  s.g.ScriptApp = { getOAuthToken: () => 't' };
+  s.g.UrlFetchApp = { fetch: (url) => (/thumbnail\?sz=w360&id=Headshot\.png$/.test(url)
+    ? { getResponseCode: () => 200, getBlob: () => ({ getBytes: () => Buffer.alloc(5, 2), getContentType: () => 'image/gif' }) }
+    : { getResponseCode: () => 404, getBlob: () => null }) };
   s.folders[folderId] = { getFiles: () => iter([pic('Headshot.png', 300 * 1024), pic('Signature.png', 30)]), getFoldersByName: () => iter([logos]) };
   const gs = loadGs(['checkin.gs'], s.g);
   const ask = (o) => post(gs, { op: 'newsletter-kit', key: 'k1', ...o });
@@ -547,6 +551,11 @@ test('newsletter-kit op: signature and pictures from the Newsletter Images folde
   assert.equal(kit.penned.type, 'image/png');
   assert.deepEqual(Object.keys(kit.logos), ['Wilson Eng']);
   assert.deepEqual(kit.skipped, ['Huge Co.png']);
+  // No small copy from Drive's own call: its web address is tried. Two pictures with one name: the smaller is used.
+  s.folders[folderId].getFiles = () => iter([pic('Headshot.png', 300 * 1024, 0)]);
+  assert.equal(ask({ pictures: true }).headshot.type, 'image/gif');
+  s.folders[folderId].getFiles = () => iter([pic('Headshot.png', 100), pic('Headshot.png', 300 * 1024, 0)]);
+  assert.equal(ask({ pictures: true }).headshot.type, 'image/png');
   s.folders[folderId].getFiles = () => { throw new Error('no access'); };
   assert.deepEqual([ask({ pictures: true }).ok, ask({ pictures: true }).signature], [true, '<b>Pat</b>']);
 });
