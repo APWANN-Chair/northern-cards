@@ -33,7 +33,7 @@ h2{display:flex;justify-content:space-between;align-items:baseline;font-size:12p
 h2 span{letter-spacing:.04em;text-transform:none;color:var(--muted);font-weight:500}
 .addr{margin:2px 0 0;color:var(--muted);font-size:14px}
 .af{display:grid;gap:8px;margin-top:12px}
-input[type=search],input[type=password],input[type=text],input[type=number],input[type=email],input[type=datetime-local],select,textarea{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%}
+input[type=search],input[type=password],input[type=text],input[type=number],input[type=email],input[type=datetime-local],input[type=date],input[type=time],select,textarea{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--muted)}.chk input{width:20px;height:20px;accent-color:var(--navy)}
 button.go{font:inherit;font-weight:700;padding:13px;border:0;border-radius:10px;background:var(--navy);color:var(--bg);cursor:pointer}
 .err{color:var(--accent);font-size:14px;min-height:1.2em;margin:4px 0 0}
@@ -187,11 +187,12 @@ function boardFetch(op,payload){
   if(op==='fb-board')return fetch(base+'/feedback');
   if(op==='get')return fetch(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
   if(op==='hc-get')return fetch(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
+  if(op==='email-saved-list')return fetch(base+'/email/saved');
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1286,6 +1287,9 @@ function initEmailState(){
     mode:'newsletter',
     nl:{subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),chairNote:'',includeJobs:true,audience:'all',eventId:''},
     ann:{subject:'',message:'',htmlMode:false,audience:'all',eventId:''},
+    cal:{on:false,title:'',date:'',start:'11:30',end:'13:15',place:'',link:'',details:'',reminder:'1440',rsvp:false},
+    sendTo:'bcc',   // or 'to', for the board only
+    msgs:[],msgName:'',
     preview:null,
     saved:false,
     busy:false,
@@ -1294,11 +1298,25 @@ function initEmailState(){
   };
   return EM;
 }
+const EMAIL_REMINDERS=[['','No reminder'],['0','At the start'],['15','15 minutes before'],['30','30 minutes before'],['60','1 hour before'],['120','2 hours before'],['1440','1 day before'],['2880','2 days before'],['10080','1 week before']];
+// Starts the calendar event from the next luncheon; everything can be changed.
+function emailCalFrom(ev){
+  const f=iso=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(iso)).map(x=>[x.type,x.value]));return {d:p.year+'-'+p.month+'-'+p.day,t:p.hour+':'+p.minute}};
+  if(!ev||!ev.start||isNaN(Date.parse(ev.start)))return {};
+  const s=f(ev.start),e=ev.end&&!isNaN(Date.parse(ev.end))?f(ev.end):null;
+  return Object.assign({title:String(ev.name||''),date:s.d,start:s.t,place:String(ev.where||''),details:ev.url?'Register: '+ev.url:''},e?{end:e.t}:{});
+}
 function emailPayload(em){
   const cur=em.mode==='newsletter'?em.nl:em.ann;
   const evId=cur.eventId||(em.events&&em.events[0]&&em.events[0].id)||'';
   const payload={mode:em.mode,audience:cur.audience,subject:String(cur.subject||'').trim()};
   if(cur.audience==='unregistered'&&evId)payload.eventId=evId;
+  const board=cur.audience==='board';
+  if(em.cal.on){
+    payload.event=Object.assign({},em.cal,{rsvp:board&&em.cal.rsvp});
+    delete payload.event.on;
+  }
+  if(board&&em.sendTo==='to')payload.sendTo='to';
   if(em.mode==='newsletter'){
     payload.chairNote=String(cur.chairNote||'');
     payload.includeJobs=Boolean(cur.includeJobs);
@@ -1315,7 +1333,13 @@ function renderEmail(em){
     +'<button type="button" id="em-mode-nl" data-emode="newsletter" aria-pressed="'+(em.mode==='newsletter'?'true':'false')+'">Monthly Newsletter</button>'
     +'<button type="button" id="em-mode-ann" data-emode="adhoc" aria-pressed="'+(em.mode==='adhoc'?'true':'false')+'">Ad-Hoc Announcement</button>'
     +'</div>'
+    +'<div class="af"><label class="small" for="em-msgs">Saved messages</label><select id="em-msgs"></select></div>'
+    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button></div>'
+    +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
+    +'<div id="em-to-wrap" class="af"><label class="small" for="em-to">Recipients go on</label><select id="em-to"><option value="bcc">Bcc (addresses stay private)</option><option value="to">To (board members see each other)</option></select></div>'
+    +'<label class="chk"><input type="checkbox" id="em-cal-on"> Add a calendar event to this message</label>'
+    +'<div id="em-cal" class="af"></div>'
     +'<h2>1. Preview <span id="em-count-wrap"></span></h2>'
     +'<div class="b"><button type="button" class="act" id="em-preview">Preview Email</button></div>'
     +'<p id="em-prev-msg" class="small" style="min-height:1.2em"></p>'
@@ -1325,7 +1349,7 @@ function renderEmail(em){
     +'<div class="b"><button type="button" class="act" id="em-test" disabled>Send Test to Myself</button></div>'
     +'<p id="em-test-msg" class="small" style="min-height:1.2em"></p>'
     +'<h2>3. Save Draft in Chapter Gmail</h2>'
-    +'<p class="small">Saves one draft with everyone in Bcc. Nothing is sent until you open it in Gmail and click Send.</p>'
+    +'<p class="small">Saves one draft with everyone on it. Nothing is sent until you open it in Gmail and click Send.</p>'
     +'<p id="em-limit" class="small err" style="display:none"></p>'
     +'<div class="b"><button type="button" class="go" id="em-draft" disabled>Save Draft in Chapter Gmail</button></div>'
     +'<p id="em-draft-msg" class="small" style="min-height:1.2em"></p>'
@@ -1390,6 +1414,7 @@ function renderEmail(em){
     }
     $('#em-aud').onchange=()=>{
       cur().audience=$('#em-aud').value;
+      renderBoardOnly();
       const ew=$('#em-ev-wrap');
       if(ew)ew.style.display=cur().audience==='unregistered'?'block':'none';
       resetPreview();
@@ -1397,8 +1422,83 @@ function renderEmail(em){
     $('#em-ev').onchange=()=>{cur().eventId=$('#em-ev').value;resetPreview()};
   }
 
-  $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();resetPreview()};
-  $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();resetPreview()};
+  // Showing addresses to everyone (the To line, RSVP) is offered only for the board.
+  function renderBoardOnly(){
+    const board=cur().audience==='board';
+    $('#em-to-wrap').style.display=board?'block':'none';
+    $('#em-to').value=em.sendTo;
+    const rw=$('#em-rsvp-wrap');if(rw)rw.style.display=em.cal.on&&board?'block':'none';
+  }
+  function renderCal(){
+    const k=em.cal,box=$('#em-cal');
+    $('#em-cal-on').checked=k.on;
+    const fld=(id,label,type,extra)=>'<label class="small" for="em-cal-'+id+'">'+label+'</label><input type="'+type+'" id="em-cal-'+id+'" value="'+esc(k[id])+'"'+(extra||'')+'>';
+    box.innerHTML=!k.on?'':fld('title','Event title','text')
+      +fld('date','Date','date')+fld('start','Starts (Pacific Time)','time')+fld('end','Ends','time')
+      +fld('place','Place or address','text')+fld('link','Online meeting link (optional)','text',' placeholder="https://"')
+      +'<label class="small" for="em-cal-details">Details (optional)</label><textarea id="em-cal-details" rows="3">'+esc(k.details)+'</textarea>'
+      +'<label class="small" for="em-cal-reminder">Reminder</label><select id="em-cal-reminder">'+EMAIL_REMINDERS.map(r=>'<option value="'+r[0]+'"'+(k.reminder===r[0]?' selected':'')+'>'+r[1]+'</option>').join('')+'</select>'
+      +'<div id="em-rsvp-wrap"><label class="chk"><input type="checkbox" id="em-cal-rsvp"'+(k.rsvp?' checked':'')+'> Ask for an RSVP (a real invitation)</label><p class="small">Everyone invited can see the other board members\' addresses. Replies come to the chapter Gmail.</p></div>';
+    if(k.on){
+      ['title','date','start','end','place','link','details','reminder'].forEach(id=>{const el=$('#em-cal-'+id);el.oninput=el.onchange=()=>{k[id]=el.value;resetPreview()}});
+      $('#em-cal-rsvp').onchange=()=>{k.rsvp=Boolean($('#em-cal-rsvp').checked);resetPreview()};
+    }
+    renderBoardOnly();
+  }
+  $('#em-cal-on').onchange=()=>{
+    em.cal.on=Boolean($('#em-cal-on').checked);
+    // A message to the board is usually about a meeting, so only its title is filled in.
+    if(em.cal.on&&!em.cal.title&&!em.cal.date)Object.assign(em.cal,cur().audience==='board'?{title:cur().subject}:emailCalFrom(em.events&&em.events[0]));
+    renderCal();resetPreview();
+  };
+  $('#em-to').onchange=()=>{em.sendTo=$('#em-to').value==='to'?'to':'bcc';resetPreview()};
+
+  // Saved messages, shared by the officers
+  function msgNote(t,bad){const n=$('#em-msg-note');n.className='small'+(bad?' err':'');n.textContent=t}
+  function renderMsgs(){
+    $('#em-msgs').innerHTML='<option value="">'+(em.msgs.length?'Choose a saved message…':'None saved yet')+'</option>'+em.msgs.map(m=>'<option value="'+esc(m.name)+'"'+(m.name===em.msgName?' selected':'')+'>'+esc(m.name)+'</option>').join('');
+    $('#em-msg-save').disabled=$('#em-msg-del').disabled=!em.msgName;
+  }
+  async function changeMsg(name,body,done){
+    msgNote('Saving…');
+    try{
+      const res=await call('email-saved',Object.assign({name},body));
+      if(!res.ok)throw new Error(res.error||'not saved');
+      em.msgs=res.messages||[];em.msgName=body.remove?'':res.name;
+      renderMsgs();msgNote(done);
+    }catch(e){msgNote('Could not save the change: '+e.message,true)}
+  }
+  const msgData=()=>({mode:em.mode,fields:Object.assign({},cur()),cal:Object.assign({},em.cal),sendTo:em.sendTo});
+  $('#em-msg-save').onclick=()=>em.msgName&&changeMsg(em.msgName,{data:msgData()},'Saved.');
+  $('#em-msg-as').onclick=()=>{
+    const name=String(prompt('Save this message as:',em.msgName||cur().subject||'')||'').trim();
+    if(!name)return;
+    if(em.msgs.some(m=>m.name===name)&&!confirm('Replace the saved message "'+name+'"?'))return;
+    return changeMsg(name,{data:msgData()},'Saved.');
+  };
+  $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
+  $('#em-msgs').onchange=()=>{
+    const m=em.msgs.find(x=>x.name===$('#em-msgs').value);
+    em.msgName=m?m.name:'';
+    if(m){
+      const d=m.data||{};
+      em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
+      Object.assign(cur(),d.fields||{});
+      if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
+      Object.assign(em.cal,{on:false},d.cal||{});
+      em.sendTo=d.sendTo==='to'?'to':'bcc';
+      renderEmailFields();renderCal();resetPreview();
+      msgNote(em.cal.on?'Loaded. Check the calendar event\'s date.':'Loaded.');
+    }else msgNote('');
+    renderMsgs();
+  };
+  if(!em.msgsLoaded){
+    em.msgsLoaded=true;
+    call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs()}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
+  }
+
+  $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();renderBoardOnly();resetPreview()};
+  $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();renderBoardOnly();resetPreview()};
   $('#em-preview').onclick=async()=>{
     const c=cur(),pm=$('#em-prev-msg');
     if(!String(c.subject||'').trim()){pm.className='small err';pm.textContent='Enter a subject before previewing.';return}
@@ -1450,7 +1550,7 @@ function renderEmail(em){
       const n=Number(res.count)||0;
       const url='https://mail.google.com/mail/?'+(res.gmailAccount?'authuser='+encodeURIComponent(res.gmailAccount):'')+'#drafts'+(/^[a-z0-9]+$/i.test(res.threadId||'')?'/'+res.threadId:'');
       sm.className='small';
-      sm.innerHTML='<b>Draft saved with '+n+' recipient'+(n===1?'':'s')+' in Bcc.</b> <a href="'+esc(url)+'" target="_blank" rel="noopener">Open it in Gmail</a>, check it, then click Send.'+(res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'');
+      sm.innerHTML='<b>Draft saved with '+n+' recipient'+(n===1?'':'s')+' '+(res.line==='to'?'on To':'in Bcc')+'.</b> <a href="'+esc(url)+'" target="_blank" rel="noopener">Open it in Gmail</a>, check it, then click Send.'+(res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'');
     }catch(e){
       sm.className='small err';sm.textContent='Could not save the draft: '+e.message;
     }finally{
@@ -1459,6 +1559,8 @@ function renderEmail(em){
   };
 
   renderEmailFields();
+  renderCal();
+  renderMsgs();
   updateEmailGates();
 }
 async function showEmail(){

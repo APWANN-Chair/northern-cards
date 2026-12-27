@@ -683,12 +683,12 @@ function sendEmail_(b) {
   if (sent.length >= SEND_DAILY_MAX || MailApp.getRemainingDailyQuota() < n) return { ok: false, error: 'busy' };
 
   const m = { to: to.join(','), name: LS_FROM, subject: subject, body: String(b.body || '') };
-  if (b.attachments != null) {   // a sponsor's invoice
+  if (b.attachments != null) {   // a sponsor's invoice, or a calendar event
     if (!Array.isArray(b.attachments) || b.attachments.length > 2) return { ok: false, error: 'attachments' };
     m.attachments = [];
     for (let i = 0; i < b.attachments.length; i++) {
       const a = b.attachments[i] || {}, name = String(a.filename || ''), data = String(a.data || '');
-      const type = /\.pdf$/.test(name) ? 'application/pdf' : /\.docx$/.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : '';
+      const type = /\.pdf$/.test(name) ? 'application/pdf' : /\.docx$/.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : /\.ics$/.test(name) ? 'text/calendar' : '';
       if (!type || !/^[A-Za-z0-9 .&()-]{1,120}$/.test(name)) return { ok: false, error: 'attachment-filename' };
       if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'attachment-data' };
       m.attachments.push(Utilities.newBlob(Utilities.base64Decode(data), type, name));
@@ -723,7 +723,7 @@ function inlineImages_(list) {
   return out;
 }
 
-// Saves one draft with a whole list in Bcc. Never sends. GmailApp allows only 50 recipients on a message, so this uses
+// Saves one draft with a whole list in Bcc (or on To, which the Worker allows only for the board). Never sends. GmailApp allows only 50 recipients on a message, so this uses
 // the Gmail API. The last request's id is kept, so a retried request does not leave a second draft.
 const BULK_DRAFT_MAX = 2000;
 function bulkDraft_(b) {
@@ -744,15 +744,20 @@ function bulkDraft_(b) {
   const pics = inlineImages_(b.inline || []);
   if (!pics) return { ok: false, error: 'inline' };
 
-  const raw = bulkMime_(to, bcc, subject, String(b.body || ''), String(b.htmlBody || ''), pics);
+  const cal = (Array.isArray(b.attachments) ? b.attachments : [])[0];   // at most one: the calendar event
+  if (cal && (!/^[A-Za-z0-9 ()-]{1,100}\.ics$/.test(String(cal.filename)) || !/^(PUBLISH|REQUEST)$/.test(String(cal.method)) ||
+    String(cal.data).length > 1000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(String(cal.data)))) return { ok: false, error: 'attachment' };
+
+  const lines = b.line === 'to' ? ['To: ' + bcc.join(',\r\n ')] : ['To: ' + to, 'Bcc: ' + bcc.join(',\r\n ')];
+  const raw = bulkMime_(lines, subject, String(b.body || ''), String(b.htmlBody || ''), pics, cal);
   const d = Gmail.Users.Drafts.create({ message: { raw: Utilities.base64EncodeWebSafe(raw, Utilities.Charset.UTF_8) } }, 'me');
   const done = { id: id, draftId: String(d.id || ''), threadId: String(d.message && d.message.threadId || ''), count: bcc.length };
   props.setProperty('BULK_DRAFT_LAST', JSON.stringify(done));
   return { ok: true, draftId: done.draftId, threadId: done.threadId, count: done.count };
 }
 
-// The draft as a MIME message. No From line: Gmail fills in this account. Bcc is folded one address per line.
-function bulkMime_(to, bcc, subject, text, html, pics) {
+// The draft as a MIME message. No From line: Gmail fills in this account. Recipients are folded one address per line.
+function bulkMime_(lines, subject, text, html, pics, cal) {
   const b64 = function (s) { return Utilities.base64Encode(s, Utilities.Charset.UTF_8); };
   const wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
   let subj = subject;
@@ -762,18 +767,24 @@ function bulkMime_(to, bcc, subject, text, html, pics) {
     subj = words.join('\r\n ');
   }
   const bd = 'nn-' + Utilities.getUuid().replace(/-/g, ''), rel = bd + '-rel', cids = Object.keys(pics);
-  const head = ['To: ' + to, 'Bcc: ' + bcc.join(',\r\n '), 'Subject: ' + subj, 'MIME-Version: 1.0'];
-  const body = ['Content-Type: multipart/alternative; boundary="' + bd + '"', '',
+  const head = lines.concat(['Subject: ' + subj, 'MIME-Version: 1.0']);
+  let body = ['Content-Type: multipart/alternative; boundary="' + bd + '"', '',
     '--' + bd, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(text)),
     '--' + bd, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(html)),
     '--' + bd + '--', ''];
-  if (!cids.length) return head.concat(body).join('\r\n');
-  let parts = head.concat(['Content-Type: multipart/related; boundary="' + rel + '"', '', '--' + rel], body);
+  if (cids.length) body = ['Content-Type: multipart/related; boundary="' + rel + '"', '', '--' + rel].concat(body);
   cids.forEach(function (cid) {
-    parts = parts.concat(['--' + rel, 'Content-Type: ' + pics[cid].getContentType(), 'Content-Transfer-Encoding: base64', 'Content-ID: <' + cid + '>',
+    body = body.concat(['--' + rel, 'Content-Type: ' + pics[cid].getContentType(), 'Content-Transfer-Encoding: base64', 'Content-ID: <' + cid + '>',
       'Content-Disposition: inline', '', wrap(Utilities.base64Encode(pics[cid].getBytes()))]);
   });
-  return parts.concat(['--' + rel + '--', '']).join('\r\n');
+  if (cids.length) body = body.concat(['--' + rel + '--', '']);
+  if (cal) {
+    const mix = bd + '-mix';
+    body = ['Content-Type: multipart/mixed; boundary="' + mix + '"', '', '--' + mix].concat(body, ['--' + mix,
+      'Content-Type: text/calendar; charset=UTF-8; method=' + cal.method + '; name="' + cal.filename + '"', 'Content-Transfer-Encoding: base64',
+      'Content-Disposition: attachment; filename="' + cal.filename + '"', '', wrap(String(cal.data)), '--' + mix + '--', '']);
+  }
+  return head.concat(body).join('\r\n');
 }
 
 // What the board's Email tab adds to a message: this account's Gmail signature and the pictures in the "Newsletter Images"

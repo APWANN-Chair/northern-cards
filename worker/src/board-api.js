@@ -11,6 +11,8 @@ import {
   sponsorRowKey,
 } from './constants.js';
 import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, resolveAudience } from './email-composer.js';
+import { buildEmailEvent } from './email-event.js';
+import { changeSavedMessage, listSavedMessages } from './email-saved.js';
 import {
   buildVenueEmail,
   getHeadcount,
@@ -685,7 +687,19 @@ const LEAVE_URL = 'https://apwann.org/join/?leave';
  * Builds the message. Through the chapter Gmail everyone gets the same copy, so it carries the chapter's signature and
  * pictures and the general "leave the listserv" link; Amazon SES fills in a personal link per recipient.
  */
-async function composeBoardEmail(body, env, deps) {
+async function composeBoardEmail(rawBody, env, deps, attendees = []) {
+  const board = String(rawBody?.audience || 'all').trim().toLowerCase() === 'board';
+  if (!board && (rawBody?.sendTo === 'to' || rawBody?.event?.rsvp === true)) {
+    throw new Error('Only a message to the board can show everyone\'s address.');
+  }
+  const event = rawBody?.event ? buildEmailEvent(rawBody.event, {
+    subject: rawBody.subject, organizer: String(env?.CHAIR_EMAIL || '').trim(), attendees, nowMs: deps.nowMs ?? Date.now(),
+  }) : null;
+  const m = await composeWithFooter({ ...rawBody, event }, env, deps);
+  return { ...m, attachments: event ? [event.attachment] : [] };
+}
+
+async function composeWithFooter(body, env, deps) {
   if (usesSes(env)) return composeMessage(body, env, deps);
   const newsletterKit = deps.newsletterKit || createNewsletterKit(env, deps);
   const m = await composeMessage(body, env, { ...deps, newsletterKit });
@@ -701,6 +715,7 @@ async function composeMessage(body, env, deps) {
         subject: body?.subject,
         bodyHtml: body?.bodyHtml,
         bodyText: body?.bodyText,
+        event: body?.event,
       }, deps)),
     };
   }
@@ -711,6 +726,7 @@ async function composeMessage(body, env, deps) {
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
       now: deps?.now ?? deps?.nowMs,
+      event: body?.event,
     },
     deps,
   );
@@ -733,7 +749,12 @@ async function handlePostEmailPreview(request, env, deps) {
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
   }
 
-  const composed = await composeBoardEmail(body, env, deps);
+  let composed;
+  try {
+    composed = await composeBoardEmail(body, env, deps);
+  } catch (err) {
+    return boardJson({ ok: false, error: err.message }, 400);
+  }
   return boardJson({
     ok: true,
     mode: composed.mode,
@@ -768,11 +789,18 @@ async function handlePostEmailDraft(request, env, deps) {
     return boardJson({ ok: false, error: `the list changed to ${recipients.length} recipients; preview again` }, 409);
   }
 
-  const m = await composeBoardEmail(body, env, deps);
+  const emails = recipients.map((r) => r.email);
+  let m;
+  try {
+    m = await composeBoardEmail(body, env, deps, emails);
+  } catch (err) {
+    return boardJson({ ok: false, error: err.message }, 400);
+  }
+  const line = body.sendTo === 'to' ? 'to' : 'bcc';
   let draft;
   try {
     draft = await bulkDraft({
-      bcc: recipients.map((r) => r.email), subject: m.subject, text: m.text, html: m.html, inline: m.inline,
+      line, recipients: emails, subject: m.subject, text: m.text, html: m.html, inline: m.inline, attachments: m.attachments,
     });
   } catch (err) {
     return boardJson({ ok: false, error: err?.message || 'draft_failed' }, 502);
@@ -785,6 +813,7 @@ async function handlePostEmailDraft(request, env, deps) {
   return boardJson({
     ok: true,
     count: draft?.count ?? recipients.length,
+    line,
     threadId: String(draft?.threadId || ''),
     gmailAccount: /@gmail\.com$/i.test(account) ? account : '',
     notes: m.notes || [],
@@ -799,7 +828,12 @@ async function handlePostEmailTest(request, auth, env, deps) {
     return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
   }
 
-  const composed = await composeBoardEmail(body, env, deps);
+  let composed;
+  try {
+    composed = await composeBoardEmail(body, env, deps, [auth.email]);
+  } catch (err) {
+    return boardJson({ ok: false, error: err.message }, 400);
+  }
   const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || 'https://apwann.org').replace(/\/+$/, '');
   const unsubSecret = String(env?.UNSUB_SECRET || deps?.unsubSecret || '').trim();
   let unsubUrl = `${siteOrigin}/api/public/unsubscribe?token=preview`;
@@ -829,6 +863,7 @@ async function handlePostEmailTest(request, auth, env, deps) {
       html,
       text,
       inline: composed.inline,
+      attachments: composed.attachments,
     });
   } catch (err) {
     return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
@@ -884,7 +919,12 @@ async function handlePostEmailSend(request, auth, env, deps) {
     return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
   }
 
-  const composed = await composeBoardEmail(body, env, deps);
+  let composed;
+  try {
+    composed = await composeBoardEmail(body, env, deps);
+  } catch (err) {
+    return boardJson({ ok: false, error: err.message }, 400);
+  }
   let result;
   try {
     result = await bulkSender(
@@ -1107,6 +1147,13 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/email/test' && request.method === 'POST') {
     return handlePostEmailTest(request, auth, env, deps);
+  }
+  if (path === '/api/board/email/saved' && request.method === 'GET') {
+    return boardJson(await listSavedMessages(env));
+  }
+  if (path === '/api/board/email/saved' && request.method === 'POST') {
+    const res = await changeSavedMessage(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
+    return boardJson(res, res.ok ? 200 : 400);
   }
   if (path === '/api/board/email/draft' && request.method === 'POST') {
     return handlePostEmailDraft(request, env, deps);

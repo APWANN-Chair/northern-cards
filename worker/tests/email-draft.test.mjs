@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearJwksCache } from '../src/auth.js';
 import { SHEET_MEMBERS, SHEET_SPONSORS, SP_HEAD } from '../src/constants.js';
+import { buildEmailEvent, renoTime } from '../src/email-event.js';
 import { createHandler } from '../src/index.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -49,7 +50,7 @@ async function setup({ kitFails = false } = {}) {
   const post = async (what, body) => {
     const jwt = await signRs256Jwt({ aud: 'aud', iss: `https://${TEAM}`, email: 'chapter@gmail.com', exp: Math.floor(clock.now / 1000) + 300 }, privateKey, { alg: 'RS256', kid: 'draft-k1' });
     const res = await createHandler({ ...deps, nowMs: clock.now }).fetch(new Request(`https://apwann.org/api/board/email/${what}`, {
-      method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': jwt }, body: JSON.stringify(body),
+      method: body ? 'POST' : 'GET', headers: { 'Cf-Access-Jwt-Assertion': jwt }, ...(body ? { body: JSON.stringify(body) } : {}),
     }), env);
     return { status: res.status, ...(await res.json()) };
   };
@@ -115,4 +116,69 @@ test('a message is still built when the signature and pictures cannot be loaded'
   assert.equal(p.ok, true);
   assert.match(p.notes.join(' '), /Could not load the Gmail signature/);
   assert.match(p.html, /Hello all/);
+});
+
+const EVENT = { title: 'Board; Meeting, é', date: '2027-01-21', start: '11:30', end: '13:15', place: 'Atlantis', details: 'Line 1\nLine 2', reminder: '1440' };
+const icsOf = (a) => new TextDecoder().decode(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)));
+
+test('calendar event: Reno time in winter and summer, valid .ics, and plain errors', () => {
+  assert.equal(new Date(renoTime('2027-01-21', '11:30')).toISOString(), '2027-01-21T19:30:00.000Z');
+  assert.equal(new Date(renoTime('2027-07-15', '11:30')).toISOString(), '2027-07-15T18:30:00.000Z');
+
+  const ev = buildEmailEvent({ ...EVENT, details: 'long '.repeat(60) + 'é'.repeat(80), link: 'zoom.us/j/1' }, { nowMs: NOW });
+  const ics = icsOf(ev.attachment);
+  assert.ok(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75));
+  const flat = ics.replace(/\r\n /g, '');
+  assert.match(flat, /METHOD:PUBLISH\r\n/);
+  assert.match(flat, /DTSTART:20270121T193000Z\r\nDTEND:20270121T211500Z\r\nSUMMARY:Board\\; Meeting\\, é\r\n/);
+  assert.match(flat, /URL:https:\/\/zoom\.us\/j\/1/);
+  assert.match(flat, /TRIGGER:-PT1440M/);
+  assert.doesNotMatch(flat, /ATTENDEE|ORGANIZER/);
+  assert.match(ev.text, /Thursday, January 21, 2027, 11:30 AM – 1:15 PM Pacific Time/);
+  assert.equal(ev.attachment.filename, 'Board Meeting.ics');
+
+  const bad = (o) => { try { buildEmailEvent({ ...EVENT, ...o }, { nowMs: NOW }); return ''; } catch (e) { return e.message; } };
+  assert.match(bad({ date: '2026-12-01' }), /in the past/);
+  assert.match(bad({ date: '2027-02-31' }), /Choose a date/);
+  assert.match(bad({ end: '11:30' }), /end after it starts/);
+  assert.match(bad({ link: 'javascript:alert(1)' }), /web address/);
+  assert.match(bad({ title: '' }), /title/);
+});
+
+test('a calendar event goes out with the test and the draft; RSVP and the To line only for the board', async () => {
+  const { post, asked } = await setup();
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Notice', bodyText: 'Hi', event: EVENT };
+  assert.match((await post('preview', msg)).html, /Add to your calendar/);
+  assert.match((await post('preview', { ...NEWS, event: EVENT })).html, /Add to your calendar/);
+  assert.equal((await post('preview', { ...msg, event: { ...EVENT, date: '' } })).error, 'Choose a date for the calendar event.');
+
+  await post('test', msg);
+  assert.equal(asked.at(-1).attachments[0].filename, 'Board Meeting.ics');
+  await post('draft', { ...msg, expectedCount: 2 });
+  assert.deepEqual([asked.at(-1).line, asked.at(-1).attachments[0].method], ['bcc', 'PUBLISH']);
+
+  const before = asked.length;
+  assert.equal((await post('draft', { ...msg, sendTo: 'to', expectedCount: 2 })).status, 400);
+  assert.equal((await post('draft', { ...msg, event: { ...EVENT, rsvp: true }, expectedCount: 2 })).status, 400);
+  assert.equal(asked.slice(before).some((b) => b.op === 'bulk-draft'), false);
+
+  const board = { ...msg, audience: 'board', sendTo: 'to', event: { ...EVENT, rsvp: true } };
+  const count = (await post('preview', board)).audienceCount;
+  const r = await post('draft', { ...board, expectedCount: count });
+  assert.deepEqual([r.ok, r.line], [true, 'to']);
+  const ics = icsOf(asked.at(-1).attachments[0]).replace(/\r\n /g, '');
+  assert.match(ics, /METHOD:REQUEST/);
+  assert.match(ics, /ORGANIZER;CN="APWA Northern Nevada Branch":mailto:chapter@gmail\.com/);
+  assert.equal(ics.match(/^ATTENDEE/gm).length, count);
+});
+
+test('saved messages are shared, replaced by name, and deleted', async () => {
+  const { post } = await setup();
+  assert.deepEqual((await post('saved')).messages, []);
+  assert.equal((await post('saved', { name: ' ', data: {} })).status, 400);
+  await post('saved', { name: 'Reminder', data: { mode: 'adhoc' } });
+  const r = await post('saved', { name: 'Reminder', data: { mode: 'newsletter' } });
+  assert.equal(r.messages.length, 1);
+  assert.deepEqual([r.messages[0].data.mode, r.messages[0].by], ['newsletter', 'chapter@gmail.com']);
+  assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });

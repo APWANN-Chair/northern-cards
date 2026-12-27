@@ -365,7 +365,7 @@ async function loadKit(deps, ask, notes) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', subject = '', includeJobs = true, now = new Date() } = {},
+  { chairNote = '', subject = '', includeJobs = true, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
@@ -500,6 +500,11 @@ export async function assembleNewsletter(
     );
   }
 
+  if (event) {
+    htmlSections.push(event.html);
+    textSections.push(event.text);
+  }
+
   if (lastLuncheonSponsors.length > 0) {
     const luncheonLabel = lastLuncheonSponsors[0].luncheon || lastEvent?.name || 'our recent luncheon';
     htmlSections.push(`
@@ -551,6 +556,8 @@ export async function assembleNewsletter(
     textSections.push('No new job postings since the last newsletter. All current openings: https://apwann.org/jobs/');
   }
 
+  htmlSections.push('<p style="margin:0 0 14px;font-size:14px;">Interested in sponsoring a luncheon? <a href="https://apwann.org/sponsor/" style="color:#1b2a4a;">Tell us here</a>.</p>');
+  textSections.push('Interested in sponsoring a luncheon? https://apwann.org/sponsor/');
   if (!hasNote && kit.signature) {
     htmlSections.push(kit.signature);
     textSections.push(stripHtmlTags(kit.signature));
@@ -584,13 +591,13 @@ export async function composeAdHocEmail(message, deps = {}) {
   return { ...buildAdHocEmail({ ...message, signature: kit.signature }), notes };
 }
 
-export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '' } = {}) {
+export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null } = {}) {
   const cleanSubject = String(subject || '').trim() || 'APWA Northern Nevada Announcement';
   const rawHtml = sanitizeEmailHtml(String(bodyHtml || '').trim());
   const rawText = String(bodyText || '').trim();
 
-  const innerHtml = (rawHtml || textToHtmlParagraphs(rawText)) + (signature ? `<br>${signature}` : '');
-  const innerText = (rawText || stripHtmlTags(rawHtml)) + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
+  const innerHtml = (rawHtml || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
+  const innerText = (rawText || stripHtmlTags(rawHtml)) + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
 
   return {
     ok: true,

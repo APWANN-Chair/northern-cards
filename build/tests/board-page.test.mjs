@@ -676,7 +676,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.equal(legacy.ACCESS_MODE, false);
 
   // Worker ACCESS_MODE full flow
-  let audienceCount = 42, draftFails = false;
+  let audienceCount = 42, draftFails = false, savedMsgs = [];
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
@@ -699,7 +699,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     fetch: async (url, init) => {
       calls.push({ url, init });
       if (url === '../events.json') {
-        return { ok: true, status: 200, async json() { return [{ id: 'EV9', name: 'March Luncheon', when: 'Thu, Mar 18 · 11:30 AM' }]; } };
+        return { ok: true, status: 200, async json() { return [{ id: 'EV9', name: 'March Luncheon', start: '2027-03-18T18:30:00.000Z', end: '2027-03-18T20:15:00.000Z', where: 'Atlantis', when: 'Thu, Mar 18 · 11:30 AM' }]; } };
       }
       if (url === '/api/board/email/preview') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, audienceCount, notes: ['No signature found.'], html: '<p>Hello <script>evil()</script> Members</p>' }; } };
@@ -707,11 +707,17 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
       if (url === '/api/board/email/test') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, to: 'chair@apwa.org' }; } };
       }
+      if (url === '/api/board/email/saved') {
+        if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
+      }
       if (url === '/api/board/email/draft') {
         return { ok: true, status: 200, redirected: false, async json() { return draftFails ? { ok: false, error: 'busy' } : { ok: true, count: 42, threadId: 'abc123', gmailAccount: 'chair@gmail.com' }; } };
       }
       return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
     },
+    prompt: () => 'Room change',
+    confirm: () => true,
     addEventListener() {},
     removeEventListener() {},
     setInterval,
@@ -854,6 +860,42 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     subject: 'Last chance to register',
     bodyText: 'Plain text reminder.',
   });
+
+  // Calendar event: starts from the next luncheon in Reno time; RSVP and the To line only for the board
+  const lastPreview = async () => { await getEl('#em-preview').onclick(); return JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body); };
+  getEl('#em-cal-on').checked = true;
+  getEl('#em-cal-on').onchange();
+  assert.equal(getEl('#em-draft').disabled, true, 'adding an event needs a new preview');
+  assert.match(getEl('#em-cal').innerHTML, /id="em-cal-date" value="2027-03-18"/);
+  getEl('#em-cal-place').value = 'Room B';
+  getEl('#em-cal-place').oninput();
+  getEl('#em-cal-rsvp').checked = true;
+  getEl('#em-cal-rsvp').onchange();
+  let sent = await lastPreview();
+  assert.deepEqual(sent.event, { title: 'March Luncheon', date: '2027-03-18', start: '11:30', end: '13:15', place: 'Room B', link: '', details: '', reminder: '1440', rsvp: false });
+  assert.equal(getEl('#em-to-wrap').style.display, 'none');
+  getEl('#em-aud').value = 'board';
+  getEl('#em-aud').onchange();
+  assert.equal(getEl('#em-to-wrap').style.display, 'block');
+  getEl('#em-to').value = 'to';
+  getEl('#em-to').onchange();
+  sent = await lastPreview();
+  assert.deepEqual([sent.event.rsvp, sent.sendTo], [true, 'to']);
+
+  // Saved messages keep the text and the event
+  assert.equal(getEl('#em-msg-save').disabled, true);
+  await getEl('#em-msg-as').onclick();
+  assert.equal(savedMsgs[0].name, 'Room change');
+  assert.equal(getEl('#em-msg-save').disabled, false);
+  getEl('#em-msg-body').value = 'something else';
+  getEl('#em-msg-body').oninput();
+  getEl('#em-cal-on').checked = false;
+  getEl('#em-cal-on').onchange();
+  getEl('#em-msgs').value = 'Room change';
+  getEl('#em-msgs').onchange();
+  assert.deepEqual(await lastPreview(), sent);
+  await getEl('#em-msg-del').onclick();
+  assert.match(getEl('#em-msgs').innerHTML, /None saved yet/);
 });
 
 test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor confirmation', async () => {

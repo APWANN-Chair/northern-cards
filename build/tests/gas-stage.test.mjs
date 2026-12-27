@@ -482,9 +482,20 @@ test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, p
   assert.equal(words.map((w) => Buffer.from(w[1], 'base64').toString('utf8')).join(''), subject);
   assert.match(raw, /Content-Type: image\/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <headshot>/);
 
+  // The board on To, with a calendar event
+  const cal = { filename: 'Board Meeting.ics', method: 'REQUEST', data: Buffer.from('BEGIN:VCALENDAR').toString('base64') };
+  assert.equal(ask({ id: 'request-0', attachments: [{ ...cal, filename: 'x"\r\n.ics' }] }).error, 'attachment');
+  assert.equal(ask({ id: 'request-0', line: 'to', bcc: ['a@nv.gov', 'b@nv.gov'], attachments: [cal], inline: [{ cid: 'headshot', type: 'image/png', data: png }] }).ok, true);
+  const withCal = made.pop().raw;
+  assert.match(withCal, /^To: a@nv\.gov,\r\n b@nv\.gov\r\nSubject: News\r\nMIME-Version: 1\.0\r\nContent-Type: multipart\/mixed/);
+  assert.doesNotMatch(withCal, /^Bcc/m);
+  assert.match(withCal, /Content-Type: text\/calendar; charset=UTF-8; method=REQUEST; name="Board Meeting\.ics"/);
+  s.g.PropertiesService.getScriptProperties().deleteProperty('BULK_DRAFT_LAST');
+  ask({ subject });
+
   assert.equal(ask({ subject }).repeat, true);
-  assert.equal(made.length, 1);
-  assert.equal(ask({ id: 'request-2' }).draftId, 'r2');
+  assert.equal(made.length, 2);
+  assert.equal(ask({ id: 'request-2' }).draftId, 'r3');
   assert.equal(s.log.sent.length, 0);
 });
 
