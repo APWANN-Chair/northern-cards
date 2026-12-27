@@ -148,6 +148,22 @@ const heading = (text) => `<h2 style="font-family:${DISPLAY};font-style:italic;f
 const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
 
+/**
+ * The words of the Gmail signature, one line each, for the chair's sign-off. Its pictures and layout are left out: the
+ * newsletter already opens with the logo.
+ */
+function signatureLines(html) {
+  const rows = String(html || '').replace(/\s+/g, ' ').replace(/<br\b[^>]*>|<\/(?:p|div|td|tr|li|h\d)\s*>/gi, '\n').split('\n')
+    .map((l) => sanitizeEmailHtml(l).replace(/<(?!\/?a[\s>])[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''))
+    .filter((l) => l.replace(/<[^>]*>/g, '').trim());
+  return rows.map((l, i) => {
+    const linked = l.replace(/<a href=/g, `<a style="color:${TEAL};" href=`);
+    if (i) return `<div style="font-size:14px;line-height:1.55;color:${MUTED};">${linked}</div>`;
+    const [name, ...rest] = linked.split('|');
+    return `<div style="font-size:16px;line-height:1.5;color:${NAVY};"><strong>${name.trim()}</strong>${rest.length ? ` | ${rest.join('|').trim()}` : ''}</div>`;
+  }).join('');
+}
+
 /** Styles text from the board's editor. Only call it with sanitized HTML: its tags carry no attributes but href. */
 function styleRichText(html) {
   const styles = {
@@ -504,12 +520,13 @@ export async function assembleNewsletter(
   const textSections = [];
 
   // The chair signs off under the note, or at the end when there is none.
-  const signOff = headshotUrl || signatureUrl || kit.signature ? `
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;"><tr>
-      ${headshotUrl ? `<td valign="top" width="136" style="padding:0 18px 0 0;"><img src="${headshotUrl}" alt="Branch Chair" width="118" style="display:block;width:118px;border-radius:10px;border-bottom:5px solid ${ORANGE};"></td>` : ''}
+  const contact = signatureLines(kit.signature);
+  const signOff = headshotUrl || signatureUrl || contact ? `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 0;"><tr>
+      ${headshotUrl ? `<td valign="middle" width="152" style="padding:0 22px 0 0;"><img src="${headshotUrl}" alt="Branch Chair" width="130" style="display:block;width:130px;height:auto;border:0;"></td>` : ''}
       <td valign="middle" style="font-size:14px;line-height:1.45;">
-        ${signatureUrl ? `<img src="${signatureUrl}" alt="Chair's signature" width="190" style="display:block;width:190px;margin:0 0 8px;">` : ''}
-        ${kit.signature || ''}
+        ${signatureUrl ? `<img src="${signatureUrl}" alt="Chair's signature" width="170" style="display:block;width:170px;height:auto;border:0;margin:0 0 10px;">` : ''}
+        ${contact}
       </td>
     </tr></table>` : '';
   const signOffText = kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : '';
