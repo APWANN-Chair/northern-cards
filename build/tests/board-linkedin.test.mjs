@@ -9,6 +9,7 @@ function load({ status, post, confirmed = true, search = '' }) {
   const els = new Map();
   const el = (k) => { if (!els.has(k)) els.set(k, { innerHTML: '', textContent: '', className: '', value: '', style: {}, dataset: {} }); return els.get(k); };
   const btn = { dataset: { pli: '0' }, onclick: null, disabled: false };
+  const pageBtn = { dataset: { ppg: '0' }, onclick: null };
   const calls = [], opened = [], asked = [], replaced = [];
   const reply = (body) => ({ ok: true, status: 200, redirected: false, json: async () => body });
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
@@ -19,7 +20,7 @@ function load({ status, post, confirmed = true, search = '' }) {
     history: { replaceState: (...a) => replaced.push(a[2]) },
     document: {
       querySelector: el, getElementById: (id) => el('#' + id),
-      querySelectorAll: (s) => (s === 'button[data-pli]' ? [btn] : []),
+      querySelectorAll: (s) => (s === 'button[data-pli]' ? [btn] : s === 'button[data-ppg]' ? [pageBtn] : []),
       createElement: () => ({ click() {}, remove() {} }), body: { appendChild() {} },
     },
     navigator: { clipboard: { writeText: async () => {} } },
@@ -37,14 +38,14 @@ function load({ status, post, confirmed = true, search = '' }) {
   });
   vm.runInContext(js, ctx);
   const html = () => [...els.values()].map((e) => e.innerHTML).join('');
-  return { show: ctx.__test.showPromo, btn, el, calls, opened, asked, replaced, html, posts: () => calls.filter((c) => c.url.endsWith('/post')) };
+  return { show: ctx.__test.showPromo, btn, pageBtn, el, calls, opened, asked, replaced, html, posts: () => calls.filter((c) => c.url.endsWith('/post')) };
 }
 const connected = { configured: true, connected: true, name: 'Pat Chair', expiresAt: Date.parse('2027-02-20T20:00:00Z') };
 
 test('Promo: a connected officer confirms, then the picture and edited caption are posted once', async () => {
   const b = load({ status: connected, post: { ok: true, url: 'https://www.linkedin.com/feed/update/urn:li:share:7/' }, search: '?linkedin=connected' });
   await b.show();
-  assert.match(b.html(), /LinkedIn is connected\.[\s\S]*Pat Chair[\s\S]*February 20[\s\S]*Post to LinkedIn now/);
+  assert.match(b.html(), /LinkedIn is connected\.[\s\S]*Pat Chair[\s\S]*February 20[\s\S]*Post to my own LinkedIn now/);
   assert.deepEqual(b.replaced, ['/board/#promo']);
   assert.equal(b.posts().length, 0, 'showing the tab posts nothing');
   b.el('#pcap-0').value = 'Edited caption';
@@ -81,4 +82,12 @@ test('Promo: without a connection the photo steps still work, and Connect shows 
   const ready = load({ status: { configured: true, connected: false } });
   await ready.show();
   assert.match(ready.html(), /href="\/api\/board\/linkedin\/connect"/);
+});
+
+test('Promo: Post as APWA Northern Nevada opens the Page and never posts to the officer\'s own profile', async () => {
+  const b = load({ status: connected });
+  await b.show(); b.pageBtn.onclick();
+  assert.deepEqual(b.opened, ['https://www.linkedin.com/company/144316173/admin/dashboard/']);
+  assert.match(b.el('#pmsg-0').textContent, /on the Page[\s\S]*a-square\.png/);
+  assert.equal(b.posts().length, 0);
 });
