@@ -1701,7 +1701,7 @@ function renderSpeakers(spk){
         if(!p.ok)throw new Error(p.error||'Square is not available');
         descNote(si,'');
         const pre=(label,text)=>'<div><div class="small" style="font-weight:600">'+label+'</div><div class="mt note" style="white-space:pre-wrap">'+esc(text||'(empty)')+'</div></div>';
-        box.innerHTML='<p class="small"><b>'+esc(p.name)+'</b>'+(p.test?' (test event)':'')+'</p>'+pre('In Square now',p.current)+pre('Will be replaced with',p.next)
+        box.innerHTML='<p class="small"><b>'+esc(p.name)+'</b>'+(p.test?' (test event)':'')+(p.visibility?' · '+esc(String(p.visibility).toLowerCase())+' on the Square site':'')+'</p>'+pre('In Square now',p.current)+pre('Will be replaced with',p.next)
           +'<div class="b"><button type="button" class="act" id="spk-sq-yes-'+si+'">Replace it in Square</button><button type="button" class="act" id="spk-sq-no-'+si+'">Cancel</button></div>';
         const close=()=>{box.innerHTML='';btn.disabled=false};
         document.getElementById('spk-sq-no-'+si).onclick=close;
