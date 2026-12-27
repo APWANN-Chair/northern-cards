@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import YAML from 'yaml';
 import QRCode from 'qrcode';
-import { parseDetails } from './event-details.mjs';
+import { parseDetails, parseStory } from './event-details.mjs';
 import { sponsorMonths } from './months.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
@@ -107,7 +107,7 @@ async function fetchEvents(site) {
     if (!id) continue;
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(start);
     out.push({ id, name: str(p.name), start: start.toISOString(), end: end.toISOString(), when: day + ' · ' + t(start) + (et ? ' – ' + t(end) : ''), where, url, ics: 'events/' + id + '.ics',
-      details: { id, name: str(p.name), date, where, ...parseDetails(p.short_description) } });
+      details: { id, name: str(p.name), date, where, ...parseDetails(p.short_description), ...parseStory(p.short_description) } });
   }
   return out.sort((x, y) => x.start.localeCompare(y.start));
 }
@@ -116,7 +116,7 @@ let events;
 try {
   const all = await fetchEvents(str(cfg.events_site) || 'https://apwa-northern-nevada.square.site');
   // event-details.json: topic, speaker, date and place of every listed event, past ones too, for the PDH
-  // certificates in the check-in Google Sheet. Public information already on the Square site.
+  // certificates in the check-in Google Sheet; the talk's description and speaker bios, for the newsletter. Public information already on the Square site.
   writeIfChanged('event-details.json', JSON.stringify(all.map(e => e.details).reverse(), null, 2) + '\n');
   events = all.map(({ details, ...e }) => e).filter(e => Date.parse(e.end) > Date.now() - 86400e3).slice(0, 6);
   console.log('events:', events.map(e => e.name).join(' | ') || '(none upcoming)');

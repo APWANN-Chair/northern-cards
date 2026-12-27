@@ -730,6 +730,7 @@ async function composeMessage(body, env, deps) {
       chairNoteHtml: body?.chairNoteHtml || '',
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
+      includeSpeaker: body?.includeSpeaker !== false,
       now: deps?.now ?? deps?.nowMs,
       event: body?.event,
     },

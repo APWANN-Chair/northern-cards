@@ -30,7 +30,8 @@ async function setup({ kitFails = false } = {}) {
   const deps = {
     sheets, jobs,
     events: [{ id: 'NEXT', name: 'January Luncheon', start: '2027-01-21T19:30:00Z', url: 'https://sq.test/' }],
-    eventDetails: [{ id: 'LAST', name: 'December Luncheon', date: '2026-12-17' }],
+    eventDetails: [{ id: 'LAST', name: 'December Luncheon', date: '2026-12-17' },
+      { id: 'NEXT', topic: 'Water', speaker: 'Lee, PE', abstract: ['Why <water> matters.'], bios: [{ name: 'Lee, PE', role: 'City Engineer', text: ['Lee runs water.'] }] }],
     get nowMs() { return clock.now; },
     fetchImpl: async (url, init) => {
       if (String(url).includes('/cdn-cgi/access/certs')) return new Response(JSON.stringify({ keys: [publicJwk] }));
@@ -247,4 +248,12 @@ test('test audience drafts go only to the chapter address and leave the jobs una
   assert.equal(await env.APWA_KV.get('newsletter:jobs'), null);
   assert.deepEqual((await post('lstmpl')).files, []);
   assert.deepEqual([asked.at(-1).op, asked.at(-1).key], ['lstmpl-list', 'k1']);
+});
+
+test('the newsletter carries the next talk\'s description and speaker bio unless they are turned off', async () => {
+  const { post } = await setup();
+  const p = await post('preview', NEWS);
+  assert.match(p.html, /About the Talk[\s\S]*Why &lt;water&gt; matters\.[\s\S]*About Lee, PE[\s\S]*City Engineer[\s\S]*Lee runs water\.[\s\S]*Register Now/);
+  assert.match(p.text, /About Lee, PE:\nLee runs water\./);
+  assert.doesNotMatch((await post('preview', { ...NEWS, includeSpeaker: false })).html, /About the Talk|Lee runs water/);
 });

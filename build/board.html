@@ -1302,7 +1302,7 @@ function initEmailState(){
   if(EM)return EM;
   EM={
     mode:'newsletter',
-    nl:{subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,audience:'all',eventId:''},
+    nl:{subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},
     ann:{subject:'',html:'',audience:'all',eventId:''},
     cal:emailCalBlank(),
     files:[],
@@ -1344,6 +1344,7 @@ function emailPayload(em){
   if(em.mode==='newsletter'){
     payload.chairNoteHtml=emailBlankText(cur.noteHtml)?'':cur.noteHtml;
     payload.includeJobs=Boolean(cur.includeJobs);
+    if(cur.includeSpeaker===false)payload.includeSpeaker=false;
   }else{
     payload.bodyHtml=String(cur.html||'');
   }
@@ -1461,6 +1462,7 @@ function renderEmail(em){
       +'<input type="text" id="em-subj" value="'+esc(c.subject)+'" placeholder="'+(isNl?'APWA Northern Nevada Branch news: '+esc(defaultNewsletterMonth()):'Announcement subject')+'">'
       +(isNl
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
+          +'<label class="chk"><input type="checkbox" id="em-spk"'+(c.includeSpeaker!==false?' checked':'')+'> Include the next speaker\'s bio and talk description (from the Square listing)</label>'
           +'<label class="chk"><input type="checkbox" id="em-jobs"'+(c.includeJobs?' checked':'')+'> Include jobs</label>'
         :editorHtml('em-msg-body','Message',c.html,'Write your announcement message...'))
       +'<label class="small" for="em-aud">Audience</label>'
@@ -1472,6 +1474,7 @@ function renderEmail(em){
     $('#em-subj').oninput=()=>{cur().subject=$('#em-subj').value;resetPreview()};
     if(isNl){
       wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()});
+      $('#em-spk').onchange=()=>{cur().includeSpeaker=Boolean($('#em-spk').checked);resetPreview()};
       $('#em-jobs').onchange=()=>{cur().includeJobs=Boolean($('#em-jobs').checked);resetPreview()};
     }else{
       wireEditor('em-msg-body',h=>{cur().html=h;resetPreview()});

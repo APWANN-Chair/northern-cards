@@ -30,3 +30,26 @@ export function parseDetails(html) {
   if (!speaker) speaker = about.join(' and ');
   return { topic, speaker, pdh };
 }
+
+// The talk's description and the speakers' bios, for the newsletter: the lines under "Topic:" and under each "About:" or "Speaker:".
+//   { abstract: [paragraph], bios: [{ name, role, text: [paragraph] }] }; a speaker with no bio is left out.
+const LOGISTICS = /^(?:PDHs?\b|check[ -]?in\b|the presentation starts|charity\s*:|(?:non-?)?members?\b[^.]*\$|cost\b|register\b)/i;
+export function parseStory(html) {
+  const abstract = [], bios = [];
+  let into = null, bio = null;
+  for (const l of lines(html)) {
+    let m;
+    if (/^(?:topic|presentation|title)\s*:/i.test(l)) { into = abstract; bio = null; }
+    else if ((m = /^(?:about|speakers?)\s*:\s*(.*)$/i.exec(l))) {
+      const [name, ...role] = blank(m[1].trim()).split(/\s+[-–—]\s+/);
+      bio = { name: '', role: '', text: [] };
+      if (m[1].length > 200) bio.text.push(m[1].trim());   // the bio itself, with no name before it
+      else Object.assign(bio, { name, role: role.join(' - ') });
+      bios.push(bio);
+      into = bio.text;
+    } else if (LOGISTICS.test(l)) into = bio = null;
+    else if (bio && !bio.text.length && l.length <= 200 && l === l.toUpperCase()) bio.role = [bio.role, l].filter(Boolean).join(', ');   // the employer, in capitals
+    else if (into) into.push(l);
+  }
+  return { abstract, bios: bios.filter(b => b.text.length) };
+}
