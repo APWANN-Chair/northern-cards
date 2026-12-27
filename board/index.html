@@ -363,9 +363,10 @@ function sponsors(){
         +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="check">Confirm (Check)</button>':'')
         +'</div>'
       :'';
-    // The upload link is only useful until the logo is here. One that came by email still has to be uploaded.
+    // One that came by email still has to be uploaded. A returning company's last logo is used until it is replaced.
     const links=(invUrl?'<a class="act" href="'+esc(invUrl)+'" target="_blank" rel="noopener noreferrer">Open invoice</a>':'')
-      +(logoUpUrl&&!logo.url?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">Upload logo</a><button type="button" class="act" data-sp-copy-logo="'+si+'">Copy logo link</button><span class="small" id="spcm-'+si+'"></span>':'')
+      +(logoUpUrl?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">'+(logo.url?'Replace logo':'Upload logo')+'</a>':'')
+      +(logoUpUrl&&!logo.url?'<button type="button" class="act" data-sp-copy-logo="'+si+'">Copy logo link</button><span class="small" id="spcm-'+si+'"></span>':'')
       +(ACCESS_MODE&&/\/api\/public\/logos\//.test(logo.url)?'<a class="act" href="/api/board/sponsors/logo?slug='+encodeURIComponent((/logos\/([a-z0-9-]+)\.png/.exec(logo.url)||[])[1]||'')+'">Download logo</a>':'')
       +(ACCESS_MODE&&spInvoice(s)?'<a class="act" href="/api/board/sponsors/invoice?number='+encodeURIComponent(spInvoice(s))+'">Download invoice</a>':'');
     const notes=spNotes(s.notes);
@@ -412,6 +413,7 @@ function sponsors(){
       if(res.invoiceId)s.invoiceId=res.invoiceId;
       if(res.publicUrl||res.invoiceUrl)s.invoiceUrl=res.publicUrl||res.invoiceUrl;
       if(res.logoUploadUrl)s.logoUploadUrl=res.logoUploadUrl;
+      if(res.logo)s.logo=res.logo;
       if(res.sponsorId)s.sponsorId=res.sponsorId;
       if(res.invoiceNumber&&spInvoice(s)!==res.invoiceNumber)s.notes=(s.notes?s.notes+'; ':'')+'Invoice '+res.invoiceNumber;
       s._confirmMsg=pm==='square'?'Square Invoice sent.'+(res.invoiceNumber?' Number '+res.invoiceNumber+'.':''):'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
@@ -499,7 +501,7 @@ function showSponsors(){
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';showDelete(s);   // shown at once, saved in the background
     tally();
     PENDING++;EDITS++;
-    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+({Thanked:'. Marked as thanked; no email was sent.',Paid:'. A thank-you draft is saved in the chapter Gmail the morning after the luncheon.'}[s.status]||'');delete s._confirmMsg;saveCache()}
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(/^https:/.test(j.logo||''))s.logo=j.logo;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+({Thanked:'. Marked as thanked; no email was sent.',Paid:'. A thank-you draft is saved in the chapter Gmail the morning after the luncheon.'}[s.status]||'');delete s._confirmMsg;saveCache()}
     catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.';showDelete(s);tally()}
     finally{PENDING--}
   };
