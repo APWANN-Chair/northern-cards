@@ -712,7 +712,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
       }
       if (url === '/api/board/email/lstmpl') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, files: [{ name: 'Old <One>', data: { mode: 'adhoc', fields: { subject: 'Imported', html: '<p>Hi</p>' }, cal: { on: false } }, notes: ['Attach again: a.pdf.'] }] }; } };
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, files: [{ name: 'Old <One>', data: { mode: 'adhoc', fields: { subject: 'Imported', html: '<p>Hi</p>' }, cal: { on: true, title: 'T', date: '2027-03-01', reminder: '30' } }, notes: ['Attach again: a.pdf.'] }] }; } };
       }
       if (url === '/api/board/email/draft') {
         return { ok: true, status: 200, redirected: false, async json() { return draftFails ? { ok: false, error: 'busy' } : { ok: true, count: 42, threadId: 'abc123', gmailAccount: 'chair@gmail.com' }; } };
@@ -862,7 +862,11 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   getEl('#em-cal-rsvp').checked = true;
   getEl('#em-cal-rsvp').onchange();
   let sent = await lastPreview();
-  assert.deepEqual(sent.event, { title: 'March Luncheon', date: '2027-03-18', start: '11:30', end: '13:15', place: 'Room B', link: '', details: '', reminder: '1440', rsvp: false });
+  assert.deepEqual(sent.event, { title: 'March Luncheon', date: '2027-03-18', start: '11:30', end: '13:15', place: 'Room B', link: '', details: '', reminders: ['1440'], rsvp: false });
+  getEl('#em-cal-reminders').onchange({ target: { dataset: { r: '60' }, checked: true } });
+  assert.deepEqual((await lastPreview()).event.reminders, ['1440', '60']);
+  getEl('#em-cal-reminders').onchange({ target: { dataset: { r: '1440' }, checked: false } });
+  assert.deepEqual((await lastPreview()).event.reminders, ['60']);
 
   // Repeats in plain words, only some months, a skipped date, an end; then all day
   assert.match(getEl('#em-cal').innerHTML, /Monthly on the third Thursday/);
@@ -915,7 +919,10 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(getEl('#em-lst-pick').innerHTML, /Old &lt;One&gt;/);
   getEl('#em-lst-pick').value = '0';
   getEl('#em-lst-pick').onchange();
-  assert.match(getEl('#em-msg-note').textContent, /Loaded\. Attach again: a\.pdf\./);
+  assert.match(getEl('#em-msg-note').textContent, /^Loaded\..*Attach again: a\.pdf\./);
+  assert.deepEqual((await lastPreview()).event.reminders, ['30'], 'a message saved with one reminder keeps it');
+  getEl('#em-cal-on').checked = false;
+  getEl('#em-cal-on').onchange();
   assert.equal(getEl('#em-msg-save').disabled, true);
   getEl('#em-aud').value = 'test';
   getEl('#em-aud').onchange();
