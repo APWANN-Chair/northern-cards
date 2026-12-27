@@ -256,7 +256,7 @@ All officer details are in **`officers.yml`**. To change a name, title, phone nu
 2. Change the details and save (Commit changes).
 3. In a few minutes the web page, each officer's Save contact QR code, and the backup card images rebuild by themselves. Every QR code is checked before anything is published. Progress shows under the **Actions** tab.
 
-To show a small photo on an officer's button on the home page, add a square picture (about 240 x 240, under 100 KB) to `assets/officers/`, named like `first-last.png`, and add `photo: "assets/officers/first-last.png"` to that officer. Leave the line out for no photo.
+To show an officer's photo on their digital card and on their button on the home page, add a square picture (about 240 x 240, under 100 KB) to `assets/officers/`, named like `first-last.png`, and add `photo: "assets/officers/first-last.png"` to that officer. Leave the line out for no photo.
 
 #### Officer headshots: the matching look
 
@@ -267,7 +267,7 @@ All photos should match `assets/officers/randall-rice.png`: background cut out, 
 1. **Ask each officer for** the original photo file (at least 800 x 800, not a screenshot) with the whole head, space above the hair, both shoulders to about mid-chest, and a plain background that contrasts with their hair. Tell them it will be public on the website.
 2. **Cut out the background** and build the circle at the same size and head position as the chair's photo. Change only the background and crop, never the face. No cutout tool has been chosen yet: try one on the first photo, preferably one that runs on the computer so the photos aren't uploaded anywhere.
 3. **Compare all the photos side by side** and have the chair approve them before publishing.
-4. **Publish:** save each as `assets/officers/first-last.png` (240 x 240, under 100 KB) and add its `photo:` line in `officers.yml`. Officers without a photo keep a text-only button.
+4. **Publish:** save each as `assets/officers/first-last.png` (240 x 240, under 100 KB) and add its `photo:` line in `officers.yml`. Officers without a photo keep a text-only button and card.
 
 If something in `officers.yml` is wrong (for example a missing email), the rebuild stops and the Actions tab shows what to fix. The live cards don't change until it is fixed.
 
