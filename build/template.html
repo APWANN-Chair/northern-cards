@@ -77,6 +77,9 @@ a:focus-visible,button:focus-visible,.act:focus-visible,.qtrack:focus-visible{ou
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 20px;margin-top:10px}
 .role{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--accent)}
 .card h1{font-family:var(--display);font-style:italic;font-weight:800;font-size:44px;line-height:1;margin:6px 0 2px;color:var(--navy);text-wrap:balance}
+.chead{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.chead .ctext{flex:1;min-width:0}
+.chead .cphoto{flex:none;width:120px;height:120px;object-fit:contain}
 .cred{font-weight:500;color:var(--muted);font-size:15px}
 .org{margin:10px 0 0;font-weight:600}
 .addr{margin:2px 0 0;color:var(--muted);font-size:14px}
@@ -126,7 +129,7 @@ a:focus-visible,button:focus-visible,.act:focus-visible,.qtrack:focus-visible{ou
   .hero{padding:22px 18px 20px}
   .hero h1{font-size:40px}
 }
-@media (max-width:420px){.card h1{font-size:38px}}
+@media (max-width:420px){.card h1{font-size:38px}.chead .cphoto{width:104px;height:104px}}
 </style>
 {{ANALYTICS}}
 </head><body data-mode="home">
@@ -246,9 +249,9 @@ function render(m){
   if(m.tel)rows.push(['Phone',m.tel,'tel:'+m.tel.replace(/[^\d+]/g,''),'Call']);
   rows.push(['Email',m.email,'mailto:'+m.email,'Email']);
   $('#card').innerHTML=`<article class="card">
-  <div class="role">${esc(m.role)} · Northern Branch</div>
+  <div class="chead"><div class="ctext"><div class="role">${esc(m.role)} · Northern Branch</div>
   <h1>${esc(m.name)}</h1>${m.cred?`<div class="cred">${esc(m.cred)}</div>`:''}
-  <p class="org">${esc(m.org)}</p>${m.addr?`<p class="addr">${esc(m.addr)}</p>`:''}
+  <p class="org">${esc(m.org)}</p>${m.addr?`<p class="addr">${esc(m.addr)}</p>`:''}</div>${m.photo?`<img class="cphoto" src="${esc(m.photo)}" alt="${esc(m.name)}" width="120" height="120">`:''}</div>
   <div class="rows">${rows.map(r=>`<div class="row"><div class="t"><div class="k">${r[0]}</div><div class="v">${esc(r[1])}</div></div><a class="act" href="${esc(r[2])}">${r[3]}</a><button class="copy" type="button" data-c="${esc(r[1])}">Copy</button></div>`).join('')}</div>
   <section class="qrc" aria-label="Scan codes">
    <div class="qtrack" id="qtrack" tabindex="0">${QS(m).map((q,i,a)=>`<figure class="qslide" aria-label="${i+1} of ${a.length}"><div class="tile"><img src="${q.src}" alt="${esc(q.alt)}"></div><h2>${q.h}</h2><p>${q.p}</p></figure>`).join('')}</div>
