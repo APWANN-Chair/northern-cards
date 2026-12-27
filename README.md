@@ -244,6 +244,8 @@ All officer details are in **`officers.yml`**. To change a name, title, phone nu
 2. Change the details and save (Commit changes).
 3. In a few minutes the web page, each officer's Save contact QR code, and the backup card images rebuild by themselves. Every QR code is checked before anything is published. Progress shows under the **Actions** tab.
 
+To show a small photo on an officer's button on the home page, add a square picture (about 240 x 240, under 100 KB) to `assets/officers/`, named like `first-last.png`, and add `photo: "assets/officers/first-last.png"` to that officer. Leave the line out for no photo.
+
 If something in `officers.yml` is wrong (for example a missing email), the rebuild stops and the Actions tab shows what to fix. The live cards don't change until it is fixed.
 
 The address stays the same, so officers do not need to redo their home screen icons.

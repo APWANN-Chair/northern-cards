@@ -57,11 +57,13 @@ a:focus-visible,button:focus-visible,.act:focus-visible,.qtrack:focus-visible{ou
 .rcard h3{margin:0 0 3px;font-size:17px;font-weight:700;color:var(--navy);line-height:1.25}
 .rcard p{margin:0;font-size:14px;color:var(--muted);line-height:1.4}
 .ogrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.ocard{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 16px;text-decoration:none;color:inherit;transition:border-color .12s,background .12s}
+.ocard{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:106px;box-sizing:border-box;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 16px;text-decoration:none;color:inherit;transition:border-color .12s,background .12s}
 .ocard:hover{border-color:var(--navy);background:var(--soft)}
-.ocard .oname{font-weight:700;font-size:16px;color:var(--navy);line-height:1.2}
+.ocard .otext{flex:1;min-width:0}
+.ocard .ophoto{flex:none;width:80px;height:80px;object-fit:contain}
+.ocard .oname{font-weight:700;font-size:18px;color:var(--navy);line-height:1.2}
 .ocard .orole{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--accent);margin-bottom:2px}
-.ocard .oorg{font-size:13.5px;color:var(--muted);margin-top:2px}
+.ocard .oorg{font-size:14.5px;color:var(--muted);margin-top:2px}
 .ocard .arr{flex:none;color:var(--muted);font-weight:700;font-size:18px}
 .resume{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--soft);border:1px dashed var(--line);border-radius:12px;padding:10px 14px;margin-top:14px;font-size:14px}
 .resume a{font-weight:700;color:var(--navy);text-decoration:none}
@@ -229,7 +231,7 @@ function renderHome(){
     res.innerHTML='<span>Officer digital card on this device: <b>'+esc(saved.name)+'</b></span><a href="#'+esc(saved.slug)+'" data-s="'+esc(saved.slug)+'">Open my card &rarr;</a>';
     res.hidden=false;
   }else if(res){res.hidden=true}
-  $('#officer-grid').innerHTML=M.map(m=>`<a class="ocard" href="#${esc(m.slug)}" data-s="${esc(m.slug)}"><div><div class="orole">${esc(m.role)}</div><div class="oname">${esc(m.name)}${m.cred?', '+esc(m.cred):''}</div>${m.org?`<div class="oorg">${esc(m.org)}</div>`:''}</div><span class="arr" aria-hidden="true">&rsaquo;</span></a>`).join('');
+  $('#officer-grid').innerHTML=M.map(m=>`<a class="ocard" href="#${esc(m.slug)}" data-s="${esc(m.slug)}">${m.photo?`<img class="ophoto" src="${esc(m.photo)}" alt="" width="80" height="80">`:''}<div class="otext"><div class="orole">${esc(m.role)}</div><div class="oname">${esc(m.name)}${m.cred?', '+esc(m.cred):''}</div>${m.org?`<div class="oorg">${esc(m.org)}</div>`:''}</div><span class="arr" aria-hidden="true">&rsaquo;</span></a>`).join('');
   showEvent();
 }
 function render(m){
