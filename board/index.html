@@ -179,7 +179,7 @@ function boardFetch(op,payload){
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','headcount-send':'/headcount/send','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','promo-draft':'/promo/draft','draft-email':'/promo/draft','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-kit':'/speakers/kit','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -987,7 +987,6 @@ function renderHeadcount(st,notice){
     +'<a class="act" id="hc-mailto" data-account="'+esc(st.mailAccount)+'" href="#">Open Venue Email (Treasurer)</a>'
     +'<button type="button" class="act" id="hc-copy">Copy Full Email</button>'
     +'<button type="button" class="act" id="hc-sent">Mark Sent to Venue</button>'
-    +(ACCESS_MODE&&!past?'<button type="button" class="act" id="hc-ses-send">Send to Venue (Treasurer)</button>':'')
     +'</div>'
     +'<p id="hc-act-msg" class="small" style="min-height:1.2em"></p>'
   );
@@ -1125,20 +1124,6 @@ function renderHeadcount(st,notice){
       applySent(res,'Marked sent — 4:30 PM PT safety nudge disarmed.');
     }catch(e){
       am.className='small err';am.textContent='Could not mark sent: '+e.message;
-    }
-  };
-  if($('#hc-ses-send'))$('#hc-ses-send').onclick=async()=>{
-    const am=$('#hc-act-msg');
-    const calc=hcCalc(st);
-    const venueTo=st.venueEmail||'configured venue email';
-    if(typeof confirm==='function'&&!confirm('Send final guaranteed headcount of '+calc.total+' to '+venueTo+' by email?'))return;
-    am.className='small';am.textContent='Sending headcount email…';
-    try{
-      const res=await call('headcount-send',{eventId:st.eventId,expectedRevision:st.revision,revision:st.revision});
-      if(!res.ok)throw new Error(res.error||'Send failed');
-      applySent(res,'Sent to '+venueTo+' — 4:30 PM PT safety nudge disarmed.');
-    }catch(e){
-      am.className='small err';am.textContent='Could not send: '+e.message;
     }
   };
 }
