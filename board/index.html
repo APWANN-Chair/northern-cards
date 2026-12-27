@@ -100,7 +100,6 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .spk-head{display:flex;gap:10px;align-items:center;margin-top:6px}
 .spk-avatar{width:48px;height:48px;border-radius:999px;object-fit:cover;border:1px solid var(--line);flex:none}
 .kit-box{margin-top:10px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:grid;gap:8px}
-.topic-row{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .st-ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 4px}
 .st-ctrl select{width:auto;min-width:130px;flex:1}
 .st-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));gap:8px;margin-top:8px}
@@ -121,12 +120,12 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 @media (min-width:640px){.wrap{max-width:1080px}.tabs{flex-wrap:wrap;justify-content:center;overflow-x:visible}#f{max-width:440px}}
 @media (min-width:900px){
   .card{padding:26px 28px}
-  #sl,#spk-list,#spk-topics,.att ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  #sl,#spk-list,.att ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   #sl,#spk-list{align-items:start}
-  #spk-list,#spk-topics{margin-top:12px}
-  #sl>:not(.sp),#spk-list>p,#spk-topics>p{grid-column:1/-1}
+  #spk-list{margin-top:12px}
+  #sl>:not(.sp),#spk-list>p{grid-column:1/-1}
   #sl h2{margin-bottom:0}
-  #sl .sp,#spk-list .sp,#spk-topics .topic-row{margin:0}
+  #sl .sp,#spk-list .sp{margin:0}
 }
 @media (max-width:460px){.adj-top{grid-template-columns:1fr 72px auto}.adj-sub{grid-template-columns:1fr}}
 @media (max-width:420px){h1{font-size:38px}}
@@ -192,7 +191,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1517,7 +1516,7 @@ function spkIcsText(sp,ev){
   ].join('\r\n');
 }
 const spkMailto=sp=>'mailto:'+encodeURIComponent(sp.email)+(sp.reply?'?subject='+encodeURIComponent(sp.reply.subject||'')+'&body='+encodeURIComponent(sp.reply.text||''):'');
-function spkNormalize(raw,fbEvents,fbData){
+function spkNormalize(raw,fbEvents){
   const d=(raw&&typeof raw==='object')?raw:{};
   const r2Base=String(d.r2PublicBase||'').replace(/\/+$/,'');
   const rawList=Array.isArray(d.speakers)?d.speakers:(Array.isArray(d.proposals)?d.proposals:[]);
@@ -1554,44 +1553,19 @@ function spkNormalize(raw,fbEvents,fbData){
   });
   const statuses=Array.isArray(d.statuses)&&d.statuses.length?d.statuses:SPK_STATUSES;
   const events=(Array.isArray(d.events)&&d.events.length?d.events:(Array.isArray(d.luncheons)&&d.luncheons.length?d.luncheons:fbEvents))||[];
-  const approvedList=(Array.isArray(d.approvedTopics)?d.approvedTopics:[]).map(t=>typeof t==='string'?t:(t&&(t.topic||t.name||t.title)||'')).map(t=>String(t||'').trim()).filter(Boolean);
-  const approvedSet=new Set(approvedList.map(t=>t.toLowerCase()));
-  const tMap=new Map();
-  const addTopic=(text,countAdd,approved)=>{
-    const t=String(text||'').trim();
-    if(!t)return;
-    const key=t.toLowerCase();
-    const cur=tMap.get(key)||{topic:t,count:0,approved:false};
-    cur.count+=countAdd;
-    if(approved||approvedSet.has(key))cur.approved=true;
-    tMap.set(key,cur);
-  };
-  const cand=Array.isArray(d.feedbackTopics)?d.feedbackTopics:(Array.isArray(d.candidateTopics)?d.candidateTopics:(Array.isArray(d.topics)?d.topics:[]));
-  cand.forEach(item=>{
-    if(typeof item==='string')addTopic(item,1,false);
-    else if(item&&typeof item==='object')addTopic(item.topic||item.name||item.title,Number(item.count)||1,Boolean(item.approved));
-  });
-  if(!cand.length&&fbData&&Array.isArray(fbData.luncheons)){
-    fbData.luncheons.forEach(l=>{(l.topics||[]).forEach(t=>addTopic(t,1,false))});
-  }
-  approvedList.forEach(t=>addTopic(t,0,true));
-  return {speakers,statuses,events,topics:[...tMap.values()],gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off'),squareTemplate:String(d.squareTemplate||'')};
+  return {speakers,statuses,events,gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off'),squareTemplate:String(d.squareTemplate||'')};
 }
 function renderSpeakers(spk){
   shell('Speakers',
     '<div class="tiles" id="spk-tiles"></div>'
     +'<div class="af"><input type="search" id="spk-q" placeholder="Search speaker, organization, topic, status" aria-label="Search speakers"></div>'
     +'<div id="spk-list"></div>'
-    +'<h2>Approved Public Topics <span>Opt-in allowlist for /speak/</span></h2>'
-    +'<div class="notice">Strict opt-in allowlist: only topics approved below appear publicly on <code>/speak/</code>.</div>'
-    +'<div id="spk-topics"></div>'
   );
   function drawTiles(){
     const all=spk.speakers||[];
     const pending=all.filter(x=>x.status==='Proposed').length;
     const ready=all.filter(x=>x.status==='Scheduled').length;
-    const appTopics=(spk.topics||[]).filter(t=>t.approved).length;
-    $('#spk-tiles').innerHTML=[['Proposed',pending],['Scheduled',ready],['Topics',appTopics]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
+    $('#spk-tiles').innerHTML=[['Proposed',pending],['Scheduled',ready]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
   }
   function drawList(){
     const q=($('#spk-q')||{value:''}).value.trim().toLowerCase();
@@ -1755,55 +1729,24 @@ function renderSpeakers(spk){
     });
     drawTiles();
   }
-  function drawTopics(){
-    const list=spk.topics||[];
-    $('#spk-topics').innerHTML=list.map((t,ti)=>
-      '<div class="topic-row">'
-      +'<div><div style="font-weight:600">'+esc(t.topic)+'</div>'
-      +'<div class="small">'+(t.approved?'<span class="badge-ok" style="margin-top:4px">Approved for /speak/</span>':'<span>Candidate from /feedback/</span>')+(t.count>1?' · '+esc(t.count)+' requests':'')+'</div>'
-      +'<div class="small" id="spk-tmsg-'+ti+'"></div></div>'
-      +'<button type="button" class="act" id="spk-tbtn-'+ti+'" data-spk-topic="'+ti+'" data-approve="'+(t.approved?'0':'1')+'">'+(t.approved?'Remove':'Approve for /speak/')+'</button>'
-      +'</div>'
-    ).join('')||'<p class="addr">No candidate topics from /feedback/ yet.</p>';
-    document.querySelectorAll('button[data-spk-topic]').forEach(btn=>btn.onclick=async()=>{
-      const ti=+btn.dataset.spkTopic,t=spk.topics[ti],approve=btn.dataset.approve==='1';
-      const tm=document.getElementById('spk-tmsg-'+ti);
-      if(!t)return;
-      btn.disabled=true;
-      if(tm){tm.className='small';tm.textContent='Updating…'}
-      try{
-        const res=await call('speakers-topics',{topic:t.topic,approved:approve,action:approve?'approve':'remove'});
-        if(!res.ok)throw new Error(res.error||'Update failed');
-        t.approved=approve;
-        drawTiles();
-        drawTopics();
-      }catch(e){
-        btn.disabled=false;
-        if(tm){tm.className='small err';tm.textContent='Could not update: '+e.message}
-      }
-    });
-  }
   $('#spk-q').oninput=drawList;
   drawList();
-  drawTopics();
 }
 async function showSpeakers(){
   if(!ACCESS_MODE){
     shell('Speakers',
-      '<div class="notice">Speaker proposals, luncheon descriptions, and <code>/speak/</code> topic moderation on <code>#speakers</code> activate once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>'
+      '<div class="notice">Speaker proposals, and luncheon descriptions on <code>#speakers</code> activate once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>'
       +'<p class="addr">Meanwhile, manage speaker details in Square Event Details and the <b>Luncheon Registration</b> Google Sheet.</p>'
     );
     return;
   }
   shell('Speakers','<p class="small">Loading speakers…</p>');
   try{
-    const [spRes,fbEvents,fbRes]=await Promise.all([
+    const [spRes,fbEvents]=await Promise.all([
       call('speakers-list'),
-      loadHeadcountFallbackEvents().catch(()=>[]),
-      FB?Promise.resolve(FB):call('fb-board').catch(()=>null)
+      loadHeadcountFallbackEvents().catch(()=>[])
     ]);
-    if(fbRes&&!FB)FB=fbRes;
-    SPK=spkNormalize(spRes,fbEvents,FB);
+    SPK=spkNormalize(spRes,fbEvents);
     renderSpeakers(SPK);
   }catch(e){
     if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
