@@ -35,6 +35,10 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Start from the branch tip, not the commit that triggered the run: a queued run would
+          # otherwise miss the previous run's "Rebuild cards" commit and conflict with it on save.
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22
