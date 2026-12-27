@@ -1416,6 +1416,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
 
   await b.showSpeakers();
   assert.match(spkListEl.innerHTML, /Modern Pavement &lt;Design&gt;/, 'escapes speaker title');
+  assert.match(spkListEl.innerHTML, /<b>Bio:<\/b> No bio yet/);
   assert.match(spkListEl.innerHTML, /data-spk-mail="spk-1" data-account="c@gmail\.com" href="mailto:jane%40reno\.test\?subject=S%26T&amp;body=Hi%20%22Jane%22"/);
   assert.doesNotMatch(spkListEl.innerHTML, /class="spk-hs"[^>]*checked/, 'headshotApproved "No" renders unchecked');
   assert.equal(b.spkNormalize({ speakers: [{ headshotApproved: 'No' }, { headshotApproved: 'Yes' }] }).speakers.map(s => s.headshotApproved).join(','), 'false,true');
