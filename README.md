@@ -61,22 +61,22 @@ The green code skips any event that has already started. So at a luncheon, scann
 
 ## Attendees tab (board only)
 
-The **Attendees** tab is on the board page (https://apwann.org/board/#attendees; see Board page below). It used to be the last tab on the cards: old links and home-screen icons for the cards' `#attendees` forward to it, and phones keep their saved passphrase, ticks and unsent ticks. It lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
+The **Attendees** tab is on the board page (https://apwann.org/board/#attendees; see Board page below). It used to be the last tab on the cards: old links and home-screen icons for the cards' `#attendees` forward to it, and phones keep their ticks and unsent ticks. It lists everyone registered for each upcoming event on Square Online, one row per paid seat: name, ticket type, dietary restrictions, when it was paid, who paid, and the buyer's email. When one person pays for several, each seat has its own Reg # and check-in box; a seat with no name given shows as "Guest 1 of (buyer)". It has search, filters (event, ticket type, dietary needs only, not checked in only), a headcount by ticket type, check-in tick boxes, and a CSV download.
 
 - It opens only after the board sign-in (Cloudflare Access; the officers' emails are in `officers.yml`). **Sign out** clears the saved copy from that phone.
 - **Offline:** once a phone has opened the board page or the cards with a signal, the page and the last copy of the list open with no signal, and ticks wait to send (the cards' service worker covers the whole site).
 - The list refreshes from Square through the Cloudflare Worker, as people register and every hour. It is **never published or saved in this repository**; the Worker gives it only to signed-in officers. A copy more than 14 days old is deleted from the phone the next time the board is opened.
 - **Shared check-in:** ticks are shared between phones through the chapter's check-in Google Sheet, refreshed every 6 seconds, with who and when. Ticks made with no signal are sent once the phone reconnects. The Worker also keeps the full list in the Sheet's **Attendees** tab, with past events (see PDH certificates below).
-- The `ATTENDEES_PASSPHRASE` GitHub secret and script property are left over from before the sign-in. Only the table tents still need them, to read the sponsor list (`build/sponsors.mjs`). Use a long, random one; nobody has to type it.
+- The `ATTENDEES_PASSPHRASE` GitHub secret and script property are left over from before the sign-in. The passphrase opens only the sponsor list, for the table tents (`build/sponsors.mjs`); everything else in the check-in web app needs the Worker's own key. Use a long, random one; nobody has to type it.
 
 ## Board page (Sponsors, Feedback and Attendees)
 
-Board members open https://apwann.org/board/ on their phone (add it to the home screen, like a card). It asks for the **board passphrase** once (phones that saved it on the cards' old Attendees tab open straight away). **Lock** forgets it on that phone.
+Board members open https://apwann.org/board/ on their phone (add it to the home screen, like a card). It asks for the board sign-in (Cloudflare Access; the officers' emails are in `officers.yml`). **Sign out** ends it on that phone.
 
 - **Sponsors:** every inquiry from the sponsor form, grouped by luncheon, with call and email links. Change a sponsor's **Status** (Inquiry, Confirmed, Paid, Thanked, Declined) from the dropdown; it is saved to the **Sponsors List** Sheet at once. The Sheet stays the record.
 - **Feedback:** for each luncheon, the number of responses, the average overall and speaker/topic ratings, the comments and the topics people want. If someone left a name or email, it shows with their comment, and **Reply** saves a draft in the chapter Gmail, quoting what they wrote, and opens it (on a phone, it opens your mail app). Someone who left an email is listed even without a comment. Names and emails show only behind the board sign-in, and are not kept on the phone.
 - **Attendees:** the attendee list and luncheon check-in (see Attendees tab above). The last copy opens with no signal.
-- **Privacy:** nothing is stored in the repository or on the public site. The page asks the check-in web app (`checkin.gs`, ops `sp-board`, `sp-status`, `fb-board`) each time, and the web app refuses requests without the passphrase. After changing `checkin.gs`, paste it into **APWA Check-In** and deploy a new version.
+- **Privacy:** nothing is stored in the repository or on the public site. The page asks the Cloudflare Worker, which answers only signed-in officers. The check-in web app (`checkin.gs`) refuses requests without the Worker's own key.
 
 ## Archiving past events
 

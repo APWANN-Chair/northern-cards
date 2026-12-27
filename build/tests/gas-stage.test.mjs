@@ -65,7 +65,20 @@ test('gas/stage.mjs copies exact sources only when not in --check mode', () => {
   }
 });
 
-test('draft-email op: rejects missing or invalid keys and accepts board passphrase or DRAFT_API_KEY', () => {
+test('the old board passphrase only reads the sponsor list; everything else needs the Worker key', () => {
+  const hash = (p) => crypto.createHash('sha256').update('apwa-checkin:' + p).digest('hex');
+  const s = makeServices(new FakeSpreadsheet({ Sponsors: [['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status']] }), { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: 'worker-key' } });
+  const gs = loadGs(['checkin.gs'], s.g);
+  assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
+  assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'nope']) {
+    assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
+  }
+  assert.equal(s.log.drafts.length, 0);
+  assert.equal(post(gs, { op: 'get', key: 'worker-key', event: 'EV1' }).ok, true);
+});
+
+test('draft-email op: rejects missing or invalid keys and the board passphrase, accepts DRAFT_API_KEY', () => {
   const props = { ATTENDEES_PASSPHRASE: 'board-secret', DRAFT_API_KEY: 'draft-secret-token' };
   const s = makeServices(new FakeSpreadsheet({}), { props });
   const gs = loadGs(['checkin.gs'], s.g);
@@ -82,9 +95,8 @@ test('draft-email op: rejects missing or invalid keys and accepts board passphra
 
   const passHash = crypto.createHash('sha256').update('apwa-checkin:board-secret').digest('hex');
   const r2 = post(gs, { op: 'draft-email', key: passHash, eventKey: 'feb-2027', subject: 'Feb Promo', body: 'Hi' });
-  assert.equal(r2.ok, true);
-  assert.equal(r2.updated, false);
-  assert.equal(s.log.drafts.length, 2);
+  assert.deepEqual(r2, { ok: false, error: 'key' });
+  assert.equal(s.log.drafts.length, 1);
   assert.equal(s.log.sent.length, 0);
 });
 
@@ -269,23 +281,24 @@ test('Sheet ID Script Properties override defaults and fall back when unset acro
   const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
 
   // 1. Default fallback when Script Properties are unset
-  const sDefault = makeServices(defaultCheckin, { props: { ATTENDEES_PASSPHRASE: 'pw' }, byId });
+  const sDefault = makeServices(defaultCheckin, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: 'worker-key' }, byId });
   const gsDefault = loadGs(['checkin.gs'], sDefault.g);
   assert.equal(gsDefault.propSheetId_('CHECKIN_SHEET_ID', defaultCheckinId), defaultCheckinId);
-  assert.ok(post(gsDefault, { op: 'get', key, event: 'EV9' }).checks.a1);
+  assert.ok(post(gsDefault, { op: 'get', key: 'worker-key', event: 'EV9' }).checks.a1);
   assert.deepEqual(post(gsDefault, { op: 'sp-list', key }).sponsors, { EV9: ['Default Sponsor Co'] });
   assert.equal(gsDefault.lsMemberRows_(gsDefault.lsMembers_(), 'default@example.com').length, 1);
 
   // 2. Overridden by Script Properties in checkin.gs
   const overrideProps = {
     ATTENDEES_PASSPHRASE: 'pw',
+    DRAFT_API_KEY: 'worker-key',
     CHECKIN_SHEET_ID: 'CUSTOM_CK_ID',
     MEMBERS_SHEET_ID: 'CUSTOM_MB_ID',
     SPONSORS_SHEET_ID: 'CUSTOM_SP_ID',
   };
   const sCustom = makeServices(defaultCheckin, { props: overrideProps, byId });
   const gsCustom = loadGs(['checkin.gs'], sCustom.g);
-  assert.ok(post(gsCustom, { op: 'get', key, event: 'EV9' }).checks.a9);
+  assert.ok(post(gsCustom, { op: 'get', key: 'worker-key', event: 'EV9' }).checks.a9);
   assert.deepEqual(post(gsCustom, { op: 'sp-list', key }).sponsors, { EV9: ['Custom Sponsor Co'] });
   assert.match(gsCustom.spUrl_(), /CUSTOM_SP_ID/);
   assert.equal(gsCustom.lsMemberRows_(gsCustom.lsMembers_(), 'custom@example.com').length, 1);
@@ -320,7 +333,7 @@ test('ISO-8601 datetime strings written by Worker are handled identically to Dat
   const isoNew = '2026-12-20T05:00:00.000Z';
   const recentIso = new Date(Date.now() - 2 * 60000).toISOString();
   const expiredIso = new Date(Date.now() - 10 * 86400000).toISOString();
-  const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
+  const key = 'worker-key';
 
   const ss = new FakeSpreadsheet({
     'Check-ins': [
@@ -341,7 +354,7 @@ test('ISO-8601 datetime strings written by Worker are handled identically to Dat
       ['ann@x.com', 'Ann', '', 'Join', 'Pending', expiredIso, '', 'a'.repeat(32)],
     ],
   });
-  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw' } });
+  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: key } });
   const gs = loadGs(['checkin.gs', 'certificates.gs'], s.g);
 
   // lsIsDate_ & lsRecent_

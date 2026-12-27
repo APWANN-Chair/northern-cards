@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import crypto from 'node:crypto';
 import { CHECKS, ROSTER, load } from './fixtures.mjs';
 import { FakeSpreadsheet, makeServices, loadGs } from './fakes.mjs';
 import { withTurnstile, TS_API } from '../turnstile.mjs';
@@ -193,7 +192,7 @@ test('checkin.gs: SP_HEAD preserves first 12 columns and appends Sponsor ID & In
     'November 2026 luncheon', 'EV1', 'Confirmed', '', '', 'Old 12-col row', '',
   ];
   const ss = new FakeSpreadsheet({ Sponsors: [SP_HEAD_14, row14, row12] });
-  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw' } });
+  const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: 'worker-key' } });
   const gs = loadGs(['checkin.gs'], s.g);
 
   const [spHead, spC] = vm.runInContext('[SP_HEAD, SP_C]', gs);
@@ -209,7 +208,7 @@ test('checkin.gs: SP_HEAD preserves first 12 columns and appends Sponsor ID & In
   legacyGs.spSheet_();
   assert.deepEqual(legacySs.getSheetByName('Sponsors').rows[0], SP_HEAD_14);
 
-  const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
+  const key = 'worker-key';
   const res = JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ op: 'sp-board', key }) } }).s);
   assert.equal(res.ok, true);
   assert.equal(res.sponsors.length, 2);
