@@ -33,7 +33,8 @@ export async function certificateRequest(body, env, deps = {}) {
     else fields[f] = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   }
   try {
-    return { status: 200, data: await ask(what, fields) };
+    const account = String(env?.CHAIR_EMAIL || '').trim();   // so "Open Gmail drafts" opens the chapter mailbox
+    return { status: 200, data: { ...(await ask(what, fields)), gmailAccount: /@gmail\.com$/i.test(account) ? account : '' } };
   } catch (err) {
     const said = String(err?.message || 'unknown').replace(/^Gmail \w+ failed: /, '');
     return { status: 502, data: { ok: false, error: PLAIN[said] || said } };   // never plain "key": the board page would sign out
