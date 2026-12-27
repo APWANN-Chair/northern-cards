@@ -334,7 +334,7 @@ const spHello=s=>{const f=String(s.contact||'').trim().split(/\s+/)[0];return f?
 const spWasEmailed=s=>!!s._emailed||/Paying by check|Check payment confirmed|Square Invoice (\S+ )?sent/i.test(s.notes||'');
 // The notes without repeats, mailing addresses or invoice codes. The Sheet keeps the full text.
 const spNotes=t=>[...new Set(String(t||'').split(/;\s*/).map(x=>x.replace(/\s*\(mail to:[^)]*\)/,'').replace(/^(Square Invoice) \S*[:-]\S* (?=sent)/i,'$1 ').trim()).filter(Boolean))].join(' · ');
-const spInvoice=s=>(/Invoice (\d\d\/\d\d-\d{2,})/.exec(String(s.notes||''))||[])[1]||'';
+const spInvoice=s=>(String(s.notes||'').match(/Invoice \d\d\/\d\d-\d{2,}/g)||['']).pop().slice(8);   // the last one: the notes start with the sponsor's own message
 function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
