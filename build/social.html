@@ -132,7 +132,7 @@ function formatSalary(s) {
 function renderJobs(d) {
   const all = Array.isArray(d.jobs) ? d.jobs : [];
   const total = Number.isFinite(d.totalCount) ? d.totalCount : all.length;
-  const featured = all.slice(0, 5);
+  const featured = all.slice(0, d.aspect === 'square' ? 5 : 4);   // four fit on the wide card
   const qr = safeImg(d.jobsQrDataUrl);
   const urlText = d.jobsBoardLabel || 'apwann.org/jobs';
 

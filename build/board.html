@@ -1237,7 +1237,7 @@ async function showPromo(){
         ?await call('promo-draft',{id:c.id,type:c.kind,eventKey:c.eventKey,subject:c.draftSubject,caption,body:promoDraftBody(c,caption),linkedinUrl:c.linkedinUrl,squareUrl:c.squareUrl,r2Keys})
         :await call('draft-email',{to:c.draftTo,subject:c.draftSubject,eventKey:'promo_'+(c.eventKey||c.id),body:promoDraftBody(c,caption)});
       if(!res.ok)throw new Error(res.error||'Draft failed');
-      m.className='badge-ok';m.textContent=res.updated?'Gmail draft updated (not sent)':'Gmail draft created (not sent)';
+      m.className='badge-ok';m.textContent=(res.updated?'Gmail draft updated (not sent)':'Gmail draft created (not sent)')+(res.needsTo?'. Add who it goes to before sending.':'');
     }catch(e){
       m.className='small err';m.textContent='Could not create draft: '+e.message;
     }
