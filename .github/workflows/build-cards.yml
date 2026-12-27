@@ -1,12 +1,12 @@
 name: Build cards
 
-# Rebuilds the card page, backup images, event box, register page and table tents, refreshes the
-# encrypted attendee list from Square, and publishes the site. Runs on every push and every hour.
+# Rebuilds the card page, backup images, event box, register page and table tents, and publishes the
+# site. Runs on every push and every hour. The attendee list is not published: the Worker keeps it.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 * * * *"   # every hour: attendee list; events, register page and tents also refresh
+    - cron: "17 * * * *"   # every hour: events, register page and tents refresh
   workflow_dispatch:
     inputs:
       force:
@@ -114,24 +114,10 @@ jobs:
         working-directory: build
         env:
           SQUARE_TOKEN: ${{ secrets.SQUARE_TOKEN }}
-      - name: Attendee list (encrypted, never committed)
-        continue-on-error: true   # a Square or passphrase problem must not stop the rest of the site publishing
-        run: node attendees.mjs --out "$RUNNER_TEMP/extra/attendees.enc.json"
-        working-directory: build
-        env:
-          SQUARE_TOKEN: ${{ secrets.SQUARE_TOKEN }}
-          ATTENDEES_PASSPHRASE: ${{ secrets.ATTENDEES_PASSPHRASE }}
       - name: Assemble site
         run: |
           mkdir -p _site
           git ls-files -z | grep -zv -E '^(build/|gas/|worker/|\.github/|\.git)' | xargs -0 cp --parents -t _site
-          if [ -d "$RUNNER_TEMP/extra" ]; then cp -r "$RUNNER_TEMP/extra/." _site/; fi
-          # No fresh attendee list (Square or passphrase problem): publish the live copy again, so the deploy does not drop it.
-          if [ ! -f _site/attendees.enc.json ]; then
-            curl -fsSL -o _site/attendees.enc.json https://apwann-chair.github.io/northern-cards/attendees.enc.json \
-              && echo "::warning::Attendee list not refreshed; kept the previously published copy" \
-              || { rm -f _site/attendees.enc.json; echo "::warning::Attendee list not refreshed and no published copy found"; }
-          fi
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

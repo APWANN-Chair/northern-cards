@@ -250,3 +250,33 @@ test('board.html: lock() wipes board caches/IDB, logs out on ACCESS_MODE, and pr
   assert.match(boardSrc, /ACCESS_MODE/);
   assert.match(boardSrc, /r\.status===401/);
 });
+
+test('build-cards.yml: the attendee list is never published', () => {
+  assert.doesNotMatch(workflowSrc, /attendees\.enc\.json|attendees\.mjs --out/);
+});
+
+test('sw: of the board data, only attendees and sponsors are kept on the device', async () => {
+  const sw = loadSw(async () => makeResponse({ contentType: 'application/json' }));
+  for (const p of ['feedback', 'speakers', 'headcount', 'email/saved', 'stats']) {
+    await sw.dispatchFetch('https://apwann.org/api/board/' + p);
+    for (const cache of sw.stores.values()) assert.equal(cache.has('https://apwann.org/api/board/' + p), false, p);
+  }
+});
+
+test('board.html: behind the sign-in, the old saved passphrase and an attendee list over 14 days old are deleted', () => {
+  const fn = /function dropOldSaved\(now\)\{[\s\S]*?\n\}/.exec(boardSrc);
+  assert.ok(fn);
+  assert.match(boardSrc, /if\(ACCESS_MODE\)\{\n    dropOldSaved\(Date\.now\(\)\);/);
+  const run = (updated) => {
+    const saved = { 'apwa-att-pass': 'old', 'apwa-ck-q': '[1]', ...(updated === undefined ? {} : { 'apwa-att-cache': updated }) };
+    vm.runInNewContext(fn[0] + ';dropOldSaved(now)', {
+      PASS: 'apwa-att-pass', now: Date.parse('2027-01-21T20:00:00Z'), JSON, Date,
+      stored: (k) => saved[k] ?? null, store: (k, v) => { if (v == null) delete saved[k]; else saved[k] = v; },
+    });
+    return saved;
+  };
+  assert.deepEqual(Object.keys(run('{"updated":"2027-01-01T00:00:00Z"}')), ['apwa-ck-q'], 'unsent check-ins stay');
+  assert.ok('apwa-att-cache' in run('{"updated":"2027-01-20T00:00:00Z"}'));
+  assert.equal('apwa-att-cache' in run('not json'), false);
+  assert.deepEqual(Object.keys(run()), ['apwa-ck-q']);
+});
