@@ -25,6 +25,7 @@ import * as defaultSheets from './sheets.js';
 import {
   handleGetBoardSpeakerHeadshot,
   handleGetBoardSpeakers,
+  handlePostBoardSpeakerDraft,
   handlePostBoardSpeakerKit,
   handlePostBoardSpeakerStatus,
   handlePostBoardSpeakerTopics,
@@ -1017,6 +1018,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/speakers/topics' && request.method === 'POST') {
     return handlePostBoardSpeakerTopics(request, auth, env, deps);
+  }
+  if (path === '/api/board/speakers/draft' && request.method === 'POST') {
+    return handlePostBoardSpeakerDraft(request, env, deps);
   }
   if (path === '/api/board/speakers/kit' && request.method === 'POST') {
     return handlePostBoardSpeakerKit(request, env, deps);

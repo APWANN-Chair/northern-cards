@@ -1040,7 +1040,8 @@ export class RosterLock {
     }
 
     let headcountSynced = false;
-    if (newStatus === 'Scheduled' && newEventId) {
+    // A month with no Square event yet (m202703) has no headcount; moveSpeakersToEvents adds the seat later.
+    if (newStatus === 'Scheduled' && newEventId && !/^m\d{6}$/.test(newEventId)) {
       await this.syncSpeakerHeadcountComp(newEventId, newEventName, compEntry, false, sheets, opts);
       headcountSynced = true;
     }

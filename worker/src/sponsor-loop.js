@@ -193,15 +193,21 @@ const checkPayableTo = (env) => String(env?.CHECK_PAYABLE_TO || '').trim() || 'A
 
 const pacific = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
 
-/** When the luncheon starts, or null. Also finds the event for a month chosen before it existed (m202703). */
-export function luncheonStart(events, eventId) {
+/** The event for a luncheon ID, or null. Also finds the event for a month chosen before it existed (m202703). */
+export function findLuncheon(events, eventId) {
   const month = /^m(\d{4})(\d{2})$/.exec(eventId);
-  for (const ev of events || []) {
+  if (!month) return (events || []).find((ev) => ev.id === eventId) || null;
+  return (events || []).find((ev) => {
     const start = new Date(ev.start || ev.date || NaN);
-    if (Number.isNaN(start.getTime())) continue;
-    if (month ? pacific(start).startsWith(`${month[1]}-${month[2]}`) : ev.id === eventId) return start;
-  }
-  return null;
+    return !Number.isNaN(start.getTime()) && pacific(start).startsWith(`${month[1]}-${month[2]}`);
+  }) || null;
+}
+
+/** When the luncheon starts, or null. */
+export function luncheonStart(events, eventId) {
+  const ev = findLuncheon(events, eventId);
+  const start = new Date(ev?.start || ev?.date || NaN);
+  return Number.isNaN(start.getTime()) ? null : start;
 }
 
 /** The luncheon's Pacific date, when it is known and not over; otherwise ''. */

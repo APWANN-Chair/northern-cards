@@ -17,6 +17,7 @@ import {
 import { getHeadcount } from '../src/headcount.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
+import { moveSpeakersToEvents, speakerEmail } from '../src/speakers.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -268,6 +269,24 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.deepEqual(new Uint8Array(await hsRes.arrayBuffer()), VALID_JPEG);
   assert.equal((await handler.fetch(new Request('https://apwann.org/api/board/speakers/headshot?id=SPK-none', { headers: authHeaders }), env)).status, 404);
 
+  // Email button: a draft to the address on the row, worded for its status, whatever the request says
+  const drafts = [];
+  const mailer = createHandler({ sheets, rosterLock, fetchImpl, events, nowMs: nowSec * 1000, draftEmail: async (m) => { drafts.push(m); return { threadId: '19ab' }; } });
+  const spkPost = (route, body, headers = authHeaders) => mailer.fetch(new Request(`https://apwann.org/api/board/speakers/${route}`, { method: 'POST', headers, body: JSON.stringify(body) }), env);
+  assert.deepEqual(await (await spkPost('draft', { row: 'SPK-101', to: 'other@evil.test' })).json(), { ok: true, threadId: '19ab' });
+  assert.deepEqual([drafts[0].to, drafts[0].keep, drafts[0].draftKey], ['sam.speaker@nv.gov', true, 'speaker_SPK-101_Proposed']);
+  assert.equal(drafts[0].text, 'Hi Sam,\n\nThank you for offering to present "Smart Signals" at an APWA Northern Nevada luncheon. We are reviewing your proposal.\n\nMonths you prefer: March\nAV needs you listed: Mic\n\n');
+  assert.deepEqual(listData.speakers[0].reply, { subject: drafts[0].subject, text: drafts[0].text });
+  assert.equal((await spkPost('draft', { row: 'nope' })).status, 404);
+  assert.equal((await spkPost('draft', {})).status, 400);
+  assert.equal((await spkPost('draft', { row: 'SPK-101' }, {})).status, 401);
+  assert.equal((await handler.fetch(new Request('https://apwann.org/api/board/speakers/draft', { method: 'POST', headers: authHeaders, body: '{"row":"SPK-101"}' }), env)).status, 503);
+  const base = { name: 'Sam Speaker', title: 'Smart Signals', eventName: 'March Luncheon', headshotKey: '', avNeeds: '', preferredMonths: '' };
+  assert.match(speakerEmail({ ...base, status: 'Scheduled' }, events[0]).text, /at the March Luncheon\.\n\nWhen: Thu, Mar 18, 2027 11:30 AM\n\nPlease arrive by 11:15 AM[^]*reply with a headshot/);
+  assert.match(speakerEmail({ ...base, status: 'Scheduled', eventName: '' }, null).text, /settle the date/);
+  assert.match(speakerEmail({ ...base, status: 'Completed' }, null).text, /Thank you for presenting/);
+  assert.match(speakerEmail({ ...base, status: 'Declined' }, null).text, /not able to fit/);
+
   // POST /api/board/speakers/topics (approve & remove)
   const appRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/topics', {
     method: 'POST',
@@ -305,6 +324,7 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.equal(schedRes.status, 200);
   const schedData = await schedRes.json();
   assert.equal(schedData.headcountSynced, true);
+  assert.match(schedData.reply.text, /agreeing to present "Smart Signals" at the March Luncheon/);
 
   const hcRows = sheets.sheets.get(`checkin!${SHEET_HEADCOUNT}`);
   assert.equal(hcRows.length, 2);
@@ -450,4 +470,29 @@ test('POST /api/board/speakers/status normalizes headshotApproved and resolves/c
   assert.equal(listRes.status, 200);
   const listData = await listRes.json();
   assert.equal(listData.r2PublicBase, '');
+});
+
+test('a speaker scheduled for a month with no Square event yet joins the headcount once the event exists', async () => {
+  const sp = SPK_HEAD.map(() => '');
+  Object.assign(sp, { [SPK_C['Speaker ID']]: 'SPK-301', [SPK_C.Name]: 'May Speaker', [SPK_C.Email]: 'may@nv.gov', [SPK_C.Title]: 'Bridges', [SPK_C.Status]: 'Proposed' });
+  const sheets = createMockSheets({ [`speakers!${SHEET_SPEAKERS}`]: [SPK_HEAD, sp], [`checkin!${SHEET_HEADCOUNT}`]: [HC_HEAD] });
+  const env = { APWA_KV: createMemoryKV(), SPEAKERS_SHEET_ID: 'speakers', CHECKIN_SHEET_ID: 'checkin' };
+  const deps = { sheets, rosterLock: new RosterLock({}, env, { sheets }) };
+  const row = () => sheets.sheets.get(`speakers!${SHEET_SPEAKERS}`)[1];
+  const headcount = () => sheets.sheets.get(`checkin!${SHEET_HEADCOUNT}`);
+
+  const res = await deps.rosterLock.dispatch('speaker-status', { speakerId: 'SPK-301', status: 'Scheduled', eventId: 'm202705', eventName: 'May 2027 luncheon' });
+  assert.equal(res.headcountSynced, false);
+  assert.equal(headcount().length, 1, 'no headcount row for a month');
+  const mail = speakerEmail({ name: 'May Speaker', title: 'Bridges', status: 'Scheduled', eventName: 'May 2027 luncheon' }, null).text;
+  assert.match(mail, /at the May 2027 luncheon\.\n\nWe will send the exact date/);
+  assert.doesNotMatch(mail, /11:15/);
+
+  assert.deepEqual(await moveSpeakersToEvents([{ id: 'JAN', start: '2027-01-21T19:30:00Z' }], env, deps), []);
+  const events = [{ id: 'MAY', name: 'May Luncheon', start: '2027-05-20T18:30:00Z' }];
+  assert.deepEqual(await moveSpeakersToEvents(events, env, deps), ['SPK-301']);
+  assert.deepEqual([row()[SPK_C['Event ID']], row()[SPK_C['Event Name']], row()[SPK_C.Status]], ['MAY', 'May Luncheon', 'Scheduled']);
+  assert.equal(headcount()[1][HC_C['Event ID']], 'MAY');
+  assert.equal(JSON.parse(headcount()[1][HC_C['Adjustments JSON']])[0].email, 'may@nv.gov');
+  assert.deepEqual(await moveSpeakersToEvents(events, env, deps), []);
 });
