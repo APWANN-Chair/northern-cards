@@ -12,6 +12,7 @@ import {
 } from './constants.js';
 import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, resolveAudience } from './email-composer.js';
 import { buildEmailEvent } from './email-event.js';
+import { certificateRequest } from './certificates.js';
 import { emailFiles } from './email-files.js';
 import { listLstmpl } from './email-lstmpl.js';
 import { changeSavedMessage, listSavedMessages } from './email-saved.js';
@@ -1153,6 +1154,10 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/headcount/send' && request.method === 'POST') {
     return handlePostHeadcountSend(request, auth, env, deps);
+  }
+  if (path === '/api/board/certificates' && request.method === 'POST') {
+    const res = await certificateRequest(await request.json().catch(() => null), env, deps);
+    return boardJson(res.data, res.status);
   }
   if (path === '/api/board/email/preview' && request.method === 'POST') {
     return handlePostEmailPreview(request, env, deps);

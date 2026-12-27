@@ -102,6 +102,14 @@ export function createTemplateReader(env, deps = {}) {
   return () => post(url, JSON.stringify({ op: 'lstmpl-list', key }), deps, 'templates');
 }
 
+/** Asks the certificate code in the same script (`op: 'cert-*'` in build/certificates.gs); `null` when it is not set up. */
+export function createCertificateDesk(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  if (!url || !key) return null;
+  return (op, fields) => post(url, JSON.stringify({ ...fields, op: `cert-${op}`, key }), deps, 'certificates');
+}
+
 /** Saves a file in the chapter's Drive through the same script (`op: 'file-invoice'`); `null` when it is not set up. */
 export function createInvoiceFiler(env, deps = {}) {
   const url = String(env?.CHECKIN_URL || '').trim();
