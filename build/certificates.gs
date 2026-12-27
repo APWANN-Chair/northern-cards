@@ -1088,6 +1088,7 @@ function certBoardView_(eventId) {
   }
   events.sort(function (a, b) { return b.date.localeCompare(a.date); });
   const out = { ready: !!(certIdOf_(s['Template document']) && certIdOf_(s['Certificates folder'])), events: events };
+  if (!eventId) eventId = events.length ? events[0].id : '';   // the board opens on the newest luncheon
   if (!eventId) return out;
   const rows = certEventRows_(v, eventId), have = {};
   rows.forEach(function (x) { have[String(x.r[CERT_C['Attendee ID']])] = true; });

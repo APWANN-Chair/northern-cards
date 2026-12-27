@@ -2088,12 +2088,12 @@ function certPersonHtml(st,p,i,kind){
   return '<div class="sp ct-'+kind+'"><div class="co">'+esc(p.name||'(no name)')+'</div><div class="mt">'+(p.email?esc(p.email):'')+(own?(p.email?' · ':'')+esc(own):'')+'</div>'
     +(kind==='check'||kind==='ready'?(p.problem?'<span class="badge-warn">Cannot be made: '+esc(p.problem)+'</span> ':'')+(!p.emailOk?'<span class="badge-warn">'+(p.email?'Email looks wrong':'No email')+'</span>':''):'')
     +(p.note&&kind!=='done'?'<div class="mt note">'+esc(p.note)+'</div>':'')
-    +(kind==='done'?'<div class="mt note">'+esc(p.status)+(p.certId?' · '+esc(p.certId):'')+'</div>':'')
+    +(kind==='done'?'<div class="mt note">'+(/^PDF only/.test(p.status)?'<span class="badge-warn">'+esc(p.status)+'</span>':esc(p.status))+(p.certId?' · '+esc(p.certId):'')+'</div>':'')
     +'<div class="b">'+(kind==='skip'?btn('unskip','Put back'):kind==='done'?(p.pdf?'<a class="act" href="'+esc(p.pdf)+'" target="_blank" rel="noopener noreferrer">Open PDF</a>':'')+btn('redo','Make again…'):btn('edit','Edit')+btn('skip','Leave out'))+'</div></div>';
 }
 function certHtml(st){
   const d=st.data,off=st.busy?' disabled':'';
-  const said=(st.err?'<p class="err" role="alert">'+esc(st.err)+'</p>':'')+(st.msg?'<p class="notice" role="status">'+esc(st.msg)+'</p>':'')
+  const said=(st.busy&&!st.run?'<p class="small" role="status">Working…</p>':'')+(st.err?'<p class="err" role="alert">'+esc(st.err)+'</p>':'')+(st.msg?'<p class="notice" role="status">'+esc(st.msg)+'</p>':'')
     +(st.problems.length?'<p class="err">Not made: '+st.problems.map(esc).join('; ')+'</p>':'');
   if(!d)return st.busy?'<p class="small">Loading certificates…</p>':said+'<div class="b"><button class="act" data-do="reload">Try again</button></div>';
   if(!d.events.length)return said+'<p class="addr">No one is checked in for a luncheon yet. Tick people on the Attendees tab, then come back here.</p>';
@@ -2113,7 +2113,7 @@ function certHtml(st){
     if(st.run)out+='<div class="ct-bar"><i style="width:'+Math.round(100*Math.min(1,st.run.made/st.run.total))+'%"></i></div><p class="small" role="status">Made '+st.run.made+' of '+st.run.total+'. Keep this page open.'+(st.run.stop?' Stopping after this batch…':'')+'</p><button class="act" data-do="stop"'+(st.run.stop?' disabled':'')+'>Stop</button>';
     else out+='<div class="ct"><button class="go" data-do="make"'+(todo&&d.ready?off:' disabled')+'>'+(todo?'Make '+certN(todo,'certificate'):'Nothing left to make')+'</button></div><p class="small">Each one is a PDF in Drive and a draft in the chapter Gmail. Nothing is sent until you send it there.'+(noMail?' '+certN(noMail,'person has','people have')+' no usable email and will get a PDF only.':'')+'</p>';
     out+=said;
-    if(g.done.length)out+='<a class="act" href="https://mail.google.com/mail/'+(d.gmailAccount?'?authuser='+encodeURIComponent(d.gmailAccount):'')+'#drafts" target="_blank" rel="noopener noreferrer">Open Gmail drafts</a>';
+    if(g.done.length&&!st.run)out+='<a class="act" href="https://mail.google.com/mail/'+(d.gmailAccount?'?authuser='+encodeURIComponent(d.gmailAccount):'')+'#drafts" target="_blank" rel="noopener noreferrer">Open Gmail drafts</a>';
     // 3. People
     [['check','Check these first'],['ready','Ready'],['done','Finished'],['skip','Left out']].forEach(k=>{
       if(g[k[0]].length)out+='<h2>'+k[1]+'<span>'+g[k[0]].length+'</span></h2><div class="ct-list">'+g[k[0]].map(x=>certPersonHtml(st,x[0],x[1],k[0])).join('')+'</div>';
@@ -2134,7 +2134,7 @@ async function certAsk(st,fields){
   try{
     j=await call('cert',Object.assign({eventId:st.ev},fields));
     if(!j.ok)throw new Error(j.error||'Something went wrong.');
-    st.data=j;st.msg=j.message||'';
+    st.data=j;st.msg=j.message||'';if(j.event)st.ev=j.event.id;
   }catch(e){j=null;st.err=certErr(e)}
   st.busy=false;certDraw(st);
   return j;
@@ -2190,13 +2190,15 @@ function certDraw(st,focus){
   if(CERT!==st||TAB!=='certificates')return;
   shell('Certificates','<div id="cert">'+certHtml(st)+'</div>');
   const root=$('#cert');if(!root)return;
-  root.onclick=e=>{const b=e.target.closest('[data-do]');if(b)certDo(st,b.dataset.do,Number(b.dataset.i))};
+  root.onclick=e=>{
+    const s=e.target.closest('summary');if(s){st.open[s.parentNode.dataset.open]=!s.parentNode.open;return}   // about to open or close: kept for the next redraw
+    const b=e.target.closest('[data-do]');if(b)certDo(st,b.dataset.do,Number(b.dataset.i));
+  };
   root.oninput=e=>{if(/^ct-[dea]-/.test(e.target.id))st.typed[e.target.id]=e.target.value};
   root.onchange=e=>{
     if(e.target.id==='ct-ev'){const n=certNew();n.data=st.data;n.ev=e.target.value;CERT=n;certAsk(n,{do:'list'})}
     else if(e.target.id==='ct-a-kind')certDraw(st);
   };
-  root.querySelectorAll('details').forEach(x=>x.ontoggle=()=>{st.open[x.dataset.open]=x.open});
   const f=focus&&$('#'+focus);if(f)f.focus();
 }
 async function showCertificates(){
@@ -2206,8 +2208,7 @@ async function showCertificates(){
   }
   const st=CERT||(CERT=certNew());
   if(st.busy)return certDraw(st);   // still making certificates, or loading
-  const j=await certAsk(st,{do:'list'});
-  if(j&&!st.ev&&j.events.length){st.ev=j.events[0].id;await certAsk(st,{do:'list'})}
+  await certAsk(st,{do:'list'});   // the newest luncheon, or the one picked before
 }
 
 // ---- Stats (#stats Executive Dashboard + Annual / PACE Report) ----

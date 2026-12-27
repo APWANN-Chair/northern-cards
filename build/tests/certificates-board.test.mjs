@@ -40,12 +40,15 @@ test('list: luncheons with check-ins, details from Square, and everyone checked 
   const all = w.ask('cert-list', { eventId: '' });
   assert.equal(all.ready, true);
   assert.deepEqual(all.events.map((e) => [e.id, e.date, e.checkedIn, e.rows]), [['EV2', '2026-12-17', 3, 0], ['EV1', '2026-11-19', 1, 0]]);
-  assert.equal(all.people, undefined);
   const r = w.ask('cert-list');
+  assert.deepEqual(all, r, 'opens on the newest');
   assert.deepEqual(r.event, { id: 'EV2', name: 'December Luncheon', ...w.details, fromSquare: true });
   assert.deepEqual(r.people, []);
   assert.deepEqual(r.waiting.map((p) => p.name), ['Ann Lee', 'Pat Ray', 'Sam Cho', 'Bo Diaz', 'Dee Nomail']);
   assert.equal(world({ setUp: false }).ask('cert-list').ready, false);
+  w.ss.getSheetByName('Check-ins').rows.length = 1;
+  const none = w.ask('cert-list', { eventId: '' });
+  assert.deepEqual([none.ok, none.events, none.event], [true, [], undefined]);
 });
 
 test('prepare, then edit: one person\'s own hours and topic survive a change to the luncheon details', () => {

@@ -12,7 +12,7 @@ const list = (people = [], waiting = [], x = {}) => ({ ok: true, ready: true, gm
   events: [{ id: 'EV2', name: EV.name, date: EV.date, checkedIn: 3, rows: people.length, made: 0, left: people.length }, { id: 'EV1', name: 'November Luncheon', date: '2026-11-19', checkedIn: 1, rows: 0, made: 0, left: 0 }], ...x });
 
 function board(answers, { ck = '/api/board', yes = true } = {}) {
-  const asked = [], confirms = [], v = { innerHTML: '' }, root = { querySelectorAll: () => [] };
+  const asked = [], confirms = [], v = { innerHTML: '' }, root = {};
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', JSON.stringify(ck))
     .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nTAB="certificates";this.t={showCertificates,certDo,certHtml,state:()=>CERT,leave(){TAB="stats"}};');
   const ctx = vm.createContext({
@@ -29,14 +29,14 @@ function board(answers, { ck = '/api/board', yes = true } = {}) {
     },
   });
   vm.runInContext(js, ctx);
-  return { t: ctx.t, asked, confirms, html: () => v.innerHTML, type: (id, value) => root.oninput({ target: { id, value } }), pick: (id, value) => root.onchange({ target: { id, value } }) };
+  return { t: ctx.t, asked, confirms, html: () => v.innerHTML, type: (id, value) => root.oninput({ target: { id, value } }), click: (target) => root.onclick({ target }), pick: (id, value) => root.onchange({ target: { id, value } }) };
 }
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 test('opens on the newest luncheon with its details, and lists the people checked in', async () => {
   const b = board((q) => (q.do === 'prepare' ? list([person('Ann')]) : list([], [{ name: 'Ann', email: '' }, { name: '<Bo>', email: '' }])));
   await b.t.showCertificates();
-  assert.deepEqual(b.asked.map((q) => [q.url, q.do, q.eventId]), [['/api/board/certificates', 'list', ''], ['/api/board/certificates', 'list', 'EV2']]);
+  assert.deepEqual(b.asked.map((q) => [q.url, q.do, q.eventId]), [['/api/board/certificates', 'list', '']]);
   assert.match(b.html(), /<option value="EV2" selected>Dec 17, 2026 · December Luncheon · 3 checked in/);
   assert.match(b.html(), /id="ct-d-topic" value="Pavement"/);
   assert.match(b.html(), /List 2 people checked in/);
@@ -85,6 +85,19 @@ test('edit, leave out, put back, make again and add send the right person', asyn
   b.type('ct-a-kind', 'presenter');
   await b.t.certDo(st, 'add');
   assert.deepEqual(last(), { do: 'add', kind: 'presenter', name: 'Jo Smith, PE', email: '', topic: 'Pavement', pdh: 1 });
+});
+
+test('a section stays open or closed when the list is redrawn', async () => {
+  const b = board(() => list([person('Ann')]));
+  await b.t.showCertificates();
+  const click = (name, open) => b.click({ closest: (s) => (s === 'summary' ? { parentNode: { dataset: { open: name }, open } } : null) });
+  assert.match(b.html(), /<details data-open="add"><summary>/);
+  click('add', false);
+  b.pick('ct-a-kind', 'walkin');
+  assert.match(b.html(), /<details data-open="add" open>/);
+  click('add', true);
+  b.pick('ct-a-kind', 'walkin');
+  assert.match(b.html(), /<details data-open="add"><summary>/);
 });
 
 test('a refused edit keeps what was typed and shows why', async () => {
