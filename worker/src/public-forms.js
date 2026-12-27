@@ -1,5 +1,6 @@
 import {
   FB_HEAD,
+  FB_TOPICS,
   SHEET_FEEDBACK,
   SHEET_MEMBERS,
   SHEET_SIGNUPS,
@@ -322,11 +323,14 @@ async function handleFeedback(request, body, env, deps) {
   const guard = await enforcePublicGuards(request, body, env, deps, 'feedback');
   if (guard.shortCircuit) return guard.shortCircuit;
 
-  const overall = validRating(body.overall, true);
-  const speaker = validRating(body.speaker, false);
+  const about = String(body.about || '');
+  const topic = Object.hasOwn(FB_TOPICS, about) ? FB_TOPICS[about] : '';   // anything else is a luncheon
+  const overall = topic ? '' : validRating(body.overall, true);
+  const speaker = topic ? '' : validRating(body.speaker, false);
   if (overall === null || speaker === null) {
     return jsonResponse({ ok: false, error: 'rating' }, 400);
   }
+  if (topic && !cleanText(body.comment, 1000)) return jsonResponse({ ok: false, error: 'comment' }, 400);
 
   let email = '';
   if (String(body.email || '').trim()) {
@@ -343,12 +347,12 @@ async function handleFeedback(request, body, env, deps) {
 
   const row = [
     nowIso,
-    sanitizeEventId(body.eventId),
-    cleanText(body.eventName, 120),
+    topic ? `topic-${about}` : sanitizeEventId(body.eventId),
+    topic || cleanText(body.eventName, 120),
     overall,
     speaker,
     cleanText(body.comment, 1000),
-    cleanText(body.topics, 300),
+    topic ? '' : cleanText(body.topics, 300),
     cleanText(body.name, 100),
     email,
   ];
@@ -370,17 +374,17 @@ async function handleFeedback(request, body, env, deps) {
         to: chair,
         cc: String(env?.FEEDBACK_CC_EMAIL || '').trim(),
         replyTo: email,
-        subject: `Luncheon feedback from ${plain(row[7]) || email}`,
+        subject: `${topic ? `Feedback (${topic})` : 'Luncheon feedback'} from ${plain(row[7]) || email}`,
         text: [
-          'Someone left their email with their luncheon feedback, so they may want a reply:',
+          `Someone left their email with their ${topic ? '' : 'luncheon '}feedback, so they may want a reply:`,
           `Name: ${plain(row[7]) || '(not given)'}`,
           `Email: ${email}`,
-          `Luncheon: ${plain(row[2]) || '(not given)'}`,
-          `Overall: ${overall}/5`,
+          topic ? `About: ${topic}` : `Luncheon: ${plain(row[2]) || '(not given)'}`,
+          topic ? '' : `Overall: ${overall}/5`,
           `Comment: ${plain(row[5]) || '(none)'}`,
-          `Topics wanted: ${plain(row[6]) || '(none)'}`,
+          topic ? '' : `Topics wanted: ${plain(row[6]) || '(none)'}`,
           'To answer, press Reply on the board page: https://apwann.org/board/#feedback',
-        ].join('\n'),
+        ].filter(Boolean).join('\n'),
       });
     } catch (err) {
       console.warn('Feedback notice not sent:', err?.message || err);   // the response is already saved

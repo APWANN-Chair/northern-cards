@@ -531,13 +531,16 @@ function spInquire_(b) {
   return { ok: true };
 }
 
-// ---- Luncheon feedback ---------------------------------------------------------------------------
+// ---- Feedback ------------------------------------------------------------------------------------
 // The feedback page (cards site /feedback/, opened by the Feedback QR on the table tents and the link in the PDH
 // certificate email) posts here. Each response is a row on the Feedback tab; Feedback summary shows the count and
 // average ratings per luncheon. Name and email are optional. A response with an email address is also emailed to the
 // chair and admin, since that person may want a reply; the board page (/board/#feedback) has a Reply button for it.
 const SHEET_FEEDBACK = 'Feedback', SHEET_FB_SUMMARY = 'Feedback summary';
 const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
+// Feedback that is not about a luncheon: the key goes in Event ID as "topic-<key>" (a Square ID never has a hyphen), the label
+// in Luncheon, and Overall stays blank, which keeps it out of the averages. Keep the same as FB_TOPICS in worker/src/constants.js.
+const FB_TOPICS = { board: 'Branch board', website: 'Website', events: 'Other events and activities', other: 'Something else' };
 const FB_DAILY_MAX = 300;
 const FB_NOTIFY = 'apwann.chair@gmail.com', FB_NOTIFY_CC = 'apwann.admin@gmail.com', FB_NOTIFY_DAILY_MAX = 20;   // capped: Gmail's daily limit is shared with the sign-up emails
 const FB_SUMMARY_FORMULA = '=QUERY(Feedback!A:I, "select C, count(D), avg(D), avg(E), max(A) where D is not null group by C order by max(A) desc ' +
@@ -558,27 +561,29 @@ function fbRating_(x, required) {
 function fbSend_(b) {
   if (!humanOk_(b)) return { ok: true };                 // filled-in hidden field or too fast: a bot
   if (!tsOk_(b)) return { ok: false, error: 'check' };    // Turnstile spam check failed (only when TURNSTILE_SECRET is set)
-  const overall = fbRating_(b.overall, true), speaker = fbRating_(b.speaker, false);
+  const about = String(b.about || ''), topic = Object.prototype.hasOwnProperty.call(FB_TOPICS, about) ? FB_TOPICS[about] : '';   // anything else is a luncheon
+  const overall = topic ? '' : fbRating_(b.overall, true), speaker = topic ? '' : fbRating_(b.speaker, false);
   if (overall === null || speaker === null) return { ok: false, error: 'rating' };
+  if (topic && !lsClean_(b.comment, 1000)) return { ok: false, error: 'comment' };
   let email = '';
   if (String(b.email || '').trim()) { email = lsEmail_(b.email); if (!email) return { ok: false, error: 'email' }; }
   if (!mailOk_('FB_ROWS_', FB_DAILY_MAX)) return { ok: false, error: 'busy' };
-  const lunch = lsClean_(b.eventName, 120), comment = lsClean_(b.comment, 1000), topics = lsClean_(b.topics, 300), name = lsClean_(b.name, 100);
-  fbSheet_().appendRow([new Date(), spEventId_(b.eventId), lunch, overall, speaker, comment, topics, name, email]);
+  const lunch = topic || lsClean_(b.eventName, 120), comment = lsClean_(b.comment, 1000), topics = topic ? '' : lsClean_(b.topics, 300), name = lsClean_(b.name, 100);
+  fbSheet_().appendRow([new Date(), topic ? 'topic-' + about : spEventId_(b.eventId), lunch, overall, speaker, comment, topics, name, email]);
   if (email) {
-    try { fbNotify_(email, name, lunch, overall, comment, topics); } catch (err) { console.warn('Feedback notice not sent: ' + (err && err.message || err)); }   // the response is already saved
+    try { fbNotify_(email, name, lunch, overall, comment, topics, topic); } catch (err) { console.warn('Feedback notice not sent: ' + (err && err.message || err)); }   // the response is already saved
   }
   return { ok: true };
 }
 
-function fbNotify_(email, name, lunch, overall, comment, topics) {
+function fbNotify_(email, name, lunch, overall, comment, topics, topic) {
   if (!mailOk_('FB_MAIL_', FB_NOTIFY_DAILY_MAX)) return;
   const plain = function (s) { return String(s || '').replace(/^'/, ''); };
-  MailApp.sendEmail({ to: FB_NOTIFY, cc: FB_NOTIFY_CC, replyTo: email, name: LS_FROM + ' website', subject: 'Luncheon feedback from ' + (plain(name) || email),
-    body: ['Someone left their email with their luncheon feedback, so they may want a reply:',
-      'Name: ' + (plain(name) || '(not given)'), 'Email: ' + email, 'Luncheon: ' + (plain(lunch) || '(not given)'),
-      'Overall: ' + overall + '/5', 'Comment: ' + (plain(comment) || '(none)'), 'Topics wanted: ' + (plain(topics) || '(none)'),
-      'To answer, press Reply on the board page: https://apwann.org/board/#feedback'].join('\n') });
+  MailApp.sendEmail({ to: FB_NOTIFY, cc: FB_NOTIFY_CC, replyTo: email, name: LS_FROM + ' website', subject: (topic ? 'Feedback (' + topic + ') from ' : 'Luncheon feedback from ') + (plain(name) || email),
+    body: ['Someone left their email with their ' + (topic ? '' : 'luncheon ') + 'feedback, so they may want a reply:',
+      'Name: ' + (plain(name) || '(not given)'), 'Email: ' + email, topic ? 'About: ' + topic : 'Luncheon: ' + (plain(lunch) || '(not given)'),
+      topic ? '' : 'Overall: ' + overall + '/5', 'Comment: ' + (plain(comment) || '(none)'), topic ? '' : 'Topics wanted: ' + (plain(topics) || '(none)'),
+      'To answer, press Reply on the board page: https://apwann.org/board/#feedback'].filter(String).join('\n') });
 }
 
 // ---- Gmail draft op (authenticated: DRAFT_API_KEY only) ------------------------------------------
