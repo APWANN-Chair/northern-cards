@@ -672,7 +672,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     await lctx.__test.showEmail();
     const html = gEl('#v').innerHTML;
     assert.match(html, /\/api\/board/);
-    assert.match(html, /APWA Newsletter/);
+    assert.doesNotMatch(html, /APWA Newsletter/, 'the retired Sheet menu is not offered');
     assert.doesNotMatch(html, /id="em-draft"/);
   }
   assert.equal(legacy.ACCESS_MODE, false);

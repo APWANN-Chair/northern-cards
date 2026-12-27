@@ -249,7 +249,7 @@ test('draft-email op: falls back to CHAPTER_SOCIAL_EMAIL Script Property when b.
   assert.equal(s.log.drafts[1].to, 'custom@apwa-nv.org');
 });
 
-test('Sheet ID Script Properties override defaults and fall back when unset across checkin, certificates, and newsletter', () => {
+test('Sheet ID Script Properties override defaults and fall back when unset across checkin and certificates', () => {
   const defaultCheckinId = gsConst('checkin.gs', 'SHEET_ID');
   const defaultMembersId = gsConst('checkin.gs', 'MEMBERS_SHEET_ID');
   const defaultSponsorsId = gsConst('checkin.gs', 'SPONSORS_SHEET_ID');
@@ -315,17 +315,6 @@ test('Sheet ID Script Properties override defaults and fall back when unset acro
   gsCert.spThankDrafts();
   assert.equal(sCert.log.drafts.length, 1);
   assert.match(sCert.log.drafts[0].body, /Custom Sponsor Co/);
-
-  // 4. newsletter.gs uses SPONSORS_SHEET_ID with fallback
-  const sNl = makeServices(defaultMembers, {
-    props: { SPONSORS_SHEET_ID: 'CUSTOM_SP_ID' },
-    byId,
-  });
-  const gsNl = loadGs(['newsletter.gs'], sNl.g);
-  assert.deepEqual(Array.from(gsNl.nlSponsors_('EV9', '2027-09-15')), ['Custom Sponsor Co']);
-  const sNlFallback = makeServices(defaultMembers, { byId });
-  const gsNlFallback = loadGs(['newsletter.gs'], sNlFallback.g);
-  assert.deepEqual(Array.from(gsNlFallback.nlSponsors_('EV9', '2027-09-15')), ['Default Sponsor Co']);
 });
 
 test('ISO-8601 datetime strings written by Worker are handled identically to Date objects in checkin.gs and certificates.gs', () => {
