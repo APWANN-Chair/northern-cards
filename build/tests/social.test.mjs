@@ -91,6 +91,7 @@ test('buildLuncheonCaption: formats event details, speaker/topic, sponsors, regi
   };
   const caption = buildLuncheonCaption(event, details, ['Certerra', { name: 'J-U-B Engineers', logoUrl: 'https://r2.example.com/jub.png' }]);
   assert.match(caption, /APWA Northern Nevada January 2027 Luncheon/);
+  assert.match(caption, /^Join us for the APWA Northern Nevada January 2027 Luncheon!/);
   assert.match(caption, /When: Thu, Jan 21/);
   assert.match(caption, /Where: 3800 South Virginia Street, Reno, NV 89502/);
   assert.match(caption, /Topic: Critical Infrastructure in the Face of Water Scarcity/);

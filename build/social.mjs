@@ -87,7 +87,7 @@ export function buildLuncheonCaption(event = {}, details = {}, sponsors = [], re
     : (typeof event?.url === 'string' && /^https?:\/\//.test(event.url.trim()) ? event.url.trim() : REGISTER_URL_DEFAULT);
   const sponsorNames = normalizeSponsors(sponsors).map(s => s.name).filter(Boolean);
 
-  const lines = [`Join APWA Northern Nevada for ${name}!`];
+  const lines = [/^APWA/i.test(name) ? `Join us for the ${name}!` : `Join APWA Northern Nevada for ${name}!`];
   if (when) lines.push(`When: ${when}`);
   if (where) lines.push(`Where: ${where}`);
   if (topic) lines.push(`Topic: ${topic}`);
