@@ -1180,6 +1180,7 @@ function promoDraftBody(card,caption){
   lines.push('','Thank you,','APWA Northern Nevada Branch');
   return lines.join('\n');
 }
+const LI_PAGE='https://www.linkedin.com/company/144316173/admin/dashboard/';   // APWA Northern Nevada; only the Page's admins can open it
 const LI_RESULT={connected:'LinkedIn is connected.',cancelled:'LinkedIn was not connected.',expired:'That LinkedIn sign-in took too long. Try again.',failed:'LinkedIn did not accept the sign-in. Try again.',unconfigured:'LinkedIn posting is not set up yet.'};
 async function showPromo(){
   shell('Promo','<p class="small">Loading promo cards…</p>');
@@ -1228,7 +1229,8 @@ async function showPromo(){
         +'<label class="small" for="pcap-'+i+'">Caption</label>'
         +'<textarea class="cap" id="pcap-'+i+'" rows="5">'+esc(c.caption)+'</textarea>'
         +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
-        +'<button type="button" class="act" data-pli="'+i+'">'+(li&&li.connected?'Post to LinkedIn now':'Post on my LinkedIn')+'</button>'
+        +'<button type="button" class="act" data-ppg="'+i+'">Post as APWA Northern Nevada</button>'
+        +'<button type="button" class="act" data-pli="'+i+'">'+(li&&li.connected?'Post to my own LinkedIn now':'Post on my own LinkedIn')+'</button>'
         +'<button type="button" class="act" data-pcopy="'+i+'">Copy Caption</button>'
         +'<button type="button" class="act" data-pdraft="'+i+'">Create Chapter Email Draft</button>'
         +'</div><p class="small" id="pmsg-'+i+'" style="min-height:1.2em"></p></div>';
@@ -1237,17 +1239,24 @@ async function showPromo(){
   if(li&&li.connected)$('#li-off').onclick=async()=>{try{await call('li-off')}catch(_){}showPromo()};
   // Connected: the Worker posts the square picture and caption after a confirmation. Otherwise the picture is downloaded,
   // the caption copied and the steps shown (a link preview is only a thumbnail in the feed; an uploaded photo is full width).
+  const byHand=(i,url,first)=>{
+    const c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
+    const pic=c.squareUrl||c.linkedinUrl,name=pic?pic.split('/').pop():'';
+    copyText(ta?ta.value:c.caption);
+    if(pic){
+      const a=document.createElement('a');a.href=pic;a.download=name;
+      document.body.appendChild(a);a.click();a.remove();
+    }
+    window.open(url,'_blank','noopener');
+    m.className='small';m.textContent=(pic?'Picture downloaded and caption copied. In LinkedIn: 1) '+first+', 2) choose '+name+' from Downloads and click Next, 3) paste the caption (Ctrl+V), 4) Post.':'Caption copied. In LinkedIn, start a post and paste it (Ctrl+V).');
+  };
+  // LinkedIn lets an app post as a Page only after a formal review, so the chapter's Page is always done by hand.
+  document.querySelectorAll('button[data-ppg]').forEach(btn=>btn.onclick=()=>byHand(+btn.dataset.ppg,LI_PAGE,'on the Page, start a post and click the photo icon'));
   document.querySelectorAll('button[data-pli]').forEach(btn=>btn.onclick=()=>{
     const i=+btn.dataset.pli,c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
     const pic=c.squareUrl||c.linkedinUrl;
     if(li&&li.connected)return postToLinkedIn(btn,m,li,{picture:pic,caption:ta?ta.value:c.caption,title:c.title});
-    copyText(ta?ta.value:c.caption);
-    if(pic){
-      const a=document.createElement('a');a.href=pic;a.download=pic.split('/').pop();
-      document.body.appendChild(a);a.click();a.remove();
-    }
-    window.open('https://www.linkedin.com/feed/','_blank','noopener');
-    m.className='small';m.textContent=(pic?'Picture downloaded and caption copied. In LinkedIn: 1) click Photo under "Start a post", 2) choose '+pic.split('/').pop()+' from Downloads and click Next, 3) paste the caption (Ctrl+V), 4) Post.':'Caption copied. In LinkedIn, start a post and paste it (Ctrl+V).');
+    byHand(i,'https://www.linkedin.com/feed/','click Photo under "Start a post"');
   });
   document.querySelectorAll('button[data-pcopy]').forEach(btn=>btn.onclick=async()=>{
     const i=+btn.dataset.pcopy,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
