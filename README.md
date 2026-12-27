@@ -84,17 +84,16 @@ In the Luncheon Registration Sheet, **APWA PDH > Archive a past event...** moves
 
 ## Google Apps Script: which file goes where
 
-Three Apps Script projects belong to the chapter account (**APWANN.Chair@gmail.com**). All three are listed under **My Projects** at [script.google.com](https://script.google.com/home). Each one holds one file from this repository:
+Two Apps Script projects belong to the chapter account (**APWANN.Chair@gmail.com**). Both are listed under **My Projects** at [script.google.com](https://script.google.com/home). They hold these files from this repository:
 
 | Project in My Projects | Attached to | Gets this file (open the Raw link, Ctrl+A, Ctrl+C) | Its code starts with | After pasting |
 | --- | --- | --- | --- | --- |
 | **APWA Check-In** | nothing (standalone, deployed as the check-in web app) | `build/checkin.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/checkin.gs), in `CheckIn.gs`. It also holds a second file, `Certificates`: a copy of `build/certificates.gs`, for the board page's Certificates tab | `// APWA Northern Branch - shared check-in for the cards app` | Save, pick **setup** and click **Run**, then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy** |
 | **PDH Certificate** | the **Luncheon Registration** Sheet (the check-in Sheet) | `build/certificates.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/certificates.gs) | `// APWA Northern Branch - PDH certificates of attendance` | Save, then reload the Luncheon Registration Sheet (the **APWA PDH** menu is still there) |
-| **Newsletter** | the **APWA Members** Sheet | `build/newsletter.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/newsletter.gs), in its file named `newsletter` | `// APWA Northern Nevada Branch: monthly newsletter` | Save, then reload the APWA Members Sheet (the **APWA Newsletter** menu now only points to the board page) |
 
 **When a file changes in this repository, update only that project:**
 1. Open [script.google.com](https://script.google.com/home), signed in as the chapter account only (a private window avoids mixing up Google accounts).
-2. Open the project from the table, then the file in the left list (`CheckIn.gs` for APWA Check-In, `Code.gs` for PDH Certificate, or `newsletter` for Newsletter).
+2. Open the project from the table, then the file in the left list (`CheckIn.gs` for APWA Check-In, `Code.gs` for PDH Certificate).
 3. Check that its first line matches the "Its code starts with" column. If it doesn't, stop: you are in the wrong project.
 4. Click in the code, press **Ctrl+A**, then paste the Raw copy over it with **Ctrl+V**, and save with **Ctrl+S**.
 5. Do the "After pasting" step from the table. Only APWA Check-In needs a new deployment. Skipping that step leaves the old version running.
@@ -172,7 +171,7 @@ Until the first save, the signature comes from the chapter Gmail and the picture
 
 Gmail lets a regular account email about 500 recipients a day; the page warns from 450.
 
-The **APWA Newsletter** menu in that Sheet used to build the draft. It is retired and now only points to the board page (`build/newsletter.gs`; the old script is in its git history).
+The Sheet's own newsletter script is gone (its code is in the git history of `build/newsletter.gs`). Keep the Sheet's **Newsletter** tab: the board page reads the pictures folder link there.
 
 ## PDH certificates
 

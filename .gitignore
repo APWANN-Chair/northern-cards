@@ -4,6 +4,5 @@ build/social.out.html
 gas/*/Code.gs
 gas/*/CheckIn.gs
 gas/*/Certificates.gs
-gas/*/newsletter.gs
 gas/*/.clasp.json
 .wrangler/

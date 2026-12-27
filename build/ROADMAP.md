@@ -70,7 +70,7 @@
 - Restructure Apps Script sources into three `clasp` project folders inside `northern-cards/gas/`:
   - `gas/checkin/` (`checkin.gs` kept **unsplit** — avoiding `build/tests/checkin.test.mjs` breakage and throwaway churn right before Phase 2C moves those routes to the Worker — plus `appsscript.json`, `.clasp.json`, and a lightweight Web App handler running as `APWANN.Chair@gmail.com` for Phase 3B/5 Gmail draft creation)
   - `gas/certificates/` (`certificates.gs`, `appsscript.json`, `.clasp.json` with Gmail API service enabled in manifest)
-  - `gas/newsletter/` (`newsletter.gs`, `appsscript.json`, `.clasp.json` — retired after the Phase 4 cutover: its menu only points to `/board/#email`)
+  - `gas/newsletter/` (`newsletter.gs`, `appsscript.json`, `.clasp.json` — retired after the Phase 4 cutover, removed 2026-12-27)
 - Store Sheet IDs (`MEMBERS_SHEET_ID`, `SPONSORS_SHEET_ID`, `CHECKIN_SHEET_ID`, `SPEAKERS_SHEET_ID`) in Script Properties while **retaining fallback Sheet IDs** in code so offline `node --test` and initial cutover continue working.
 - Publish the `.clasprc.json` GCP OAuth consent screen to **Production** mode (preventing 7-day Testing token expiration).
 - Add `.github/workflows/deploy-gas.yml` (path-filtered on `gas/**`, runs `node --test`): runs `clasp push` + `clasp deploy -i <deploymentId>` **only** for standalone Web Apps (`gas/checkin`), and `clasp push` only for container-bound scripts (`gas/certificates`, `gas/newsletter`, which execute `HEAD` inside their bound Sheets).
