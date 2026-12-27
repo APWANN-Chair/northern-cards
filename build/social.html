@@ -28,6 +28,8 @@ h1{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans
 .band .url{font-size:26px;font-weight:700;color:#7CD6EE;margin-top:8px}
 .qr{flex:none;background:#fff;border-radius:12px;padding:10px;text-align:center}
 .qr img{display:block;width:210px;height:210px;image-rendering:pixelated}
+.qr.green{padding:0;overflow:hidden}
+.qr.green img{image-rendering:auto}
 .job{border-left:8px solid #0E8FB0;padding:2px 0 2px 18px;margin-top:16px}
 .job b{display:block;font-size:31px;line-height:1.15;color:#1B3A6B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .job span{display:block;font-size:25px;font-weight:500;color:#5A6882;margin-top:2px}
@@ -56,6 +58,8 @@ h1{font-family:'Barlow Condensed',system-ui,-apple-system,'Segoe UI',Roboto,sans
 .square .band .low{font-size:31px;margin-top:14px}
 .square .band .url{font-size:33px;margin-top:14px}
 .square .qr img{width:290px;height:290px}
+.square .qr.green img{width:330px;height:330px}
+.square .band:has(.green){padding-top:16px;padding-bottom:16px}
 .square .job{margin-top:20px}
 .square .job b{font-size:39px}
 .square .job span{font-size:31px}
@@ -79,7 +83,7 @@ function renderSponsor(s) {
   return str ? '<span class="sponsor-chip">' + esc(str) + '</span>' : '';
 }
 
-const qrBox = (src, alt) => src ? '<div class="qr"><img src="' + esc(src) + '" alt="' + esc(alt) + '"></div>' : '';
+const qrBox = (src, alt, cls) => src ? '<div class="qr' + (cls || '') + '"><img src="' + esc(src) + '" alt="' + esc(alt) + '"></div>' : '';
 
 function renderLuncheon(d) {
   const ev = d.event || {};
@@ -102,7 +106,7 @@ function renderLuncheon(d) {
       (time ? '<div class="mid">' + esc(time) + '</div>' : '') +
       (d.place ? '<div class="low">' + esc(d.place).replace(/^([^,\d]+), (?=\d)/, '<b>$1</b>') + '</div>' : '') +
       '<div class="url">' + esc(d.registerLabel || 'apwann.org/register') + '</div>' +
-    '</div>' + qrBox(safeImg(d.registerQrDataUrl), 'Register') + '</div></div></div>';
+    '</div>' + (d.aspect === 'square' && d.registerQrGreenDataUrl ? qrBox(safeImg(d.registerQrGreenDataUrl), 'Register', ' green') : qrBox(safeImg(d.registerQrDataUrl), 'Register')) + '</div></div></div>';
 }
 
 // "Full-Time Regular – $124,425.60 – $151,236.80 Annually" -> "$124,425 – $151,236 a year"
