@@ -33,7 +33,7 @@
   - Add `human resources|admin services|management analyst|business license|community engagement` to `TITLE_EXCLUDE`.
   - Add `TMWRF`, `TMWA`, `RTC`, `TRFMA`, `SWPPP`, `SCADA`, `EIT`, `PLS` to `KEEP_UPPER`.
 - **Duplicate requisition collapsing (`jobs.py`):**
-  - Keep `docs/jobs.json` flat so `newsletter.gs` stays 100% compatible.
+  - Keep `docs/jobs.json` flat (written for `newsletter.gs`, since retired; the board's newsletter reads the same list).
   - In `render()`, group entries sharing `(agency, tidy(title), format_salary(salary)[0])` into one table row showing an `N openings` badge, unique locations, earliest close / newest post date for sorting, and compact per-requisition links.
 - **Partial-failure carryover (`jobs.py` + `refresh.yml`):**
   - Implement `merge_incomplete(fresh_jobs, previous_jobs, incomplete_agencies)` (expanding `"State of Nevada"` to all `STATE_DIVISIONS`).
@@ -70,7 +70,7 @@
 - Restructure Apps Script sources into three `clasp` project folders inside `northern-cards/gas/`:
   - `gas/checkin/` (`checkin.gs` kept **unsplit** — avoiding `build/tests/checkin.test.mjs` breakage and throwaway churn right before Phase 2C moves those routes to the Worker — plus `appsscript.json`, `.clasp.json`, and a lightweight Web App handler running as `APWANN.Chair@gmail.com` for Phase 3B/5 Gmail draft creation)
   - `gas/certificates/` (`certificates.gs`, `appsscript.json`, `.clasp.json` with Gmail API service enabled in manifest)
-  - `gas/newsletter/` (`newsletter.gs`, `appsscript.json`, `.clasp.json` — retained as fallback until Phase 4 cutover)
+  - `gas/newsletter/` (`newsletter.gs`, `appsscript.json`, `.clasp.json` — retired after the Phase 4 cutover: its menu only points to `/board/#email`)
 - Store Sheet IDs (`MEMBERS_SHEET_ID`, `SPONSORS_SHEET_ID`, `CHECKIN_SHEET_ID`, `SPEAKERS_SHEET_ID`) in Script Properties while **retaining fallback Sheet IDs** in code so offline `node --test` and initial cutover continue working.
 - Publish the `.clasprc.json` GCP OAuth consent screen to **Production** mode (preventing 7-day Testing token expiration).
 - Add `.github/workflows/deploy-gas.yml` (path-filtered on `gas/**`, runs `node --test`): runs `clasp push` + `clasp deploy -i <deploymentId>` **only** for standalone Web Apps (`gas/checkin`), and `clasp push` only for container-bound scripts (`gas/certificates`, `gas/newsletter`, which execute `HEAD` inside their bound Sheets).

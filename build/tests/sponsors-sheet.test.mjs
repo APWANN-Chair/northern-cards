@@ -18,9 +18,8 @@ function two(sponsorTabs, opts = {}) {
   return { reg, spBook, s };
 }
 
-test('the Sponsors List Sheet ID is the same in checkin.gs, certificates.gs and newsletter.gs, and is not Luncheon Registration', () => {
+test('the Sponsors List Sheet ID is the same in checkin.gs and certificates.gs, and is not Luncheon Registration', () => {
   assert.equal(gsConst('certificates.gs', 'CERT_SPONSORS_SHEET_ID'), SP_ID);
-  assert.equal(gsConst('newsletter.gs', 'NL_SPONSORS_SHEET_ID'), SP_ID);
   assert.notEqual(SP_ID, REG_ID);
 });
 
