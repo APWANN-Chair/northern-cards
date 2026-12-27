@@ -1137,7 +1137,8 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.deepEqual(JSON.parse(sqCall.init.body), { row: '1|a@acme.test|EV1', sponsorId: 'SP-1', paymentMethod: 'square', amount: 650 });
   assert.match(slEl.innerHTML, /title="INV-9001">Square invoice</);
   assert.match(slEl.innerHTML, /https:\/\/squareup\.com\/pay-invoice\/INV-9001/);
-  assert.doesNotMatch(slEl.innerHTML, /token=tok1/, 'no upload link once the logo is here');
+  assert.match(slEl.innerHTML, /token=tok1"[^>]*>Replace logo</, 'the logo can still be replaced');
+  assert.doesNotMatch(slEl.innerHTML, />Upload logo</);
 
   // Confirm row 1 via Check
   getEl('#sp-amt-1').value = '500';

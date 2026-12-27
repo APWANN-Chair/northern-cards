@@ -364,6 +364,9 @@ function computeLogoExpMs(eventMeta, bodyDate, nowMs) {
   return baseMs + DEFAULT_LOGO_TTL_MS;
 }
 
+// Kept with each logo, to find it again for the company's next sponsorship (logo-library.js).
+const logoCompany = (company) => stripQuote(company).trim().slice(0, 120);
+
 function slugifyLogo(company, sponsorId) {
   const compSlug = String(company || '')
     .toLowerCase()
@@ -529,6 +532,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     return jsonResponse(lockRes, lockRes.status || 400, BOARD_HEADERS);
   }
 
+  const logoOnFile = /^https:/i.test(lockRes?.logo || '') ? lockRes.logo : '';
   await forgetStats(env, deps);
 
   const sendEmail = resolveSendEmail(env, deps);
@@ -559,7 +563,11 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
       '',
       ...paymentLines,
       '',
-      ...(logoUploadUrl
+      ...(logoOnFile && logoUploadUrl
+        ? ['We will use the logo we have on file:', logoOnFile, '', 'To use a different one, upload it here (PNG, JPG or SVG):', logoUploadUrl]
+        : logoOnFile
+        ? ['We will use the logo we have on file:', logoOnFile]
+        : logoUploadUrl
         ? ['Please upload your company logo (PNG, JPG or SVG) for the event flyer and newsletter:', logoUploadUrl]
         : ['Please reply to this email with your company logo (PNG) for the event flyer and newsletter.']),
       '',
@@ -584,6 +592,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     amount,
     status: 'Confirmed',
     logoUploadUrl,
+    ...(logoOnFile ? { logo: logoOnFile } : {}),
     ...(invoiceId ? { invoiceId, publicUrl } : {}),
     ...(invoice ? { invoiceNumber: invoice.number, ...(invoice.problem ? { invoiceProblem: invoice.problem } : {}) } : {}),
     emailSent,
@@ -668,7 +677,7 @@ export async function handlePublicSponsorLogoPost(request, env, deps = {}) {
 
   const slug = slugifyLogo(verified.company, verified.sponsorId);
   await env.APWA_KV.delete(`logo-original:${slug}`);   // the page sends the new original next
-  await env.APWA_KV.put(`logo:${slug}`, bytes);
+  await env.APWA_KV.put(`logo:${slug}`, bytes, { metadata: { company: logoCompany(verified.company), at: nowMs } });
   // The version makes a replaced logo show at once.
   const logoUrl = `${resolveSiteOrigin(env, deps)}/api/public/logos/${slug}.png?v=${nowMs.toString(36)}`;
 
@@ -706,7 +715,7 @@ export async function handlePublicSponsorLogoOriginal(request, env, deps = {}) {
   if (!bytes.byteLength || bytes.byteLength > MAX_ORIGINAL_BYTES) {
     return jsonResponse({ ok: false, error: bytes.byteLength ? 'file_too_large' : 'empty_file' }, 400, PUBLIC_PRIVATE_HEADERS);
   }
-  await env.APWA_KV.put(`logo-original:${slugifyLogo(verified.company, verified.sponsorId)}`, bytes, { metadata: { ext } });
+  await env.APWA_KV.put(`logo-original:${slugifyLogo(verified.company, verified.sponsorId)}`, bytes, { metadata: { ext, company: logoCompany(verified.company), at: nowMs } });
   return jsonResponse({ ok: true }, 200, PUBLIC_PRIVATE_HEADERS);
 }
 

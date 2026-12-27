@@ -1,6 +1,6 @@
 // Writes sponsors.json: the Confirmed, Paid and Thanked sponsors for each luncheon (by Square event ID), read from the
 // Sponsors tab of the Sponsors List Sheet through the check-in web app (op sp-list, board passphrase).
-// The table tents print them as "Thank you to our sponsors". Company names only; nothing else leaves the Sheet.
+// The table tents print them as "Thank you to our sponsors". Company names and the public address of an uploaded logo; nothing else leaves the Sheet.
 //   node sponsors.mjs          needs ATTENDEES_PASSPHRASE; keeps the old sponsors.json if anything goes wrong
 import fs from 'node:fs';
 import path from 'node:path';

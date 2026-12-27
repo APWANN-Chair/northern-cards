@@ -4,6 +4,7 @@ import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons } from './runbook.js';
 import { createEmailer } from './gmail.js';
+import { fileLogos } from './logo-library.js';
 import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak } from './speakers.js';
 import { fileInvoices } from './invoice.js';
@@ -170,7 +171,14 @@ export function createHandler(deps = {}) {
         );
       }
 
-      const work = Promise.all(tasks);
+      let work = Promise.all(tasks);
+      if (cron.startsWith('15 ')) {
+        // Last, because a large original is the heaviest thing this hour.
+        const backUp = () => fileLogos(env, effectiveDeps).catch((err) => {
+          console.error('Copying a sponsor logo to Drive failed:', err?.message || err);
+        });
+        work = work.then(backUp, async (err) => { await backUp(); throw err; });
+      }
       if (ctx && typeof ctx.waitUntil === 'function') {
         ctx.waitUntil(work);
       } else {

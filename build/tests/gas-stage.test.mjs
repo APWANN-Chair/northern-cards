@@ -71,7 +71,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
   const gs = loadGs(['checkin.gs'], s.g);
   assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
   assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
-  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'lstmpl-list', 'file-invoice', 'nope']) {
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'lstmpl-list', 'file-invoice', 'file-logo', 'nope']) {
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
@@ -448,6 +448,18 @@ test('file-invoice op: Worker key only, files in a yearly folder it makes once',
   assert.equal(post(gs, msg({ filename: 'second.pdf' })).ok, true);
   assert.deepEqual(s.log.folders.filter((f) => /Invoices/.test(f)), ['Invoices 2026-27']);
   assert.deepEqual(s.log.files.map((f) => f.folder), ['Invoices 2026-27', 'Invoices 2026-27']);
+});
+
+test('file-logo op: Worker key only, pictures only, in one Sponsor Logos folder; another day keeps both', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'send-key' } });
+  const gs = loadGs(['checkin.gs'], s.g);
+  const home = s.g.DriveApp.createFolder('Sponsors');
+  const msg = (o) => ({ op: 'file-logo', key: 'send-key', folderId: home.getId(), filename: 'A & B 2027-01-05.svg', data: 'PHN2Zy8+', ...o });
+  for (const [o, error] of [[{ key: 'x' }, 'key'], [{ filename: '../a.png' }, 'filename'], [{ filename: 'a.html' }, 'filename'], [{ data: '' }, 'data']]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
+  assert.equal(post(gs, msg()).ok, true);
+  assert.equal(post(gs, msg({ filename: 'A & B 2027-05-05.png' })).ok, true);
+  assert.deepEqual(s.log.folders.filter((f) => /Logos/.test(f)), ['Sponsor Logos']);
+  assert.deepEqual(s.log.files.map((f) => f.folder), ['Sponsor Logos', 'Sponsor Logos']);
 });
 
 test('the Worker sends through the same check-in web app as officers.yml', () => {

@@ -95,4 +95,7 @@ test('sp-list (passphrase only): confirmed, paid and thanked sponsors per lunche
   assert.deepEqual(w.post({ op: 'sp-list' }), { ok: false, error: 'key' });
   const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
   assert.deepEqual(w.post({ op: 'sp-list', key }), { ok: true, sponsors: { EV2: ['Ray Engineering', '=Odd Co'], EV1: ['Old Co'] } });
+  w.rows()[1][C.Logo] = 'https://apwann.org/api/public/logos/ray.png?v=1';
+  w.rows()[2][C.Logo] = 'Received by email';
+  assert.deepEqual(w.post({ op: 'sp-list', key }).sponsors.EV2, [{ name: 'Ray Engineering', logoUrl: 'https://apwann.org/api/public/logos/ray.png?v=1' }, '=Odd Co']);
 });

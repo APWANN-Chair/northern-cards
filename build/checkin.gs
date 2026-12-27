@@ -93,6 +93,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileInvoice_(b); });
   }
+  if (b.op === 'file-logo') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return fileLogo_(b); });
+  }
   if (b.op === 'sp-list') {   // for the table tents (build/sponsors.mjs): the only thing the passphrase opens
     if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return out_({ ok: true, sponsors: spList_() });
@@ -417,7 +421,8 @@ function spList_() {
   for (let i = 1; i < v.length; i++) {
     const ev = String(v[i][SP_C['Event ID']] || '').trim(), co = String(v[i][SP_C.Company] || '').replace(/^'/, '').trim();
     if (!ev || !co || ['Confirmed', 'Paid', 'Thanked'].indexOf(String(v[i][SP_C.Status]).trim()) < 0) continue;
-    (out[ev] = out[ev] || []).push(co);
+    const logo = String(v[i][SP_C.Logo] || '').trim();
+    (out[ev] = out[ev] || []).push(/^https:\/\//.test(logo) ? { name: co, logoUrl: logo } : co);
   }
   return out;
 }
@@ -890,7 +895,19 @@ function fileInvoice_(b) {
   if (!/^\d{4}-\d{2}$/.test(year)) return { ok: false, error: 'year' };
   if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'data' };
   const type = /\.pdf$/.test(name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  const home = DriveApp.getFolderById(String(b.folderId || '')), title = 'Invoices ' + year;
+  return fileIn_(b.folderId, 'Invoices ' + year, name, type, data);
+}
+// Keeps a sponsor's logo in the Sponsor Logos folder, next to the invoices. The name has the upload date, so older logos stay.
+function fileLogo_(b) {
+  const name = String(b.filename || ''), data = String(b.data || '');
+  const ext = (/^[A-Za-z0-9 .&()-]{1,120}\.(png|jpe?g|webp|svg)$/.exec(name) || [])[1];
+  if (!ext) return { ok: false, error: 'filename' };
+  if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'data' };
+  return fileIn_(b.folderId, 'Sponsor Logos', name, { png: 'image/png', webp: 'image/webp', svg: 'image/svg+xml' }[ext] || 'image/jpeg', data);
+}
+// Saves a file in a folder (made when missing) inside the given one; the same file name replaces the earlier copy.
+function fileIn_(homeId, title, name, type, data) {
+  const home = DriveApp.getFolderById(String(homeId || ''));
   const found = home.getFoldersByName(title);
   const folder = found.hasNext() ? found.next() : home.createFolder(title);
   const old = folder.getFilesByName(name);

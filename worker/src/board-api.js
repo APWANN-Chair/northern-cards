@@ -188,9 +188,9 @@ async function handlePostCheckin(request, auth, env, deps) {
   }, res.ok === false ? (res.status || 400) : 200);
 }
 
-/** The upload link for a confirmed sponsor whose logo has not been uploaded; '' for anyone else. */
+/** The link where a confirmed sponsor's logo is uploaded or replaced; '' for anyone else. */
 async function sponsorLogoLink(r, env, deps) {
-  if (!['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status])) || /^https:/i.test(stripQuote(r[SP_C.Logo]))) return '';
+  if (!['Confirmed', 'Paid', 'Thanked'].includes(stripQuote(r[SP_C.Status]))) return '';
   return logoUploadLink(env, deps, {
     sponsorId: stripQuote(r[SP_C['Sponsor ID']]).trim(),
     company: stripQuote(r[SP_C.Company]),
