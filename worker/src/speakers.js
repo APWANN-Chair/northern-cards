@@ -135,10 +135,15 @@ export async function moveSpeakersToEvents(events, env, deps = {}) {
   return moved;
 }
 
-async function findSpeaker(speakerId, env, deps) {
+/** Every speaker on the Speakers Sheet. Throws when it cannot be read. */
+export async function listSpeakers(env, deps = {}) {
   const sheets = deps.sheets || defaultSheets;
   const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
-  return rows.slice(1).map(rowToSpeaker).find((sp) => sp.speakerId === speakerId) || null;
+  return rows.slice(1).map(rowToSpeaker);
+}
+
+async function findSpeaker(speakerId, env, deps) {
+  return (await listSpeakers(env, deps)).find((sp) => sp.speakerId === speakerId) || null;
 }
 
 /** POST /api/board/speakers/draft: starts an email to a speaker as a draft in the chapter Gmail; nothing is sent. The address comes from the Sheet, not the request. */

@@ -35,12 +35,14 @@ test('gas manifests, clasp examples, .gitignore, and stage.mjs --check are valid
   assert.match(gitignore, /^gas\/\*\/Code\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/CheckIn\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/Certificates\.gs$/m);
+  assert.match(gitignore, /^gas\/\*\/Agenda\.gs$/m);
   assert.match(gitignore, /^gas\/\*\/\.clasp\.json$/m);
 
   const checkOut = execFileSync(process.execPath, [path.join(REPO, 'gas', 'stage.mjs'), '--check'], { encoding: 'utf8' });
   assert.match(checkOut, /build\/checkin\.gs -> gas\/checkin\/CheckIn\.gs/);
   assert.match(checkOut, /build\/certificates\.gs -> gas\/certificates\/Code\.gs/);
   assert.match(checkOut, /build\/certificates\.gs -> gas\/checkin\/Certificates\.gs/);
+  assert.match(checkOut, /build\/agenda\.gs -> gas\/checkin\/Agenda\.gs/);
 });
 
 test('gas/stage.mjs copies exact sources only when not in --check mode', () => {
@@ -53,11 +55,11 @@ test('gas/stage.mjs copies exact sources only when not in --check mode', () => {
       fs.copyFileSync(path.join(REPO, t.manifest), path.join(tmp, t.manifest));
     }
     const checked = stage({ check: true, root: tmp });
-    assert.equal(checked.length, 3);
+    assert.equal(checked.length, TARGETS.length);
     for (const t of TARGETS) assert.equal(fs.existsSync(path.join(tmp, t.dest)), false, '--check does not write files');
 
     const staged = stage({ check: false, root: tmp });
-    assert.equal(staged.length, 3);
+    assert.equal(staged.length, TARGETS.length);
     for (const t of TARGETS) {
       assert.equal(fs.readFileSync(path.join(tmp, t.dest), 'utf8'), fs.readFileSync(path.join(REPO, t.src), 'utf8'));
     }
@@ -72,7 +74,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
   const gs = loadGs(['checkin.gs'], s.g);
   assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
   assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
-  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'lstmpl-list', 'file-invoice', 'file-logo', 'nope']) {
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'lstmpl-list', 'file-invoice', 'file-logo', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
