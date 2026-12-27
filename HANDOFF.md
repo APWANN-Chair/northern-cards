@@ -164,7 +164,7 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 ### Google Drive & Sheets sharing
 
 - **Share `APWA PDH Certificates` Drive folder (Viewer):** In Google Drive (`APWANN.Chair@gmail.com`), share the **`APWA PDH Certificates`** folder with the Google Service Account email from `GOOGLE_SA_KEY` using **Viewer** access. The Worker needs read access to this folder to stream PDH certificate PDFs privately through `/api/public/pdh/pdf` (with per-recipient email ownership checks and R2 caching keyed by `drive_file_id`).
-- **Share the `Speakers` Google Sheet (Editor):** Share the branch's Speakers Sheet (`SPEAKERS_SHEET_ID`) with the Google Service Account email as **Editor** so `/speak/` submissions, `/board/#speakers` status/luncheon updates, and approved public topic allowlisting persist cleanly.
+- **`APWA Speakers` Google Sheet:** In the chapter's **Speaker Presentations** Drive folder, already shared with the Google Service Account as **Editor**. It holds `/speak/` submissions and `/board/#speakers` updates (`Speakers` tab) and the approved public topics (`Approved Topics` tab). Uploaded headshots are kept in Cloudflare KV and shown only on the board.
 
 ### Config & secrets (`wrangler.toml` / Worker Secrets / GAS Script Properties)
 

@@ -97,7 +97,7 @@ export async function handlePublicSpeakTopics(request, env, deps = {}) {
 
 /**
  * POST /api/public/speak: validates speaker proposal + optional <=200KB PNG/JPEG headshot,
- * stores headshot in APWA_R2 under `speakers/${speakerId}.png`, records proposal via RosterLock,
+ * stores headshot in KV under `speakers/${speakerId}.png`, records proposal via RosterLock,
  * and emails Chair (Reply-To speaker) when SES emailer is configured.
  */
 export async function handlePublicSpeak(request, env, deps = {}) {
@@ -148,8 +148,8 @@ export async function handlePublicSpeak(request, env, deps = {}) {
     if (!isPng && !isJpeg) {
       return jsonResponse({ ok: false, error: 'invalid_headshot_format' }, 400);
     }
-    if (!env?.APWA_R2) {
-      return jsonResponse({ ok: false, error: 'r2_unconfigured' }, 503);
+    if (!env?.APWA_KV) {
+      return jsonResponse({ ok: false, error: 'headshot_unconfigured' }, 503);
     }
     headshotBytes = decoded.bytes;
     headshotMime = isPng ? 'image/png' : 'image/jpeg';
@@ -159,9 +159,7 @@ export async function handlePublicSpeak(request, env, deps = {}) {
   let headshotKey = '';
   if (headshotBytes) {
     headshotKey = `speakers/${speakerId}.png`;
-    await env.APWA_R2.put(headshotKey, headshotBytes, {
-      httpMetadata: { contentType: headshotMime },
-    });
+    await env.APWA_KV.put(headshotKey, headshotBytes, { metadata: { type: headshotMime } });
   }
 
   const preferredMonthsRaw = Array.isArray(body.preferredMonths)
@@ -248,6 +246,7 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
   for (let i = 1; i < spkRows.length; i++) {
     const sp = rowToSpeaker(spkRows[i]);
     if (!sp.speakerId && !sp.name) continue;
+    if (sp.headshotKey) sp.headshotUrl = `/api/board/speakers/headshot?id=${encodeURIComponent(sp.speakerId)}`;
     speakers.push(sp);
   }
 
@@ -274,6 +273,17 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     statuses: SPK_STATUSES,
     r2PublicBase: String(env?.R2_PUBLIC_BASE || '').trim(),
   }, 200, BOARD_HEADERS);
+}
+
+/** GET /api/board/speakers/headshot?id=SPK-...: the uploaded headshot. Board only. */
+export async function handleGetBoardSpeakerHeadshot(url, env) {
+  const id = /^SPK-[a-z0-9]{1,40}$/i.exec(url.searchParams.get('id') || '')?.[0];
+  const saved = id ? await env?.APWA_KV?.getWithMetadata(`speakers/${id}.png`, 'arrayBuffer') : null;
+  if (!saved?.value) return jsonResponse({ ok: false, error: 'missing' }, 404, BOARD_HEADERS);
+  const type = saved.metadata?.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  return new Response(saved.value, {
+    headers: { ...BOARD_HEADERS, 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' },
+  });
 }
 
 /**

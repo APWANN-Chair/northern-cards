@@ -22,6 +22,7 @@ import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
 import {
+  handleGetBoardSpeakerHeadshot,
   handleGetBoardSpeakers,
   handlePostBoardSpeakerKit,
   handlePostBoardSpeakerStatus,
@@ -1006,6 +1007,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/speakers' && request.method === 'GET') {
     return handleGetBoardSpeakers(env, deps);
+  }
+  if (path === '/api/board/speakers/headshot' && request.method === 'GET') {
+    return handleGetBoardSpeakerHeadshot(url, env);
   }
   if (path === '/api/board/speakers/status' && request.method === 'POST') {
     return handlePostBoardSpeakerStatus(request, auth, env, deps);

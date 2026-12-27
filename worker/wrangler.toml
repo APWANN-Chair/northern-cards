@@ -17,7 +17,7 @@ JOBS_ORIGIN = "https://apwann-chair.github.io/apwa-nn-jobs-board"
 CHECKIN_SHEET_ID = "1qJgdiyGR8y0LRa0UboV7UNMiLTg_xjlleGPmR8AGEtY"
 MEMBERS_SHEET_ID = "1Ha6D1zCwZEp1rypwvt-6jpFk8ejrT2jIsUtbneHSN6c"
 SPONSORS_SHEET_ID = "1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA"
-SPEAKERS_SHEET_ID = ""
+SPEAKERS_SHEET_ID = "104VwooOVZlx1jHqg-ADKqAjZbFbXi73ocTI3XSjQ2Ck"
 # Phase 3 & Phase 5 officer, venue, sponsor, and social handoff vars (set here or override in Cloudflare Worker dashboard):
 CHAIR_EMAIL = "apwann.chair@gmail.com"
 TREASURER_EMAIL = "apwann.treasurer@gmail.com"
