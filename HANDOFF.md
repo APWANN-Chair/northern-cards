@@ -21,13 +21,13 @@ For each Google and GitHub account, before handing over:
 | Secret | What it is | How to replace it |
 |---|---|---|
 | `SQUARE_TOKEN` | Square access token, read-only use (orders, payments, customers) | Square Developer dashboard > the app > Credentials > Production access token. Paste the new value into the secret. Needed again if the Square account owner changes or the token is revoked |
-| `ATTENDEES_PASSPHRASE` | The passphrase board members type to open the Attendees tab | Pick a new one each term, update the secret, and tell the board. The attendee list re-encrypts on the next hourly build |
+| `ATTENDEES_PASSPHRASE` | Lets the build read the sponsor list for the table tents. Nobody types it; the board signs in by email instead | Make a long random one each term and put the same value in the script property below |
 
 **Script properties** (script.google.com > **APWA Check-In** > Project Settings > Script properties):
 
 | Property | What it is | How to replace it |
 |---|---|---|
-| `ATTENDEES_PASSPHRASE` | The same board passphrase as the GitHub secret | Change it together with the GitHub secret |
+| `ATTENDEES_PASSPHRASE` | The same value as the GitHub secret. It only reads the sponsor list | Change it together with the GitHub secret |
 | `SPONSOR_EMAIL` | The sponsor contact (optional) | Type the new address |
 | `TURNSTILE_SECRET` | Cloudflare Turnstile secret key for the forms' spam check (optional; deleting it turns the check off) | Cloudflare dashboard > Turnstile > APWA forms: copy the secret key (or make a new one there) and paste it into the property. Never put it in the repository |
 
@@ -43,7 +43,7 @@ For each Google and GitHub account, before handing over:
 - [ ] **Feedback:** the **Feedback** and **Feedback summary** tabs in Luncheon Registration keep every response; nothing to change.
 - [ ] **PDH certificates** (menu **APWA PDH**, which runs top to bottom in the order you use it: set up, prepare and make certificates, sponsor thank-you, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
 - [ ] **Email wording:** the certificate email message on PDH Settings, and the new chair's Gmail signature in APWANN.Chair (Gmail > Settings > Signature; the drafts use it).
-- [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above). It opens the **Board page** (`/board/`: Sponsors, Feedback and Attendees), so everyone needs the new one there.
+- [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above), in both places. Nobody on the board needs to know it.
 - [ ] **List Sender:** the program is in a private GitHub repository. Give the new chair access (see 4).
 
 ## 4. List Sender

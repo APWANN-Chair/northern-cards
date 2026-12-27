@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { world } from './sponsors.test.mjs';
 
 const SP = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked'];
 const FB = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
 const at = s => new Date(s);
 const sp = (co, ev, status, d) => [at(d), co, 'Pat', co.toLowerCase().replace(/\W/g, '') + '@x.com', '775-555-0100', 'March 2027 luncheon', ev, status, '', '', 'note', ''];
-const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
-const W = tabs => world(tabs, { props: { ATTENDEES_PASSPHRASE: 'pw' } });
+const key = 'worker-key';
+const W = tabs => world(tabs, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: key } });
 
-test('board ops need the passphrase', () => {
+test('board ops need the Worker key', () => {
   const w = W({ Sponsors: [SP, sp('Ray', 'm202703', 'Inquiry', '2026-12-01T10:00:00Z')] });
   for (const op of ['sp-board', 'fb-board', 'sp-status']) assert.deepEqual(w.post({ op }), { ok: false, error: 'key' });
   assert.deepEqual(w.post({ op: 'sp-status', key: 'bad', status: 'Paid' }), { ok: false, error: 'key' });

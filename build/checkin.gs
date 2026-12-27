@@ -1,12 +1,13 @@
 // APWA Northern Branch - shared check-in for the cards app (Attendees tab).
 // Paste this whole file into a new project at script.google.com (signed in as the chapter account),
 // or into the Sheet's Extensions > Apps Script. Either works; it opens the Sheet by its ID.
-// Setup: Project Settings > Script properties > add ATTENDEES_PASSPHRASE = the board passphrase.
+// Setup: Project Settings > Script properties > add ATTENDEES_PASSPHRASE (same as the GitHub secret; it only reads
+// the sponsor list for the table tents) and DRAFT_API_KEY (same as the Worker secret; everything else needs it).
 // Optional script properties: SPONSOR_EMAIL (the sponsor contact) and TURNSTILE_SECRET (the Cloudflare Turnstile
 // secret key: turns on the spam check of the public forms; see FORM_MIN_MS below and README: Spam check).
 // Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
-// Only requests that prove they know the board passphrase are accepted, except the listserv sign-up
-// (join page on the cards site), which anyone can use and which always confirms by email first.
+// Requests need one of those keys, except the public forms on the site: the listserv sign-up (always confirmed
+// by email first), the sponsor inquiry and the luncheon feedback.
 // In Apps Script this lives in the "APWA Check-In" project at script.google.com (My Projects), in the file named Code.gs.
 // After pasting a newer copy of this file: Deploy > Manage deployments > pencil > Version: New version > Deploy.
 // That keeps the same web app address, so checkin_url in officers.yml does not change.
@@ -33,8 +34,7 @@ function keyOk_(k) {
   if (!p || !k) return false;
   return constEq_(sha256Hex_('apwa-checkin:' + p), String(k));
 }
-function draftKeyOk_(k) { return keyOk_(k) || sendKeyOk_(k); }
-// Sending needs the Worker's own key: the board passphrase is not enough.
+// Everything that reads or changes chapter data needs the Worker's own key: the passphrase is not enough.
 function sendKeyOk_(k) {
   const p = PropertiesService.getScriptProperties().getProperty('DRAFT_API_KEY') || '';
   if (!p || typeof k !== 'string' || !k) return false;
@@ -70,7 +70,7 @@ function handle_(e) {
   if (b.op === 'sp-inquire') return locked_(function () { return spInquire_(b); });   // public: sponsor inquiry form
   if (b.op === 'fb-send') return locked_(function () { return fbSend_(b); });          // public: luncheon feedback form
   if (b.op === 'draft-email') {
-    if (!draftKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return draftEmail_(b); });
   }
   if (b.op === 'send-email') {
@@ -89,9 +89,12 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileInvoice_(b); });
   }
-  if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
+  if (b.op === 'sp-list') {   // for the table tents (build/sponsors.mjs): the only thing the passphrase opens
+    if (!keyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return out_({ ok: true, sponsors: spList_() });
+  }
+  if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
-  if (b.op === 'sp-list') return out_({ ok: true, sponsors: spList_() });   // for the table tents (build/attendees.mjs)
   if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });   // the Board page (cards site /board/)
   if (b.op === 'fb-board') return out_({ ok: true, luncheons: fbBoard_() });
   const lock = LockService.getScriptLock();
@@ -565,7 +568,7 @@ function fbNotify_(email, name, lunch, overall, comment, topics) {
       'To answer, press Reply on the board page: https://apwann.org/board/#feedback'].join('\n') });
 }
 
-// ---- Gmail draft op (authenticated: board passphrase OR DRAFT_API_KEY) ---------------------------
+// ---- Gmail draft op (authenticated: DRAFT_API_KEY only) ------------------------------------------
 // Creates or updates a Gmail draft in the deploying account (APWANN.Chair@gmail.com). Never sends email.
 // When eventKey is provided, stores DRAFT_ID_<eventKey> in Script Properties so regenerating updates in place.
 function draftEmail_(b) {
