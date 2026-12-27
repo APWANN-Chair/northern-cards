@@ -44,10 +44,12 @@ const officers = [];
 for (const [i, raw] of cfg.officers.entries()) {
   const o = {
     name: str(raw.name), cred: str(raw.credentials), role: str(raw.role), org: str(raw.company),
-    addr: str(raw.address), tel: str(raw.phone), email: str(raw.email),
+    addr: str(raw.address), tel: str(raw.phone), email: str(raw.email), photo: str(raw.photo),
   };
   for (const k of ['name', 'role', 'email']) if (!o[k]) throw new Error('officers.yml: officer #' + (i + 1) + ' is missing ' + k);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error('officers.yml: ' + o.name + ' has an email that does not look right: ' + o.email);
+  if (o.photo && !/^assets\/officers\/[a-z0-9-]+\.(?:png|jpg|webp)$/.test(o.photo)) throw new Error('officers.yml: ' + o.name + ' has a photo that should look like assets/officers/first-last.png: ' + o.photo);
+  if (o.photo && !fs.existsSync(path.join(ROOT, o.photo))) throw new Error('officers.yml: the photo for ' + o.name + ' was not found: ' + o.photo);
   o.slug = slugify(o.name);
   if (seen.has(o.slug)) throw new Error('officers.yml: two officers have the same name: ' + o.name);
   seen.add(o.slug);
@@ -161,7 +163,7 @@ const page = read('build/template.html')
   .replace('/*OFFICERS*/[]', () => json(pub))
   .replace('/*EVENTS*/[]', () => json(pageEvents));
 writeIfChanged('index.html', page);
-writeIfChanged('build/card-image.out.html', read('build/card-image.html').replace('/*OFFICERS*/[]', () => json(pub)));
+writeIfChanged('build/card-image.out.html', read('build/card-image.html').replace('/*OFFICERS*/[]', () => json(pub.map(({ photo, ...o }) => o))));   // no photos on the card images
 writeIfChanged('build/officers.out.json', JSON.stringify(officers.map(o => ({ slug: o.slug, name: o.name, vcard: o.vcard })), null, 2) + '\n');
 
 // ---- register/ : the green Register QR code points here; it forwards to the next event ----
@@ -210,7 +212,7 @@ writeIfChanged('sponsor/logo/index.html', withTurnstile(read('build/sponsor-logo
 
 // ---- offline service worker ----
 // board/ is cached non-fatally on install when reachable (so public visitors behind Cloudflare Access never fail SW install).
-const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png'];
+const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png', ...officers.map(o => o.photo).filter(Boolean)];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
 const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
 for (const f of core) if (f !== './' && f !== 'index.html' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));

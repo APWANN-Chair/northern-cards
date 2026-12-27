@@ -5,6 +5,7 @@
 #
 # - Officers appear in this order, as tabs on the page.
 # - Leave a line as "" if it doesn't apply (for example no phone number).
+# - photo is optional: a small square picture in assets/officers/, shown on the officer's button on the home page.
 # - Each person's personal link is their name in lowercase with dashes,
 #   for example https://apwann.org/#kelly-dustin
 
@@ -42,6 +43,7 @@ officers:
     phone: "(775) 200-3912"
     email: "Randy.Rice@RedwoodMaterials.com"
     access_email: "rrice7423@gmail.com"
+    photo: "assets/officers/randall-rice.png"
 
   - name: "Kelly Dustin"
     credentials: "PG, CEM"
