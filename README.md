@@ -78,6 +78,15 @@ Board members open https://apwann.org/board/ on their phone (add it to the home 
 - **Attendees:** the attendee list and luncheon check-in (see Attendees tab above). The last copy opens with no signal.
 - **Privacy:** nothing is stored in the repository or on the public site. The page asks the Cloudflare Worker, which answers only signed-in officers. The check-in web app (`checkin.gs`) refuses requests without the Worker's own key.
 
+## Board meeting agendas
+
+On the board page's **Agenda** tab, pick the meeting date (the first Thursday is filled in) and press **Make agenda**. It makes a Google Doc in the chapter's agendas folder with the dates, a luncheon table, each officer's monthly duties with due dates, and a short report section for each officer.
+
+- **Luncheon table:** speakers marked **Scheduled** and sponsors marked **Confirmed**, **Paid** or **Thanked** fill in by month, and **Still needed** says what is missing. A month with a Square event uses its topic and speaker until someone is on the Speakers tab. **Update luncheons** refreshes only this table; the rest of the document is never touched. Words typed in the table stay unless the website has something different for that cell.
+- **Carried over from the last agenda:** action items with nothing in the **Done** column, the **Future ideas** list, and anything typed in the luncheon table for a coming month. Keep those headings and the tables' first rows as they are: they are how the script finds them.
+- **Due dates** come from the meeting and luncheon dates and move off weekends and federal holidays. The duties are listed in `worker/src/agenda.js`; the document is drawn by `build/agenda.gs`, in the **APWA Check-In** project as **`Agenda`** (the automatic deploy puts it there).
+- **New fiscal year's folder:** set the script property `AGENDAS_FOLDER_ID` in APWA Check-In to the new Drive folder's ID (the last part of its link). Without it, agendas keep going to the FY26-27 folder.
+
 ## Archiving past events
 
 In the Luncheon Registration Sheet, **APWA PDH > Archive a past event...** moves one event's rows from the **Attendees**, **Check-ins** and **Certificates** tabs into its own Google Sheet, named by date (for example `2026-12-17 December Luncheon`), in a **Luncheon Archive** folder next to the Sheet. Rows are removed only after the copy is checked. An event can be archived from two days after it was held; archive it after its certificates are made. Running it again for the same event adds to the same Sheet. To find someone, search Drive for their name or email.
@@ -88,7 +97,7 @@ Two Apps Script projects belong to the chapter account (**APWANN.Chair@gmail.com
 
 | Project in My Projects | Attached to | Gets this file (open the Raw link, Ctrl+A, Ctrl+C) | Its code starts with | After pasting |
 | --- | --- | --- | --- | --- |
-| **APWA Check-In** | nothing (standalone, deployed as the check-in web app) | `build/checkin.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/checkin.gs), in `CheckIn.gs`. It also holds a second file, `Certificates`: a copy of `build/certificates.gs`, for the board page's Certificates tab | `// APWA Northern Branch - shared check-in for the cards app` | Save, pick **setup** and click **Run**, then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy** |
+| **APWA Check-In** | nothing (standalone, deployed as the check-in web app) | `build/checkin.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/checkin.gs), in `CheckIn.gs`. It also holds a second file, `Certificates`: a copy of `build/certificates.gs`, for the board page's Certificates tab, and a third, `Agenda`: `build/agenda.gs`, for its Agenda tab | `// APWA Northern Branch - shared check-in for the cards app` | Save, pick **setup** and click **Run**, then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy** |
 | **PDH Certificate** | the **Luncheon Registration** Sheet (the check-in Sheet) | `build/certificates.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/certificates.gs) | `// APWA Northern Branch - PDH certificates of attendance` | Save, then reload the Luncheon Registration Sheet (the **APWA PDH** menu is still there) |
 
 **When a file changes in this repository, update only that project:**

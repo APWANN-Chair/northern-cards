@@ -9,6 +9,7 @@ export const TARGETS = [
   { name: 'certificates', src: 'build/certificates.gs', dest: 'gas/certificates/Code.gs', manifest: 'gas/certificates/appsscript.json' },
   // The board page's Certificates tab reaches the same code through the check-in web app.
   { name: 'checkin-certificates', src: 'build/certificates.gs', dest: 'gas/checkin/Certificates.gs', manifest: 'gas/checkin/appsscript.json' },
+  { name: 'checkin-agenda', src: 'build/agenda.gs', dest: 'gas/checkin/Agenda.gs', manifest: 'gas/checkin/appsscript.json' },
 ];
 
 /** Validate source scripts and Apps Script manifests, then copy staged files unless check=true. */
