@@ -1214,19 +1214,23 @@ async function showPromo(){
         +'<textarea class="cap" id="pcap-'+i+'" rows="5">'+esc(c.caption)+'</textarea>'
         +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
         +'<button type="button" class="act" data-pli="'+i+'">Post on my LinkedIn</button>'
-        +(c.squareUrl||c.linkedinUrl?'<a class="act" href="'+esc(c.squareUrl||c.linkedinUrl)+'" download>Download Picture</a>':'')
         +'<button type="button" class="act" data-pcopy="'+i+'">Copy Caption</button>'
         +'<button type="button" class="act" data-pdraft="'+i+'">Create Chapter Email Draft</button>'
         +'</div><p class="small" id="pmsg-'+i+'" style="min-height:1.2em"></p></div>';
     }).join('')
   );
-  // LinkedIn takes the text in the address, and makes the picture from the link in it. Nothing posts by itself.
+  // A link preview is only a thumbnail in the feed; an uploaded photo is full width. LinkedIn can't be handed a photo, so
+  // the picture is downloaded, the caption copied, and the steps shown. Nothing posts by itself.
   document.querySelectorAll('button[data-pli]').forEach(btn=>btn.onclick=()=>{
-    const i=+btn.dataset.pli,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
-    const caption=ta?ta.value:cards[i].caption;
-    copyText(caption);   // in case LinkedIn opens an empty post
-    window.open('https://www.linkedin.com/feed/?shareActive=true&text='+encodeURIComponent(caption),'_blank','noopener');
-    m.className='small';m.textContent='LinkedIn adds a picture from the link after a few seconds. If the post is empty, paste: the caption is copied. For the largest picture, use Download Picture and start with Photo in LinkedIn.';
+    const i=+btn.dataset.pli,c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
+    const pic=c.squareUrl||c.linkedinUrl;
+    copyText(ta?ta.value:c.caption);
+    if(pic){
+      const a=document.createElement('a');a.href=pic;a.download=pic.split('/').pop();
+      document.body.appendChild(a);a.click();a.remove();
+    }
+    window.open('https://www.linkedin.com/feed/','_blank','noopener');
+    m.className='small';m.textContent=(pic?'Picture downloaded and caption copied. In LinkedIn: 1) click Photo under "Start a post", 2) choose '+pic.split('/').pop()+' from Downloads and click Next, 3) paste the caption (Ctrl+V), 4) Post.':'Caption copied. In LinkedIn, start a post and paste it (Ctrl+V).');
   });
   document.querySelectorAll('button[data-pcopy]').forEach(btn=>btn.onclick=async()=>{
     const i=+btn.dataset.pcopy,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
