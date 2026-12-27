@@ -123,7 +123,7 @@ async function readPdhIndexRows(env, deps = {}) {
 /**
  * POST /api/public/pdh: enforces bot/Turnstile/KV rate limits and sends a 15-min signed
  * magic link via SES if matching certificates exist. Always returns 200 { ok: true }
- * after validation so email existence is never enumerated.
+ * after validation so email existence is never enumerated (503 for everyone if the secret or email sending is missing).
  */
 export async function handlePdhRequest(request, env, deps = {}) {
   if (request.method !== 'POST') {
@@ -151,7 +151,8 @@ export async function handlePdhRequest(request, env, deps = {}) {
   const secret = resolvePdhSecret(env, deps);
   const sendEmail = resolveSendEmail(env, deps);
   if (!secret || !sendEmail) {
-    return jsonResponse({ ok: true }, 200);
+    // Same answer for every address, so it gives nothing away about who has certificates.
+    return jsonResponse({ ok: false, error: 'pdh_unconfigured' }, 503);
   }
 
   const rows = await readPdhIndexRows(env, deps);
