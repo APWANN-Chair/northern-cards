@@ -2063,7 +2063,7 @@ async function showSpeakers(){
 
 // ---- Certificates (PDH). The rows are the Certificates tab of the Luncheon Registration Sheet; Google makes the PDFs and Gmail drafts ----
 let CERT=null;   // what the tab shows; typed keeps unsaved fields while it is redrawn
-const certNew=()=>({ev:'',data:null,typed:{},open:{},edit:'',msg:'',err:'',problems:[],busy:false,run:null});
+const certNew=()=>({ev:'',data:null,typed:{},open:{},edit:'',at:'',msg:'',err:'',problems:[],busy:false,run:null});
 const certDay=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'No date';
 const certN=(n,one,many)=>n+' '+(n===1?one:many||one+'s');
 const certTodo=d=>(d.people||[]).filter(p=>!p.status&&!p.problem);
@@ -2080,13 +2080,18 @@ const certVal=(st,id,saved)=>id in st.typed?st.typed[id]:saved==null?'':String(s
 function certField(st,id,label,saved,type,attrs){
   return '<label>'+label+'<input type="'+(type||'text')+'" id="'+id+'" value="'+esc(certVal(st,id,saved))+'"'+(attrs?' '+attrs:'')+(st.busy?' disabled':'')+'></label>';
 }
-const CERT_HRS='step="0.25" min="0.25" max="8"';
+const CERT_HRS='step="0.25" min="0" max="8"';
+const certHrs=v=>String(v).trim()===''?'':Number(v);   // blank is refused; 0 is allowed
+function certSaid(st){
+  return (st.busy&&!st.run?'<p class="small" role="status">Working…</p>':'')+(st.err?'<p class="err" role="alert">'+esc(st.err)+'</p>':'')+(st.msg?'<p class="notice" role="status">'+esc(st.msg)+'</p>':'')
+    +(st.problems.length?'<p class="err">Not made: '+st.problems.map(esc).join('; ')+'</p>':'');
+}
 function certPersonHtml(st,p,i,kind){
   const btn=(what,label)=>'<button class="act" data-do="'+what+'" data-i="'+i+'"'+(st.busy?' disabled':'')+'>'+label+'</button>';
   if(st.edit&&st.edit===p.rowKey)return '<div class="sp ct-'+kind+'"><div class="ct">'+certField(st,'ct-e-name','Name on the certificate',p.name)+certField(st,'ct-e-email','Email',p.email,'email')
-    +certField(st,'ct-e-topic','Topic',p.topic)+'<div class="ct-2">'+certField(st,'ct-e-pdh','PDH hours',p.pdh||'','number',CERT_HRS)+'</div></div>'
-    +'<div class="b">'+btn('save','Save')+btn('cancel','Cancel')+'</div></div>';
-  const ev=st.data.event,own=[p.pdh&&p.pdh!==ev.pdh?p.pdh+' PDH':'',p.topic&&p.topic!==ev.topic?'Topic: '+p.topic:''].filter(Boolean).join(' · ');
+    +certField(st,'ct-e-topic','Topic',p.topic)+'<div class="ct-2">'+certField(st,'ct-e-pdh','PDH hours',p.pdh,'number',CERT_HRS)+'</div></div>'
+    +'<div class="b">'+btn('save','Save')+btn('cancel','Cancel')+'</div>'+(st.at==='edit'?certSaid(st):'')+'</div>';
+  const ev=st.data.event,own=[p.pdh!=null&&p.pdh!==ev.pdh?p.pdh+' PDH':'',p.topic&&p.topic!==ev.topic?'Topic: '+p.topic:''].filter(Boolean).join(' · ');
   return '<div class="sp ct-'+kind+'"><div class="co">'+esc(p.name||'(no name)')+'</div><div class="mt">'+(p.email?esc(p.email):'')+(own?(p.email?' · ':'')+esc(own):'')+'</div>'
     +(kind==='check'||kind==='ready'?(p.problem?'<span class="badge-warn">Cannot be made: '+esc(p.problem)+'</span> ':'')+(!p.emailOk?'<span class="badge-warn">'+(p.email?'Email looks wrong':'No email')+'</span>':''):'')
     +(p.note&&kind!=='done'?'<div class="mt note">'+esc(p.note)+'</div>':'')
@@ -2095,8 +2100,7 @@ function certPersonHtml(st,p,i,kind){
 }
 function certHtml(st){
   const d=st.data,off=st.busy?' disabled':'';
-  const said=(st.busy&&!st.run?'<p class="small" role="status">Working…</p>':'')+(st.err?'<p class="err" role="alert">'+esc(st.err)+'</p>':'')+(st.msg?'<p class="notice" role="status">'+esc(st.msg)+'</p>':'')
-    +(st.problems.length?'<p class="err">Not made: '+st.problems.map(esc).join('; ')+'</p>':'');
+  const near=certSaid(st),said=st.at?'':near;   // next to the button that was pressed
   if(!d)return st.busy?'<p class="small">Loading certificates…</p>':said+'<div class="b"><button class="act" data-do="reload">Try again</button></div>';
   if(!d.events.length)return said+'<p class="addr">No one is checked in for a luncheon yet. Tick people on the Attendees tab, then come back here.</p>';
   let out='<div class="ct"><label>Luncheon<select id="ct-ev"'+off+'>'+d.events.map(e=>'<option value="'+esc(e.id)+'"'+(e.id===st.ev?' selected':'')+'>'+esc(certDay(e.date)+' · '+e.name+' · '+(e.rows?e.made+' made, '+e.left+' to do':e.checkedIn+' checked in'))+'</option>').join('')+'</select></label></div>';
@@ -2123,7 +2127,7 @@ function certHtml(st){
     const pres=certVal(st,'ct-a-kind','walkin')==='presenter';
     out+='<details data-open="add"'+(st.open.add?' open':'')+'><summary>Add someone: missed, walk-in or presenter</summary><div class="ct"><label>Who<select id="ct-a-kind"'+off+'><option value="walkin">Attendee (missed or walk-in)</option><option value="presenter"'+(pres?' selected':'')+'>Presenter</option></select></label>'
       +certField(st,'ct-a-name','Name on the certificate',pres?ev.speaker:'')+certField(st,'ct-a-email','Email','','email')+certField(st,'ct-a-topic','Topic',ev.topic)
-      +'<div class="ct-2">'+certField(st,'ct-a-pdh','PDH hours',ev.pdh,'number',CERT_HRS)+'</div><button class="go" data-do="add"'+off+'>Add</button></div></details>';
+      +'<div class="ct-2">'+certField(st,'ct-a-pdh','PDH hours',ev.pdh,'number',CERT_HRS)+'</div><button class="go" data-do="add"'+off+'>Add</button>'+(st.at==='add'?near:'')+'</div></details>';
   }else out+=said;
   return out+'<div class="b"><button class="act" data-do="reload"'+off+'>Reload the list</button></div>';
 }
@@ -2131,6 +2135,7 @@ const certErr=e=>e.status===401?'Access session expired. Reload the page to sign
 const certForget=(st,prefix)=>Object.keys(st.typed).forEach(k=>{if(k.startsWith(prefix))delete st.typed[k]});
 // One request. Every answer carries the whole list again.
 async function certAsk(st,fields){
+  st.at=fields.do==='save'?'edit':fields.do==='add'?'add':'';
   st.busy=true;st.err='';st.msg='';st.problems=[];certDraw(st);
   let j=null;
   try{
@@ -2161,20 +2166,20 @@ async function certMake(st){
 }
 async function certDo(st,what,i){
   const p=st.data&&st.data.people&&st.data.people[i],who=p?{row:p.row,rowKey:p.rowKey}:{},ev=st.data&&st.data.event;
-  const person=pre=>({name:certVal(st,pre+'name',''),email:certVal(st,pre+'email',''),topic:certVal(st,pre+'topic',''),pdh:Number(certVal(st,pre+'pdh',''))});
+  const person=pre=>({name:certVal(st,pre+'name',''),email:certVal(st,pre+'email',''),topic:certVal(st,pre+'topic',''),pdh:certHrs(certVal(st,pre+'pdh',''))});
   if(what==='reload')return certAsk(st,{do:'list'});
   if(what==='stop'){if(st.run)st.run.stop=true;return certDraw(st)}
   if(st.busy)return;
-  if(what==='edit'){certForget(st,'ct-e-');st.edit=p.rowKey;Object.assign(st.typed,{'ct-e-name':p.name,'ct-e-email':p.email,'ct-e-topic':p.topic,'ct-e-pdh':String(p.pdh||ev.pdh)});return certDraw(st,'ct-e-name')}
-  if(what==='cancel'){certForget(st,'ct-e-');st.edit='';return certDraw(st)}
-  if(what==='save'){if(await certAsk(st,Object.assign({do:'save'},who,person('ct-e-')))){certForget(st,'ct-e-');st.edit='';certDraw(st)}return}
+  if(what==='edit'){certForget(st,'ct-e-');st.at=st.err=st.msg='';st.edit=p.rowKey;Object.assign(st.typed,{'ct-e-name':p.name,'ct-e-email':p.email,'ct-e-topic':p.topic,'ct-e-pdh':String(p.pdh==null?ev.pdh:p.pdh)});return certDraw(st,'ct-e-name')}
+  if(what==='cancel'){certForget(st,'ct-e-');st.edit=st.at=st.err='';return certDraw(st)}
+  if(what==='save'){if(await certAsk(st,Object.assign({do:'save'},who,person('ct-e-')))){certForget(st,'ct-e-');st.edit=st.at='';certDraw(st)}return}
   if(what==='prepare'){
-    const f={do:'prepare'};Object.keys(CERT_DETAIL).forEach(k=>{f[k]=certVal(st,CERT_DETAIL[k],ev[k])});f.pdh=Number(f.pdh);
+    const f={do:'prepare'};Object.keys(CERT_DETAIL).forEach(k=>{f[k]=certVal(st,CERT_DETAIL[k],ev[k])});f.pdh=certHrs(f.pdh);
     if(await certAsk(st,f)){certForget(st,'ct-d-');delete st.open.det;certDraw(st)}
     return;
   }
   if(what==='add'){
-    const kind=certVal(st,'ct-a-kind','walkin'),f={do:'add',kind,name:certVal(st,'ct-a-name',kind==='presenter'?ev.speaker:''),email:certVal(st,'ct-a-email',''),topic:certVal(st,'ct-a-topic',ev.topic),pdh:Number(certVal(st,'ct-a-pdh',ev.pdh))};
+    const kind=certVal(st,'ct-a-kind','walkin'),f={do:'add',kind,name:certVal(st,'ct-a-name',kind==='presenter'?ev.speaker:''),email:certVal(st,'ct-a-email',''),topic:certVal(st,'ct-a-topic',ev.topic),pdh:certHrs(certVal(st,'ct-a-pdh',ev.pdh))};
     if(await certAsk(st,f)){certForget(st,'ct-a-');certDraw(st)}
     return;
   }
@@ -2187,10 +2192,11 @@ async function certDo(st,what,i){
     return certAsk(st,{do:'approve',rows:list.map(x=>({row:x.row,rowKey:x.rowKey}))});
   }
   if(what==='make'){
+    st.at='';
     const unsaved=Object.keys(CERT_DETAIL).some(k=>certVal(st,CERT_DETAIL[k],ev[k])!==String(ev[k]==null?'':ev[k]));
     if(unsaved||st.edit){st.msg='';st.err=st.edit?'Save or cancel the person you are editing first.':'Save the luncheon details first, or reload the page to drop the change.';return certDraw(st)}
-    const list=certTodo(st.data),noMail=list.filter(x=>!x.emailOk).length,wait=st.data.waiting.length;
-    if(!confirm('Make '+certN(list.length,'certificate')+'? Drafts are saved in the chapter Gmail. Nothing is sent.'+(noMail?' '+certN(noMail,'person has','people have')+' no usable email and will get a PDF only.':'')+(wait?' '+certN(wait,'person','people')+' checked in since are not on the list yet.':'')))return;
+    const list=certTodo(st.data),noMail=list.filter(x=>!x.emailOk).length,wait=st.data.waiting.length,zero=list.filter(x=>x.pdh===0).length;
+    if(!confirm('Make '+certN(list.length,'certificate')+'? Drafts are saved in the chapter Gmail. Nothing is sent.'+(zero?' '+(zero===1?'1 shows':zero+' show')+' 0 PDH hours.':'')+(noMail?' '+certN(noMail,'person has','people have')+' no usable email and will get a PDF only.':'')+(wait?' '+certN(wait,'person','people')+' checked in since are not on the list yet.':'')))return;
     return certMake(st);
   }
 }
