@@ -115,7 +115,10 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send to Venue**, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
 - **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
 - **Sponsor thank-yous** are saved as drafts in the chapter Gmail at 9 AM the morning after the luncheon, for sponsors marked **Paid**. Review, send, then mark them Thanked. `SPONSOR_THANKS_MODE = "send"` in `worker/wrangler.toml` sends them instead (README: Sponsors).
-- **Newsletters and announcements to the full list:** use **List Sender** or the **APWA Newsletter** menu in the **APWA Members** Sheet. **Confirm & Send Batch** on `/board/#email` stays off without Amazon SES.
+- **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. **List Sender** and the **APWA Newsletter** menu in the **APWA Members** Sheet still work. Gmail allows about 500 recipients a day; the page warns from 450.
+- **What the board adds:** the chapter's Gmail signature, `Headshot` and `Signature` from the **Newsletter Images** Drive folder (linked on the **Newsletter** tab of the Sheet) beside a chair's note, and sponsor logos (uploaded ones, otherwise from its **Sponsor Logos** folder). Pictures over 200 KB go out as Drive's small copy.
+- **New jobs only:** the board remembers which jobs its last newsletter to All Members listed (KV `newsletter:jobs`); saving again within 14 days keeps the same jobs. The Sheet menu keeps its own separate list, so use one or the other.
+- **Unsubscribe link:** everyone gets the same copy, so it opens `apwann.org/join/?leave`.
 - **Bounced addresses** are not removed automatically; delete them from **APWA Members** by hand.
 - **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page answers normally but sends no link.
 - **To stop website email,** set `CHECKIN_URL = ""` in `worker/wrangler.toml` and merge.
@@ -153,10 +156,11 @@ Bulk member newsletters, ad-hoc announcements, and optional direct-to-venue head
 
 ### Board UI safety workflow (`/board/#email`)
 
-- **3-step human-in-the-loop gate:**
+- **Preview, test, draft:**
   1. **Preview** (`POST /api/board/email/preview`) renders the email inside a script-disabled `<iframe sandbox="" srcdoc="...">` and displays the exact `N recipients` count badge.
   2. **Send Test to Myself** (`POST /api/board/email/test`) unlocks after Preview and sends a single test copy only to the signed-in officer's Cloudflare Access email.
-  3. **Confirm & Send Batch** (`POST /api/board/email/send` with `{ confirmed: true, expectedCount }`) remains disabled until the officer checks *"I reviewed the preview and confirm sending to N recipients"* (which resets automatically whenever any form input changes).
+  3. **Save Draft in Chapter Gmail** (`POST /api/board/email/draft` with `{ expectedCount }`) unlocks after Preview and locks again when any form input changes. It never sends. If the list changed since the preview, it asks for a new one.
+- The Amazon SES batch route (`POST /api/board/email/send`) remains in the Worker but has no button on the board.
 - In legacy GAS passphrase mode (before Worker `/api/board` is connected), `#email` displays a notice pointing to the **APWA Newsletter** menu in the **APWA Members** Google Sheet.
 
 ## 10. Phase 5: PDH lookup, Speaker portal, and Sponsor invoicing/logos

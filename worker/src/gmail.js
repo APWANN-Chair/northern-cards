@@ -36,6 +36,7 @@ export function createGmailEmailer(env, deps = {}) {
       body: String(msg.text ?? ''),
       ...(msg.html ? { htmlBody: String(msg.html) } : {}),
       ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
+      ...(msg.inline?.length ? { inline: msg.inline } : {}),
     });
 
     await post(url, body, deps, 'send');
@@ -68,6 +69,29 @@ export function createGmailDrafter(env, deps = {}) {
       ...(msg.keep ? { keep: true } : {}),   // open an unsent draft again instead of replacing it
     }), deps, 'draft');
   };
+}
+
+/**
+ * Saves one draft addressed to the chapter with a whole list in Bcc (`op: 'bulk-draft'`); nothing is sent.
+ * `null` when the script is not set up.
+ */
+export function createGmailBulkDrafter(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  const to = String(env?.CHAIR_EMAIL || '').trim();
+  if (!url || !key || !to) return null;
+  // The script remembers the id, so the retry in post() cannot leave two drafts.
+  return ({ bcc, subject, text, html, inline }) => post(url, JSON.stringify({
+    op: 'bulk-draft', key, id: crypto.randomUUID(), to, bcc, subject, body: text, htmlBody: html, inline: inline || [],
+  }), deps, 'draft');
+}
+
+/** Reads the chapter Gmail signature and the newsletter pictures (`op: 'newsletter-kit'`); `null` when not set up. */
+export function createNewsletterKit(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  if (!url || !key) return null;
+  return ({ pictures = false, logos = [] } = {}) => post(url, JSON.stringify({ op: 'newsletter-kit', key, pictures, logos }), deps, 'signature');
 }
 
 /** Saves a file in the chapter's Drive through the same script (`op: 'file-invoice'`); `null` when it is not set up. */

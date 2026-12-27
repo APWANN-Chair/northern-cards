@@ -10,14 +10,14 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
-import { assembleNewsletter, buildAdHocEmail, resolveAudience } from './email-composer.js';
+import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, resolveAudience } from './email-composer.js';
 import {
   buildVenueEmail,
   getHeadcount,
   markHeadcountSent,
   saveHeadcount,
 } from './headcount.js';
-import { createGmailDrafter } from './gmail.js';
+import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit } from './gmail.js';
 import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
@@ -679,16 +679,30 @@ async function handlePostPromoDraft(request, auth, env, deps) {
   });
 }
 
+const usesSes = (env) => Boolean(env?.SES_ACCESS_KEY && env?.SES_SECRET_KEY);
+const LEAVE_URL = 'https://apwann.org/join/?leave';
+
+/**
+ * Builds the message. Through the chapter Gmail everyone gets the same copy, so it carries the chapter's signature and
+ * pictures and the general "leave the listserv" link; Amazon SES fills in a personal link per recipient.
+ */
 async function composeBoardEmail(body, env, deps) {
+  if (usesSes(env)) return composeMessage(body, env, deps);
+  const newsletterKit = deps.newsletterKit || createNewsletterKit(env, deps);
+  const m = await composeMessage(body, env, { ...deps, newsletterKit });
+  return { ...m, html: m.html.replaceAll('{{unsubUrl}}', LEAVE_URL), text: m.text.replaceAll('{{unsubUrl}}', LEAVE_URL) };
+}
+
+async function composeMessage(body, env, deps) {
   const mode = String(body?.mode || (body?.bodyHtml || body?.bodyText ? 'adhoc' : 'newsletter')).toLowerCase();
   if (mode === 'adhoc') {
     return {
       mode: 'adhoc',
-      ...buildAdHocEmail({
+      ...(await composeAdHocEmail({
         subject: body?.subject,
         bodyHtml: body?.bodyHtml,
         bodyText: body?.bodyText,
-      }),
+      }, deps)),
     };
   }
   const res = await assembleNewsletter(
@@ -697,7 +711,7 @@ async function composeBoardEmail(body, env, deps) {
       chairNote: body?.chairNote || '',
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
-      now: deps?.now,
+      now: deps?.now ?? deps?.nowMs,
     },
     deps,
   );
@@ -726,11 +740,55 @@ async function handlePostEmailPreview(request, env, deps) {
     mode: composed.mode,
     audience,
     audienceCount: recipients.length,
-    bulkEnabled: typeof deps.sendBulkEmail === 'function' || Boolean(env?.SES_ACCESS_KEY && env?.SES_SECRET_KEY),
     subject: composed.subject,
-    html: composed.html,
+    // The preview frame cannot load cid: pictures, so they are written into the page.
+    html: (composed.inline || []).reduce((h, p) => h.replaceAll(`"cid:${p.cid}"`, () => `"data:${p.type};base64,${p.data}"`), composed.html),
     text: composed.text,
+    notes: composed.notes || [],
     ...(composed.meta ? { meta: composed.meta } : {}),
+  });
+}
+
+/** Saves the message as one draft in the chapter Gmail with the audience in Bcc. Nothing is sent. */
+async function handlePostEmailDraft(request, env, deps) {
+  const body = await request.json().catch(() => null);
+  if (!body) return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+  if (!Number.isInteger(body.expectedCount)) return boardJson({ ok: false, error: 'expected_count_required' }, 400);
+  const bulkDraft = deps.bulkDraft || createGmailBulkDrafter(env, deps);
+  if (!bulkDraft) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
+
+  const audience = String(body.audience || 'all').trim().toLowerCase();
+  let recipients;
+  try {
+    recipients = await resolveAudience(audience, body.eventId || '', env, deps);
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
+  }
+  if (!recipients.length) return boardJson({ ok: false, error: 'No recipients match this audience' }, 400);
+  if (recipients.length !== body.expectedCount) {
+    return boardJson({ ok: false, error: `the list changed to ${recipients.length} recipients; preview again` }, 409);
+  }
+
+  const m = await composeBoardEmail(body, env, deps);
+  let draft;
+  try {
+    draft = await bulkDraft({
+      bcc: recipients.map((r) => r.email), subject: m.subject, text: m.text, html: m.html, inline: m.inline,
+    });
+  } catch (err) {
+    return boardJson({ ok: false, error: err?.message || 'draft_failed' }, 502);
+  }
+  // Only a newsletter to everyone counts as having announced its jobs. The draft exists either way.
+  if (m.mode === 'newsletter' && audience === 'all' && m.jobIds?.length) {
+    await markJobsAnnounced(env, m.jobIds, deps.nowMs ?? Date.now()).catch(() => {});
+  }
+  const account = String(env?.CHAIR_EMAIL || '').trim();
+  return boardJson({
+    ok: true,
+    count: draft?.count ?? recipients.length,
+    threadId: String(draft?.threadId || ''),
+    gmailAccount: /@gmail\.com$/i.test(account) ? account : '',
+    notes: m.notes || [],
   });
 }
 
@@ -771,6 +829,7 @@ async function handlePostEmailTest(request, auth, env, deps) {
       subject,
       html,
       text,
+      inline: composed.inline,
     });
   } catch (err) {
     return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
@@ -1052,6 +1111,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/email/test' && request.method === 'POST') {
     return handlePostEmailTest(request, auth, env, deps);
+  }
+  if (path === '/api/board/email/draft' && request.method === 'POST') {
+    return handlePostEmailDraft(request, env, deps);
   }
   if (path === '/api/board/email/send' && request.method === 'POST') {
     return handlePostEmailSend(request, auth, env, deps);

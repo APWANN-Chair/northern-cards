@@ -181,7 +181,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-send':'/email/send','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','speakers-status':'/speakers/status','speakers-topics':'/speakers/topics','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -1268,6 +1268,7 @@ const EMAIL_AUDIENCES=[
   ['board','Board Only'],
   ['unregistered','Unregistered for Next Luncheon']
 ];
+const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
 function initEmailState(){
   if(EM)return EM;
@@ -1276,7 +1277,7 @@ function initEmailState(){
     nl:{subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),chairNote:'',includeJobs:true,audience:'all',eventId:''},
     ann:{subject:'',message:'',htmlMode:false,audience:'all',eventId:''},
     preview:null,
-    confirmed:false,
+    saved:false,
     busy:false,
     eventsLoaded:false,
     events:[]
@@ -1313,28 +1314,23 @@ function renderEmail(em){
     +'<p class="small">Sends a single test copy only to your signed-in Cloudflare Access email.</p>'
     +'<div class="b"><button type="button" class="act" id="em-test" disabled>Send Test to Myself</button></div>'
     +'<p id="em-test-msg" class="small" style="min-height:1.2em"></p>'
-    +'<h2>3. Confirm &amp; Send Batch</h2>'
-    +'<label class="chk"><input type="checkbox" id="em-confirm" disabled> <span id="em-confirm-lbl">Preview the email first to confirm recipient count</span></label>'
-    +'<div class="b" style="margin-top:10px"><button type="button" class="go" id="em-send" disabled>Confirm &amp; Send Batch</button></div>'
-    +'<p id="em-send-msg" class="small" style="min-height:1.2em"></p>'
+    +'<h2>3. Save Draft in Chapter Gmail</h2>'
+    +'<p class="small">Saves one draft with everyone in Bcc. Nothing is sent until you open it in Gmail and click Send.</p>'
+    +'<p id="em-limit" class="small err" style="display:none"></p>'
+    +'<div class="b"><button type="button" class="go" id="em-draft" disabled>Save Draft in Chapter Gmail</button></div>'
+    +'<p id="em-draft-msg" class="small" style="min-height:1.2em"></p>'
   );
 
   const cur=()=>em.mode==='newsletter'?em.nl:em.ann;
   function updateEmailGates(){
     const hasPrev=Boolean(em.preview);
     const cnt=hasPrev?em.preview.count:0;
-    const noBulk=hasPrev&&em.preview.bulk===false;
-    const canSend=hasPrev&&cnt>0&&em.confirmed&&!em.busy&&!noBulk;
     $('#em-preview').disabled=em.busy;
     $('#em-test').disabled=!hasPrev||em.busy;
-    $('#em-confirm').disabled=!hasPrev||cnt<=0||em.busy||noBulk;
-    $('#em-confirm').checked=Boolean(em.confirmed&&hasPrev&&cnt>0);
-    $('#em-confirm-lbl').textContent=noBulk
-      ?'Sending to the whole list from this page is off. Use List Sender, or the APWA Newsletter menu in the APWA Members Google Sheet.'
-      :hasPrev
-      ?'I reviewed the preview and confirm sending to '+cnt+' recipient'+(cnt===1?'':'s')
-      :'Preview the email first to confirm recipient count';
-    $('#em-send').disabled=!canSend;
+    $('#em-draft').disabled=!hasPrev||cnt<=0||em.busy||em.saved;
+    const lim=$('#em-limit'),near=cnt>=EMAIL_WARN_AT;
+    lim.style.display=near?'block':'none';
+    lim.textContent=near?cnt+' recipients is '+(cnt>=EMAIL_GMAIL_LIMIT?'at or over':'close to')+" Gmail's limit of about "+EMAIL_GMAIL_LIMIT+' a day. Split the Bcc list over two days, or use List Sender.':'';
     const cw=$('#em-count-wrap');
     if(cw)cw.innerHTML=hasPrev?'<span class="badge-count" id="em-count">'+esc(cnt+' recipient'+(cnt===1?'':'s'))+'</span>':'';
     const pb=$('#em-prev-box');
@@ -1342,11 +1338,11 @@ function renderEmail(em){
   }
   function resetPreview(){
     em.preview=null;
-    em.confirmed=false;
+    em.saved=false;
     const fr=$('#em-frame');if(fr)fr.srcdoc='';
     const pm=$('#em-prev-msg');if(pm){pm.className='small';pm.textContent=''}
     const tm=$('#em-test-msg');if(tm){tm.className='small';tm.textContent=''}
-    const sm=$('#em-send-msg');if(sm){sm.className='small';sm.textContent=''}
+    const sm=$('#em-draft-msg');if(sm){sm.className='small';sm.textContent=''}
     updateEmailGates();
   }
   function renderEmailFields(){
@@ -1393,13 +1389,12 @@ function renderEmail(em){
 
   $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();resetPreview()};
   $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();resetPreview()};
-  $('#em-confirm').onchange=()=>{em.confirmed=Boolean($('#em-confirm').checked);updateEmailGates()};
   $('#em-preview').onclick=async()=>{
     const c=cur(),pm=$('#em-prev-msg');
     if(!String(c.subject||'').trim()){pm.className='small err';pm.textContent='Enter a subject before previewing.';return}
     if(em.mode==='adhoc'&&!String(c.message||'').trim()){pm.className='small err';pm.textContent='Enter a message before previewing.';return}
     if(c.audience==='unregistered'&&!String(c.eventId||'').trim()){pm.className='small err';pm.textContent='Select a luncheon event for the unregistered audience.';return}
-    em.confirmed=false;
+    em.saved=false;$('#em-draft-msg').textContent='';
     em.busy=true;updateEmailGates();
     pm.className='small';pm.textContent='Rendering preview…';
     try{
@@ -1408,9 +1403,9 @@ function renderEmail(em){
       const rawCnt=res.audienceCount!=null?res.audienceCount:(res.count!=null?res.count:(res.recipientCount!=null?res.recipientCount:0));
       const count=Math.max(0,Math.floor(Number(rawCnt)||0));
       const html=String(res.html!=null?res.html:(res.htmlBody!=null?res.htmlBody:(res.previewHtml!=null?res.previewHtml:'')));
-      em.preview={count,html,bulk:res.bulkEnabled};
+      em.preview={count,html};
       const fr=$('#em-frame');if(fr)fr.srcdoc=html;
-      pm.className='small';pm.textContent=count?'Preview ready.':'No recipients match this audience.';
+      pm.className='small';pm.textContent=[count?'Preview ready.':'No recipients match this audience.'].concat(res.notes||[]).join(' ');
     }catch(e){
       em.preview=null;
       pm.className='small err';pm.textContent='Could not preview: '+e.message;
@@ -1433,19 +1428,21 @@ function renderEmail(em){
       em.busy=false;updateEmailGates();
     }
   };
-  $('#em-send').onclick=async()=>{
-    if(!em.preview||!em.confirmed||em.preview.count<=0)return;
-    const sm=$('#em-send-msg'),expectedCount=em.preview.count;
+  $('#em-draft').onclick=async()=>{
+    if(!em.preview||em.preview.count<=0||em.saved)return;
+    const sm=$('#em-draft-msg');
     em.busy=true;updateEmailGates();
-    sm.className='small';sm.textContent='Sending batch to '+expectedCount+' recipient'+(expectedCount===1?'':'s')+'…';
+    sm.className='small';sm.textContent='Saving the draft…';
     try{
-      const res=await call('email-send',Object.assign(emailPayload(em),{confirmed:true,expectedCount}));
-      if(!res.ok)throw new Error(res.error||'Batch send failed');
-      const sent=res.sent!=null?res.sent:(res.sentCount!=null?res.sentCount:(res.count!=null?res.count:expectedCount));
-      em.confirmed=false;
-      sm.className='badge-ok';sm.textContent='Sent to '+sent+' recipient'+(sent===1?'':'s')+'.';
+      const res=await call('email-draft',Object.assign(emailPayload(em),{expectedCount:em.preview.count}));
+      if(!res.ok)throw new Error(res.error||'Draft not saved');
+      em.saved=true;   // a change or a new preview allows another one
+      const n=Number(res.count)||0;
+      const url='https://mail.google.com/mail/?'+(res.gmailAccount?'authuser='+encodeURIComponent(res.gmailAccount):'')+'#drafts'+(/^[a-z0-9]+$/i.test(res.threadId||'')?'/'+res.threadId:'');
+      sm.className='small';
+      sm.innerHTML='<b>Draft saved with '+n+' recipient'+(n===1?'':'s')+' in Bcc.</b> <a href="'+esc(url)+'" target="_blank" rel="noopener">Open it in Gmail</a>, check it, then click Send.'+(res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'');
     }catch(e){
-      sm.className='small err';sm.textContent='Could not send batch: '+e.message;
+      sm.className='small err';sm.textContent='Could not save the draft: '+e.message;
     }finally{
       em.busy=false;updateEmailGates();
     }

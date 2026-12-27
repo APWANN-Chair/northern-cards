@@ -453,3 +453,63 @@ test('the Worker sends through the same check-in web app as officers.yml', () =>
   const site = /^checkin_url:\s*"([^"]*)"/m.exec(read('officers.yml'))[1];
   assert.equal(/^CHECKIN_URL = "([^"]*)"/m.exec(read('worker/wrangler.toml'))[1], site);
 });
+
+test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, pictures inline, a retry adds nothing', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'k1', ATTENDEES_PASSPHRASE: 'pass' } });
+  const made = [];
+  s.g.Gmail = { Users: { Drafts: { create: (d, me) => { made.push({ raw: Buffer.from(d.message.raw, 'base64url').toString('utf8'), me }); return { id: 'r' + made.length, message: { id: 'm1', threadId: 't' + made.length } }; } } } };
+  const gs = loadGs(['checkin.gs'], s.g);
+  const bcc = Array.from({ length: 120 }, (_, i) => `m${i}@nv.gov`);
+  const png = Buffer.from('PNGDATA').toString('base64');
+  const ask = (o) => post(gs, { op: 'bulk-draft', key: 'k1', id: 'request-1', to: 'chair@gmail.com', bcc, subject: 'News', body: 'Hi', htmlBody: '<p>Hi</p>', ...o });
+
+  const passHash = crypto.createHash('sha256').update('apwa-checkin:pass').digest('hex');
+  assert.equal(ask({ key: passHash }).error, 'key');
+  assert.equal(ask({ bcc: ['not an address'] }).error, 'bcc');
+  assert.equal(ask({ to: '' }).error, 'to');
+  assert.equal(ask({ inline: [{ cid: 'x', type: 'text/html', data: png }] }).error, 'inline');
+  assert.equal(made.length, 0);
+
+  const subject = 'Nevada news — a long subject with an accent é and more';
+  const r = ask({ bcc: [...bcc, 'M1@nv.gov', 'bad\r\nBcc: x@y.com'], subject, inline: [{ cid: 'headshot', type: 'image/png', data: png }] });
+  assert.deepEqual(r, { ok: true, draftId: 'r1', threadId: 't1', count: 120 });
+  const raw = made[0].raw, head = raw.slice(0, raw.indexOf('\r\n\r\n'));
+  assert.match(head, /^To: chair@gmail\.com\r\nBcc: m0@nv\.gov,\r\n m1@nv\.gov,/);
+  assert.equal(head.match(/@nv\.gov/g).length, 120);
+  assert.doesNotMatch(head, /x@y\.com/);
+  const words = [...head.matchAll(/=\?UTF-8\?B\?([^?]*)\?=/g)];
+  assert.ok(words.every((w) => w[0].length <= 75));
+  assert.equal(words.map((w) => Buffer.from(w[1], 'base64').toString('utf8')).join(''), subject);
+  assert.match(raw, /Content-Type: image\/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <headshot>/);
+
+  assert.equal(ask({ subject }).repeat, true);
+  assert.equal(made.length, 1);
+  assert.equal(ask({ id: 'request-2' }).draftId, 'r2');
+  assert.equal(s.log.sent.length, 0);
+});
+
+test('newsletter-kit op: signature and pictures from the Newsletter Images folder, large ones as Drive thumbnails', () => {
+  const folderId = 'folder_0123456789012345678901234567';
+  const members = new FakeSpreadsheet({ Newsletter: [['Setting', 'Value'], ['Images folder', 'https://drive.google.com/drive/folders/' + folderId]] });
+  const s = makeServices(members, { props: { DRAFT_API_KEY: 'k1' }, gmailSendAs: [{ isDefault: true, signature: '<b>Pat</b>' }] });
+  const pic = (name, size, thumb = 10) => ({
+    getName: () => name,
+    getBlob: () => ({ getBytes: () => Buffer.alloc(size), getContentType: () => 'image/png' }),
+    getThumbnail: () => (thumb ? { getBytes: () => Buffer.alloc(thumb, 1), getContentType: () => 'image/jpeg' } : null),
+  });
+  const iter = (list) => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const logos = { getFiles: () => iter([pic('Wilson Eng.png', 20), pic('Huge Co.png', 300 * 1024, 0)]) };
+  s.folders[folderId] = { getFiles: () => iter([pic('Headshot.png', 300 * 1024), pic('Signature.png', 30)]), getFoldersByName: () => iter([logos]) };
+  const gs = loadGs(['checkin.gs'], s.g);
+  const ask = (o) => post(gs, { op: 'newsletter-kit', key: 'k1', ...o });
+
+  assert.equal(ask({ key: 'no' }).error, 'key');
+  assert.deepEqual(ask({}), { ok: true, signature: '<b>Pat</b>', headshot: null, penned: null, logos: {}, skipped: [] });
+  const kit = ask({ pictures: true, logos: ['Wilson Eng', 'Huge Co', 'No Logo LLC'] });
+  assert.equal(kit.headshot.type, 'image/jpeg');
+  assert.equal(kit.penned.type, 'image/png');
+  assert.deepEqual(Object.keys(kit.logos), ['Wilson Eng']);
+  assert.deepEqual(kit.skipped, ['Huge Co.png']);
+  s.folders[folderId].getFiles = () => { throw new Error('no access'); };
+  assert.deepEqual([ask({ pictures: true }).ok, ask({ pictures: true }).signature], [true, '<b>Pat</b>']);
+});

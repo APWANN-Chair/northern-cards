@@ -77,6 +77,14 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return sendEmail_(b); });
   }
+  if (b.op === 'bulk-draft') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return bulkDraft_(b); });
+  }
+  if (b.op === 'newsletter-kit') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return out_(newsletterKit_(b));
+  }
   if (b.op === 'file-invoice') {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileInvoice_(b); });
@@ -689,10 +697,120 @@ function sendEmail_(b) {
   if (cc.length) m.cc = cc.join(',');
   if (replyTo.length) m.replyTo = replyTo[0];
   if (b.htmlBody) m.htmlBody = String(b.htmlBody);
+  if (b.inline != null) {   // pictures shown inside the message
+    const pics = inlineImages_(b.inline);
+    if (!pics) return { ok: false, error: 'inline' };
+    m.inlineImages = pics;
+  }
   MailApp.sendEmail(m);
   if (!sent.length) p.getKeys().forEach(function (old) { if (old.indexOf('SITE_SENT_') === 0 && old !== k) p.deleteProperty(old); });
   p.setProperty(k, sent.concat(id).join(','));
   return { ok: true, id: id };
+}
+
+// ---- Newsletter and announcement drafts (authenticated: DRAFT_API_KEY only) ------------------------
+// { cid: blob } for the pictures of one message, or null when anything about them is wrong.
+function inlineImages_(list) {
+  if (!Array.isArray(list) || list.length > 12) return null;
+  const out = {};
+  let size = 0;
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i] || {}, cid = String(x.cid || ''), data = String(x.data || '');
+    size += data.length;
+    if (!/^[a-z0-9]{1,20}$/.test(cid) || !/^image\/(png|jpeg|gif)$/.test(String(x.type)) || size > 4000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
+    out[cid] = Utilities.newBlob(Utilities.base64Decode(data), x.type, cid);
+  }
+  return out;
+}
+
+// Saves one draft with a whole list in Bcc. Never sends. GmailApp allows only 50 recipients on a message, so this uses
+// the Gmail API. The last request's id is kept, so a retried request does not leave a second draft.
+const BULK_DRAFT_MAX = 2000;
+function bulkDraft_(b) {
+  const id = String(b.id || '');
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return { ok: false, error: 'id' };
+  const props = PropertiesService.getScriptProperties();
+  let last = {};
+  try { last = JSON.parse(props.getProperty('BULK_DRAFT_LAST') || '{}'); } catch (e) { /* start over */ }
+  if (last.id === id) return { ok: true, draftId: last.draftId, threadId: last.threadId, count: last.count, repeat: true };
+
+  const subject = String(b.subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 250);
+  if (!subject) return { ok: false, error: 'subject' };
+  const to = lsEmail_(b.to);
+  if (!to) return { ok: false, error: 'to' };
+  const seen = {};
+  const bcc = (Array.isArray(b.bcc) ? b.bcc : []).map(lsEmail_).filter(function (x) { return x && !seen[x] && (seen[x] = true); });
+  if (!bcc.length || bcc.length > BULK_DRAFT_MAX) return { ok: false, error: 'bcc' };
+  const pics = inlineImages_(b.inline || []);
+  if (!pics) return { ok: false, error: 'inline' };
+
+  const raw = bulkMime_(to, bcc, subject, String(b.body || ''), String(b.htmlBody || ''), pics);
+  const d = Gmail.Users.Drafts.create({ message: { raw: Utilities.base64EncodeWebSafe(raw, Utilities.Charset.UTF_8) } }, 'me');
+  const done = { id: id, draftId: String(d.id || ''), threadId: String(d.message && d.message.threadId || ''), count: bcc.length };
+  props.setProperty('BULK_DRAFT_LAST', JSON.stringify(done));
+  return { ok: true, draftId: done.draftId, threadId: done.threadId, count: done.count };
+}
+
+// The draft as a MIME message. No From line: Gmail fills in this account. Bcc is folded one address per line.
+function bulkMime_(to, bcc, subject, text, html, pics) {
+  const b64 = function (s) { return Utilities.base64Encode(s, Utilities.Charset.UTF_8); };
+  const wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
+  let subj = subject;
+  if (/[^\x20-\x7e]/.test(subject)) {   // encoded in short pieces: one encoded word may be 75 characters
+    const chars = Array.from(subject), words = [];
+    for (let i = 0; i < chars.length; i += 10) words.push('=?UTF-8?B?' + b64(chars.slice(i, i + 10).join('')) + '?=');
+    subj = words.join('\r\n ');
+  }
+  const bd = 'nn-' + Utilities.getUuid().replace(/-/g, ''), rel = bd + '-rel', cids = Object.keys(pics);
+  const head = ['To: ' + to, 'Bcc: ' + bcc.join(',\r\n '), 'Subject: ' + subj, 'MIME-Version: 1.0'];
+  const body = ['Content-Type: multipart/alternative; boundary="' + bd + '"', '',
+    '--' + bd, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(text)),
+    '--' + bd, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(html)),
+    '--' + bd + '--', ''];
+  if (!cids.length) return head.concat(body).join('\r\n');
+  let parts = head.concat(['Content-Type: multipart/related; boundary="' + rel + '"', '', '--' + rel], body);
+  cids.forEach(function (cid) {
+    parts = parts.concat(['--' + rel, 'Content-Type: ' + pics[cid].getContentType(), 'Content-Transfer-Encoding: base64', 'Content-ID: <' + cid + '>',
+      'Content-Disposition: inline', '', wrap(Utilities.base64Encode(pics[cid].getBytes()))]);
+  });
+  return parts.concat(['--' + rel + '--', '']).join('\r\n');
+}
+
+// What the board's Email tab adds to a message: this account's Gmail signature and the pictures in the "Newsletter Images"
+// folder (its link is on the Newsletter tab of the APWA Members Sheet; newsletter.gs makes the folder).
+const KIT_BIG = 200 * 1024;
+function newsletterKit_(b) {
+  const out = { ok: true, signature: draftSignature_(), headshot: null, penned: null, logos: {}, skipped: [] };
+  const names = (Array.isArray(b.logos) ? b.logos : []).slice(0, 10).map(String);
+  if (!b.pictures) return out;
+  const key = function (s) { return String(s).toLowerCase().replace(/\.(png|jpe?g|gif)$/, '').replace(/[^a-z0-9]/g, ''); };
+  const files = function (folder) {
+    const m = {}, it = folder.getFiles();
+    while (it.hasNext()) { const f = it.next(); if (/\.(png|jpe?g|gif)$/i.test(f.getName())) m[key(f.getName())] = f; }
+    return m;
+  };
+  const pic = function (f) {
+    if (!f) return null;
+    let blob = f.getBlob();
+    if (blob.getBytes().length > KIT_BIG) blob = f.getThumbnail();   // Drive's small copy: this goes to the whole list
+    if (!blob || blob.getBytes().length > KIT_BIG) { out.skipped.push(f.getName()); return null; }
+    return { type: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+  };
+  try {
+    const sh = lsBook_().getSheetByName('Newsletter');
+    const row = (sh ? sh.getDataRange().getValues() : []).filter(function (r) { return String(r[0]).trim() === 'Images folder'; })[0];
+    const id = (/[-\w]{25,}/.exec(String(row && row[1] || '')) || [])[0];
+    if (!id) return out;
+    const folder = DriveApp.getFolderById(id), top = files(folder);
+    out.headshot = pic(top.headshot);
+    out.penned = pic(top.signature);
+    const sub = names.length ? folder.getFoldersByName('Sponsor Logos') : null;
+    if (sub && sub.hasNext()) {
+      const logos = files(sub.next());
+      names.forEach(function (n) { const p = pic(logos[key(n)]); if (p) out.logos[n] = p; });
+    }
+  } catch (e) { out.skipped.push('the Newsletter Images folder'); }
+  return out;
 }
 
 // Saves a sponsor's invoice in its year's folder (made when missing) inside the given Drive folder.
