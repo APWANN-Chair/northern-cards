@@ -1071,6 +1071,11 @@ async function handleStats(request, url, env, deps) {
 }
 
 export async function handleBoardApi(request, env, ctx, deps = {}) {
+  // Browsers always send Origin with a change, so another website cannot use an officer's sign-in to make one.
+  const origin = request.headers.get('Origin');
+  if (request.method !== 'GET' && request.method !== 'HEAD' && origin !== null && origin !== new URL(request.url).origin) {
+    return boardJson({ ok: false, error: 'origin' }, 403);
+  }
   const auth = await verifyAccessJwt(request, env, {
     fetchImpl: deps.fetchImpl,
     nowMs: deps.nowMs,

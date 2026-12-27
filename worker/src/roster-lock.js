@@ -63,6 +63,7 @@ function parseChecksMap(rows, eventId) {
 /**
  * Durable Object that serializes concurrent Google Sheets writes (`roster-upsert`,
  * `checkin-set`, `sponsor-status`) through a strict in-DO promise queue.
+ * Reads here are never caught: writing after a failed read would erase the rows that could not be read.
  */
 export class RosterLock {
   constructor(state, env, deps = {}) {
@@ -113,7 +114,7 @@ export class RosterLock {
       return this.handleCheckinSet(payload, sheets, opts);
     }
     if (op === 'invoice-number') {
-      return { ok: true, number: await invoiceNumber(this.env, payload.notes, payload.nowMs) };
+      return { ok: true, number: await invoiceNumber(this.env, payload.notes, payload.nowMs, payload.sponsorId) };
     }
     if (op === 'invoice-pdf') {
       return convertInvoicePdf(payload, this.env, this.deps);
@@ -196,8 +197,8 @@ export class RosterLock {
     const listedIds = new Set(events.map((e) => String(e.id)));
 
     const [existingRoster, existingChecks] = await Promise.all([
-      sheets.getValues(this.env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts).catch(() => []),
-      sheets.getValues(this.env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts).catch(() => []),
+      sheets.getValues(this.env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts),
+      sheets.getValues(this.env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts),
     ]);
 
     const checksByEvent = new Map();
@@ -289,8 +290,8 @@ export class RosterLock {
     const ids = sheetIds(this.env);
     const changes = Array.isArray(payload.changes) ? payload.changes : [payload];
     const [ckRowsRaw, roRowsRaw] = await Promise.all([
-      sheets.getValues(this.env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts).catch(() => []),
-      sheets.getValues(this.env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts).catch(() => []),
+      sheets.getValues(this.env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts),
+      sheets.getValues(this.env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts),
     ]);
 
     const ckRows = ckRowsRaw.length ? ckRowsRaw.map((r) => padRow(r, CK_HEAD.length)) : [CK_HEAD.slice()];
@@ -410,7 +411,7 @@ export class RosterLock {
       return { ok: false, status: 400, error: 'status' };
     }
 
-    const rows = await sheets.getValues(this.env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+    const rows = await sheets.getValues(this.env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts);
     if (rows.length <= 1) {
       return { ok: false, status: 404, error: 'missing' };
     }
@@ -502,7 +503,7 @@ export class RosterLock {
 
     const ids = sheetIds(this.env);
     await this.ensureTab(sheets, ids.checkin, SHEET_HEADCOUNT, HC_HEAD);
-    const rawRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts).catch(() => []);
+    const rawRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts);
     const hasHeader = rawRows.length > 0 && String(rawRows[0][0] || '').trim() === HC_HEAD[0];
     const startIdx = hasHeader ? 1 : 0;
 
@@ -663,8 +664,8 @@ export class RosterLock {
     const ids = sheetIds(this.env);
     const nowIso = String(payload.nowIso || new Date().toISOString());
     const [mbRows, suRows] = await Promise.all([
-      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []),
-      sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts).catch(() => []),
+      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts),
+      sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts),
     ]);
 
     let removedCount = 0;
@@ -740,8 +741,8 @@ export class RosterLock {
     const ids = sheetIds(this.env);
     await this.ensureTab(sheets, ids.members, SHEET_BOUNCED, BOUNCED_HEAD);
     const [mbRows, bouncedRows] = await Promise.all([
-      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []),
-      sheets.getValues(this.env, ids.members, `${SHEET_BOUNCED}!A:E`, opts).catch(() => []),
+      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts),
+      sheets.getValues(this.env, ids.members, `${SHEET_BOUNCED}!A:E`, opts),
     ]);
 
     const nameByEmail = new Map();
@@ -811,7 +812,7 @@ export class RosterLock {
     }
 
     const ids = sheetIds(this.env);
-    const suRows = await sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts).catch(() => []);
+    const suRows = await sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts);
     let matchIdx = -1;
     for (let i = 1; i < suRows.length; i++) {
       if (String(suRows[i][SU_C.Token] || '').trim().toLowerCase() === token) {
@@ -836,7 +837,7 @@ export class RosterLock {
     }
 
     const email = normalizeEmail(suRows[matchIdx][SU_C.Email]);
-    const mbRows = await sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []);
+    const mbRows = await sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts);
     const matches = [];
     for (let i = 1; i < mbRows.length; i++) {
       if (normalizeEmail(mbRows[i][1]) === email) matches.push(i);
@@ -919,7 +920,7 @@ export class RosterLock {
     const compId = compEntry.id;
     const ids = sheetIds(this.env);
     if (removeOnly) {
-      const hcRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts).catch(() => []);
+      const hcRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts);
       const hasRow = hcRows.some((r) => String(r[HC_C['Event ID']] || '').trim() === id);
       if (!hasRow) return;
     }
@@ -972,7 +973,7 @@ export class RosterLock {
       return { ok: false, status: 400, error: 'Invalid speaker status' };
     }
 
-    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []);
+    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts);
     if (rows.length <= 1) {
       return { ok: false, status: 404, error: 'missing' };
     }

@@ -135,16 +135,22 @@ export function invoiceYear(nowMs) {
   return `${String(start).slice(-2)}/${String(start + 1).slice(-2)}`;
 }
 
-/** A sponsor invoiced before keeps the number in the notes; otherwise the next one of this fiscal year. */
-export async function invoiceNumber(env, notes, nowMs) {
-  const had = /Invoice (\d\d\/\d\d-\d{2,})/.exec(String(notes || ''))?.[1];
+/**
+ * A sponsor invoiced before keeps its number (KV invoice-for:<Sponsor ID>); otherwise the next one of this fiscal year.
+ * The notes are read only without a Sponsor ID: they start with the sponsor's own message, which could name any number.
+ */
+export async function invoiceNumber(env, notes, nowMs, sponsorId = '') {
+  const own = sponsorId ? `invoice-for:${sponsorId}` : '';
+  const had = own ? await env.APWA_KV.get(own) : /Invoice (\d\d\/\d\d-\d{2,})/.exec(String(notes || ''))?.[1];
   if (had) return had;
   const year = invoiceYear(nowMs);
   const key = `invoice-next:${year}`;
   const first = FIRST_NUMBER.startsWith(`${year}-`) ? Number(FIRST_NUMBER.slice(6)) : 1;
   const n = Number(await env.APWA_KV.get(key)) || first;
   await env.APWA_KV.put(key, String(n + 1));
-  return `${year}-${String(n).padStart(2, '0')}`;
+  const number = `${year}-${String(n).padStart(2, '0')}`;
+  if (own) await env.APWA_KV.put(own, number);
+  return number;
 }
 
 /** Name and address lines from CHECK_MAILING_ADDRESS: "Name, Branch Treasurer, street..., city, state zip". */
@@ -194,11 +200,11 @@ export async function convertInvoicePdf(payload, env, deps = {}) {
  * Makes the invoice and keeps the file in KV (invoice:<number>) as the chapter's record.
  * Returns { number, attachment: { filename, mimeType, data }, problem: why there is no PDF, or '' }.
  */
-export async function makeSponsorInvoice(env, deps, { notes, contact, company, amount, eventId, luncheonStart, nowMs }) {
+export async function makeSponsorInvoice(env, deps, { notes, sponsorId, contact, company, amount, eventId, luncheonStart, nowMs }) {
   const template = await templateBytes(env, deps);   // before a number is used up
   // Its own lock object: a conversion takes seconds and must not hold up check-ins.
   const lock = { ...deps, lockName: 'invoice-lock' };
-  const { number, error } = await callRosterLock(env, 'invoice-number', { notes, nowMs }, lock);
+  const { number, error } = await callRosterLock(env, 'invoice-number', { notes, nowMs, sponsorId }, lock);
   if (!number) throw new Error(error || 'No invoice number');
   const treasurer = treasurerLines(env.CHECK_MAILING_ADDRESS);
   const placeholder = /^m(\d{4})(\d{2})$/.exec(eventId || '');

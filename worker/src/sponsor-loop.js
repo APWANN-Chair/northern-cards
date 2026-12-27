@@ -473,7 +473,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   if (email && env?.INVOICE_TEMPLATE_ID) {
     try {
       invoice = await makeSponsorInvoice(env, withFallbackRosterLock(env, deps), {
-        notes: matchedRow[SP_C.Notes], contact, company, amount, eventId, nowMs, luncheonStart: luncheonStart(events, eventId),
+        notes: matchedRow[SP_C.Notes], sponsorId: resolvedSponsorId, contact, company, amount, eventId, nowMs, luncheonStart: luncheonStart(events, eventId),
       });
     } catch (err) {
       console.warn('Sponsor invoice not made:', err?.message || err);
