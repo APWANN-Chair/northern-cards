@@ -1702,16 +1702,20 @@ function renderSpeakers(spk){
         descNote(si,'');
         const pre=(label,text)=>'<div><div class="small" style="font-weight:600">'+label+'</div><div class="mt note" style="white-space:pre-wrap">'+esc(text||'(empty)')+'</div></div>';
         box.innerHTML='<p class="small"><b>'+esc(p.name)+'</b>'+(p.test?' (test event)':'')+(p.visibility?' · '+esc(String(p.visibility).toLowerCase())+' on the Square site':'')+'</p>'+pre('In Square now',p.current)+pre('Will be replaced with',p.next)
+          +(p.headshot?'<label class="chk"><input type="checkbox" id="spk-sq-hs-'+si+'"'+(p.headshotSent?'':' checked')+'> '+(p.headshotSent?'Send the headshot again':'Include headshot')+(p.hasPicture?' (replaces the event\'s main picture)':' (becomes the event\'s main picture)')+'</label>'
+            +(sp.headshotUrl?'<img src="'+esc(sp.headshotUrl)+'" alt="Headshot to send" style="max-width:120px;border-radius:8px">':'')
+            :'<p class="small">'+(sp.headshotKey?'The headshot is not included: tick "Headshot approved" first.':'No headshot on file.')+'</p>')
           +'<div class="b"><button type="button" class="act" id="spk-sq-yes-'+si+'">Replace it in Square</button><button type="button" class="act" id="spk-sq-no-'+si+'">Cancel</button></div>';
         const close=()=>{box.innerHTML='';btn.disabled=false};
         document.getElementById('spk-sq-no-'+si).onclick=close;
         const yes=document.getElementById('spk-sq-yes-'+si);
         yes.onclick=async()=>{
+          const hs=document.getElementById('spk-sq-hs-'+si),withHs=Boolean(p.headshot&&hs&&hs.checked);
           yes.disabled=true;descNote(si,'Sending to Square…');
           try{
-            const r=await call('speakers-square',{speakerId:sp.id,version:p.version});
+            const r=await call('speakers-square',Object.assign({speakerId:sp.id,version:p.version},withHs?{headshot:true}:{}));
             if(!r.ok)throw new Error(r.error||'Send failed');
-            descNote(si,'Sent. Square now has this description; the website picks it up within about an hour.');
+            descNote(si,'Sent. Square now has this description'+(withHs?' and headshot':'')+'; the website picks it up within about an hour.');
           }catch(e){descNote(si,'Not confirmed: '+e.message,true)}
           close();
         };
