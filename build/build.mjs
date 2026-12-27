@@ -141,7 +141,7 @@ if (fs.existsSync(path.join(ROOT, 'events')))
 const gc = str(cfg.goatcounter).toLowerCase();
 if (gc && !/^[a-z0-9-]+$/.test(gc)) throw new Error('officers.yml: goatcounter should be just the site code, like apwann-chair');
 const analytics = gc
-  ? '<script>window.goatcounter={no_onload:true};window.GC_ON=1;window.GC_CODE="' + gc + '"</script>\n<script data-goatcounter="https://' + gc + '.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>'
+  ? '<script>window.goatcounter={no_onload:true};window.GC_ON=1;window.GC_CODE="' + gc + '"</script>\n<script data-goatcounter="https://' + gc + '.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>'
   : '';
 const json = v => JSON.stringify(v).replace(/</g, '\\x3c');
 const checkin = str(cfg.checkin_url);

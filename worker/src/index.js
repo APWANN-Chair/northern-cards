@@ -45,6 +45,10 @@ async function proxyJobs(request, env, deps = {}) {
 
   const headers = new Headers(upstream.headers);
   headers.delete('set-cookie');
+  // Another repository's page on this address: the sandbox keeps its scripts away from an officer's board sign-in.
+  if (/html/i.test(headers.get('Content-Type') || '')) {
+    headers.set('Content-Security-Policy', 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation allow-downloads');
+  }
   return new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,

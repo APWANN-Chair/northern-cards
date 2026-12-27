@@ -74,15 +74,15 @@ jobs:
           npm_config_yes: "true"
         run: |
           cd gas/checkin
-          npx @google/clasp push --force
-          npx @google/clasp deploy -i "$GAS_CHECKIN_DEPLOYMENT_ID"
+          npx @google/clasp@3.4.1 push --force
+          npx @google/clasp@3.4.1 deploy -i "$GAS_CHECKIN_DEPLOYMENT_ID"
       - name: Push container-bound scripts (gas/certificates, gas/newsletter)
         if: steps.check_secrets.outputs.ready == 'true'
         env:
           npm_config_yes: "true"
         run: |
-          (cd gas/certificates && npx @google/clasp push --force)
-          (cd gas/newsletter && npx @google/clasp push --force)
+          (cd gas/certificates && npx @google/clasp@3.4.1 push --force)
+          (cd gas/newsletter && npx @google/clasp@3.4.1 push --force)
       - name: Clean up clasp credentials
         if: always()
         run: rm -f "$HOME/.clasprc.json" gas/*/.clasp.json
