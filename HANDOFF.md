@@ -103,8 +103,8 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 
 ### Nevada Chapter social draft handoff (`/board/#promo`)
 
-- **Card generation:** `build/social.mjs` (hash-gated) renders `1200×628` (LinkedIn/Facebook) and `1080×1080` (Square/Instagram) PNG cards for the upcoming Luncheon and weekly Jobs highlights, uploads them to R2 under `R2_PUBLIC_BASE`, and writes `promo.json` with image links and ready-to-paste captions.
-- **Gmail draft creation (never auto-sent):** On `/board/#promo`, officers can preview images, copy captions, or click **Create Chapter Email Draft** (`POST /api/board/promo/draft` in Worker mode, or `op: 'draft-email'` in legacy GAS mode). This creates or updates a Gmail draft in `APWANN.Chair@gmail.com` addressed to `CHAPTER_SOCIAL_EMAIL` with the caption and PNGs attached; the Chair reviews the draft in Gmail and clicks Send manually.
+- **Card generation:** `build/social.mjs` (hash-gated) renders `1200×628` (LinkedIn/Facebook) and `1080×1080` (Square/Instagram) PNG cards for the upcoming Luncheon and weekly Jobs highlights into `social/` (published at `apwann.org/social/`; also uploaded to R2 if that is set up), and writes `promo.json` with image links and ready-to-paste captions.
+- **Gmail draft creation (never auto-sent):** On `/board/#promo`, officers can preview images, copy captions, or click **Create Chapter Email Draft** (`POST /api/board/promo/draft` in Worker mode, or `op: 'draft-email'` in legacy GAS mode). This creates or updates a Gmail draft in `APWANN.Chair@gmail.com` addressed to `CHAPTER_SOCIAL_EMAIL` with the caption and PNGs attached (`To:` is left blank when that address is not set); the Chair reviews the draft in Gmail and clicks Send manually.
 
 ## 9. Email: chapter Gmail now, Amazon SES optional
 

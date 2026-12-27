@@ -551,7 +551,15 @@ function extractR2KeyFromUrl(rawUrl, r2PublicBase = '') {
   return rest.split(/[?#]/)[0].replace(/^\/+/, '').trim();
 }
 
-async function resolveDraftAttachments(body, env) {
+// The promo pictures are published with the site; without R2 they are read from there (GitHub's copy, like promo.json).
+async function fetchSitePicture(key, env, deps) {
+  if (!/^social\/[A-Za-z0-9_-]+\.png$/.test(key)) return null;
+  const fetchImpl = deps?.fetchImpl || globalThis.fetch;
+  const res = await fetchImpl(new URL(key, env?.PROMO_JSON_URL || DEFAULT_PROMO_JSON_URL).href).catch(() => null);
+  return res?.ok ? res : null;
+}
+
+async function resolveDraftAttachments(body, env, deps) {
   const attachments = [];
   const rawList = [];
   if (Array.isArray(body.r2Keys) && body.r2Keys.length > 0) {
@@ -568,8 +576,10 @@ async function resolveDraftAttachments(body, env) {
   for (const item of rawList) {
     if (typeof item === 'string') {
       const key = extractR2KeyFromUrl(item, env?.R2_PUBLIC_BASE);
-      if (!key || !env?.APWA_R2) continue;
-      const obj = await env.APWA_R2.get(key).catch(() => null);
+      if (!key) continue;
+      const obj = env?.APWA_R2
+        ? await env.APWA_R2.get(key).catch(() => null)
+        : await fetchSitePicture(key, env, deps);
       if (!obj) continue;
       const buf = await obj.arrayBuffer();
       const baseName = key.split('/').pop() || 'promo.png';
@@ -616,9 +626,7 @@ async function handlePostPromoDraft(request, auth, env, deps) {
     return boardJson({ ok: false, error: 'draft_key_unconfigured' }, 503);
   }
   const to = String(env?.CHAPTER_SOCIAL_EMAIL || body?.to || '').trim();
-  if (!to) {
-    return boardJson({ ok: false, error: 'social_email_unconfigured' }, 503);
-  }
+  // With no address set, the draft is still made, with To left blank to fill in.
 
   const subject = String(
     body?.subject || (body?.eventName ? `APWA NN Social Promo: ${body.eventName}` : ''),
@@ -630,7 +638,7 @@ async function handlePostPromoDraft(request, auth, env, deps) {
   const textBody = String(body?.body ?? body?.text ?? body?.caption ?? '');
   const htmlBody = body?.htmlBody != null ? String(body.htmlBody) : undefined;
   const eventKey = String(body?.eventKey || body?.eventId || '').trim();
-  const attachments = await resolveDraftAttachments(body || {}, env);
+  const attachments = await resolveDraftAttachments(body || {}, env, deps);
 
   const gasPayload = {
     op: 'draft-email',
@@ -662,6 +670,7 @@ async function handlePostPromoDraft(request, auth, env, deps) {
     ok: true,
     draftId: data.draftId || '',
     updated: Boolean(data.updated),
+    ...(to ? {} : { needsTo: true }),
     ...(data.eventKey ? { eventKey: data.eventKey } : {}),
   });
 }

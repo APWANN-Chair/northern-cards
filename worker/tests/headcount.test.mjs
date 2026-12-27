@@ -296,6 +296,9 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
     if (url.includes('/cdn-cgi/access/certs')) {
       return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
     }
+    if (url === 'https://apwann-chair.github.io/northern-cards/social/luncheon-EVT1-square.png') {
+      return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 });
+    }
     if (url === 'https://script.google.com/macros/s/MOCK_GAS/exec') {
       const payload = JSON.parse(init.body);
       gasCalls.push(payload);
@@ -411,6 +414,18 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
   assert.equal(gasCalls[0].attachments[0].filename, 'jan-li.png');
   assert.equal(gasCalls[0].attachments[0].mimeType, 'image/png');
   assert.equal(gasCalls[0].attachments[0].data, 'iVBORw0KGgoBAgME');
+
+  // No chapter address and no R2: still drafted with To blank, and the pictures come from the published site
+  const blankRes = await handler.fetch(new Request('https://apwann.org/api/board/promo/draft', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ subject: 'Jan Luncheon', caption: 'Hi', squareUrl: 'https://apwann.org/social/luncheon-EVT1-square.png' }),
+  }), { ...env, CHAPTER_SOCIAL_EMAIL: '', APWA_R2: undefined });
+  assert.equal(blankRes.status, 200);
+  assert.equal((await blankRes.json()).needsTo, true);
+  const blankCall = gasCalls.pop();
+  assert.equal(blankCall.to, '');
+  assert.deepEqual(blankCall.attachments.map((a) => a.filename), ['luncheon-EVT1-square.png']);
 
   // POST /api/board/promo/draft without r2Keys derives R2 keys from linkedinUrl / squareUrl (stripping R2_PUBLIC_BASE and leading '/')
   r2.bucket.set('social/jan-sq.png', new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6]));

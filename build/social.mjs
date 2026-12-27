@@ -1,5 +1,5 @@
 // Generates social promo PNGs (1200x628 wide and 1080x1080 square) for upcoming luncheons and Northern Nevada
-// public works job openings into build/.social-out/ (gitignored), writes promo.json metadata, optionally
+// public works job openings into social/ (published at apwann.org/social/), writes promo.json metadata, optionally
 // uploads PNGs to Cloudflare R2, and optionally creates/updates a Gmail draft for the Chapter social contact.
 // Hash-gated via SOCIAL_TARGET and SOCIAL_STAMP from needs-chrome.mjs. Use --force to rebuild anyway.
 import fs from 'node:fs';
@@ -11,6 +11,7 @@ import { SOCIAL_INPUTS, SOCIAL_STAMP, SOCIAL_TARGET, computeHash, targetNeedsRun
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
+const SITE_URL = 'https://apwann.org';
 export const JOBS_JSON_URL = 'https://apwann.org/jobs/jobs.json';
 export const JOBS_PAGE_URL = 'https://apwann.org/jobs/';
 export const REGISTER_URL_DEFAULT = 'https://apwann.org/register/';
@@ -243,7 +244,7 @@ export async function sendDraftEmail({ gasDraftUrl, draftApiKey, to, event, capt
 
 function parseArgs(argv) {
   const force = argv.includes('--force');
-  let outDir = path.join(ROOT, 'build/.social-out');
+  let outDir = path.join(ROOT, 'social');
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out-dir') {
       if (i + 1 >= argv.length || !argv[i + 1]) throw new Error('--out-dir requires a directory path');
@@ -371,11 +372,12 @@ async function runCli() {
     details,
     sponsors,
     jobs,
-    r2PublicBase: process.env.R2_PUBLIC_BASE || '',
+    r2PublicBase: process.env.R2_PUBLIC_BASE || SITE_URL,
   });
   const manifestText = JSON.stringify(manifest, null, 2) + '\n';
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'promo.json'), manifestText);
+  // Cards of luncheons that are over are taken off the site.
+  const current = new Set(rendered.flatMap(r => Object.values(r.files).map(f => f.filename)));
+  for (const f of fs.readdirSync(outDir)) if (/^(luncheon|jobs)-.*\.png$/.test(f) && !current.has(f)) fs.rmSync(path.join(outDir, f));
   fs.writeFileSync(P('promo.json'), manifestText);
 
   const cfToken = process.env.CLOUDFLARE_API_TOKEN || '';
