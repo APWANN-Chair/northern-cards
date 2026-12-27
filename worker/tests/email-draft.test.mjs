@@ -116,7 +116,7 @@ test('a message is still built when the signature and pictures cannot be loaded'
   const { post } = await setup({ kitFails: true });
   const p = await post('preview', NEWS);
   assert.equal(p.ok, true);
-  assert.match(p.notes.join(' '), /Could not load the Gmail signature/);
+  assert.match(p.notes.join(' '), /Could not load the signature/);
   assert.match(p.html, /Hello all/);
 });
 
@@ -264,4 +264,50 @@ test('the chair\'s sign-off has the Gmail signature\'s words and links, without 
   const { html } = await post('preview', NEWS);
   assert.match(html, />Pat Chair<\/div><div[^>]*>Chair, Reno Branch<\/div><div[^>]*><span[^>]*>\(775\) 555-0100<\/span>[^<]*<span[^>]*><a style="[^"]*" href="mailto:pat@x\.test">pat@x\.test<\/a><\/span><\/div>/);
   assert.doesNotMatch(html, /x\.test\/logo|onclick|border-left:1px solid"/);
+});
+
+test('signature and pictures: start from Gmail and Drive, then the saved copy is used and Drive is left alone', async () => {
+  const { post, asked, env } = await setup();
+  const png = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3));
+  const start = await post('look');
+  assert.equal(start.saved, false);
+  assert.equal(start.signature, '<p>Pat Chair | Chair</p><p><a href="https://apwann.org/">Reno Branch</a></p><p>(775) 555-0100</p><p><a href="mailto:pat@x.test">pat@x.test</a></p>');
+  assert.equal(start.headshot.data, PNG);
+  assert.equal(await env.APWA_KV.get('email:look', 'json'), null, 'looking saves nothing');
+
+  const pic = { type: 'image/svg+xml', data: png };
+  for (const bad of [
+    null,
+    { signature: 'x', headshot: null },
+    { signature: 'x', headshot: { data: btoa('<svg>') }, penned: null },
+    { signature: 'x', headshot: { data: btoa('\x89PNG\r\n\x1a\n' + 'x'.repeat(210 * 1024)) }, penned: null },
+    { signature: 'x'.repeat(6000), headshot: null, penned: null },
+  ]) assert.equal((await post('look', bad || 'nothing')).status, 400);
+  assert.equal(await env.APWA_KV.get('email:look', 'json'), null);
+
+  const r = await post('look', { signature: '<p>Sam New | Branch Chair<script>x()</script></p><p onclick="x()">sam@x.test</p>', headshot: pic, penned: null });
+  assert.equal(r.ok, true);
+  assert.equal(r.headshot.type, 'image/png', 'the type comes from the picture itself');
+  assert.equal((await post('look')).saved, true);
+
+  asked.length = 0;
+  const adhoc = await post('preview', { mode: 'adhoc', audience: 'all', subject: 'Notice', bodyText: 'Room B' });
+  assert.match(adhoc.html, /Sam New/);
+  assert.doesNotMatch(adhoc.html, /Pat Chair|onclick|<script/);
+  assert.equal(asked.length, 0, 'no call to the script');
+
+  const news = await post('preview', NEWS);
+  assert.match(news.html, /Sam New[\s\S]*Branch Chair/);
+  assert.ok(news.html.includes(png));
+  assert.match(news.notes.join(' '), /No signature picture yet/);
+  assert.deepEqual(asked.map((b) => b.logos), [['Wilson Eng']], 'only for the logo nobody uploaded');
+});
+
+test('a saved signature still works when the script is down, and the missing logo is named', async () => {
+  const { post } = await setup({ kitFails: true });
+  assert.equal((await post('look')).status, 502);
+  await post('look', { signature: '<p>Sam New</p>', headshot: null, penned: null });
+  const p = await post('preview', NEWS);
+  assert.match(p.html, /Sam New/);
+  assert.match(p.notes.join(' '), /No logo for Wilson Eng: upload it on the Sponsors tab/);
 });

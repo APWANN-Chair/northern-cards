@@ -90,6 +90,7 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ed-bar{display:flex;flex-wrap:wrap;gap:6px}.ed-bar button{font:inherit;font-size:14px;min-width:36px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--chipfg);cursor:pointer}
 .ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:var(--muted)}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:var(--navy);border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
+#em-look-sig-bar button:not([data-ed="link"]){display:none}#em-look-sig{min-height:110px}
 .mos{display:flex;flex-wrap:wrap;gap:6px 14px}
 .email-frame{width:100%;height:75vh;min-height:360px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:8px}
 .badge-count{display:inline-block;background:var(--chip);color:var(--chipfg);font-weight:700;font-size:13px;padding:4px 10px;border-radius:999px}
@@ -192,11 +193,12 @@ function boardFetch(op,payload){
   if(op==='hc-get')return fetch(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='email-saved-list')return fetch(base+'/email/saved');
   if(op==='email-lstmpl')return fetch(base+'/email/lstmpl');
+  if(op==='email-look')return fetch(base+'/email/look');
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -361,9 +363,9 @@ function sponsors(){
         +'<button type="button" class="act" data-sp-confirm="'+si+'" data-pm="check">Confirm (Check)</button>':'')
         +'</div>'
       :'';
-    // The upload link is only useful until the logo is here.
+    // The upload link is only useful until the logo is here. One that came by email still has to be uploaded.
     const links=(invUrl?'<a class="act" href="'+esc(invUrl)+'" target="_blank" rel="noopener noreferrer">Open invoice</a>':'')
-      +(logoUpUrl&&!logo.uploaded?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">Upload logo</a><button type="button" class="act" data-sp-copy-logo="'+si+'">Copy logo link</button><span class="small" id="spcm-'+si+'"></span>':'')
+      +(logoUpUrl&&!logo.url?'<a class="act" href="'+esc(logoUpUrl)+'" target="_blank" rel="noopener noreferrer">Upload logo</a><button type="button" class="act" data-sp-copy-logo="'+si+'">Copy logo link</button><span class="small" id="spcm-'+si+'"></span>':'')
       +(ACCESS_MODE&&/\/api\/public\/logos\//.test(logo.url)?'<a class="act" href="/api/board/sponsors/logo?slug='+encodeURIComponent((/logos\/([a-z0-9-]+)\.png/.exec(logo.url)||[])[1]||'')+'">Download logo</a>':'')
       +(ACCESS_MODE&&spInvoice(s)?'<a class="act" href="/api/board/sponsors/invoice?number='+encodeURIComponent(spInvoice(s))+'">Download invoice</a>':'');
     const notes=spNotes(s.notes);
@@ -1350,6 +1352,22 @@ function emailPayload(em){
   }
   return payload;
 }
+// A picture small enough to go out with every newsletter: a PNG under 200 KB, at most maxW wide.
+async function smallPng(file,maxW){
+  const src=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+    let w=Math.min(maxW,img.naturalWidth);
+    for(;;){
+      const c=document.createElement('canvas');c.width=w;c.height=Math.max(1,Math.round(img.naturalHeight*w/img.naturalWidth));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const data=c.toDataURL('image/png').split(',')[1];
+      if(data.length*3/4<=200*1024)return {type:'image/png',data};
+      if(w<100)throw new Error('too big');
+      w=Math.floor(w*.85);
+    }
+  }finally{URL.revokeObjectURL(src)}
+}
 // A small formatting editor. The Worker keeps only plain formatting tags.
 const ED_BTNS=[['bold','<b>B</b>','Bold'],['italic','<i>I</i>','Italic'],['underline','<u>U</u>','Underline'],['h2','Heading','Heading'],['p','Text','Normal text'],['insertUnorderedList','• List','Bullets'],['insertOrderedList','1. List','Numbers'],['blockquote','Quote','Quote'],['insertHorizontalRule','Line','Dividing line'],['link','Link','Link']];
 function editorHtml(id,label,html,ph){
@@ -1404,6 +1422,7 @@ function renderEmail(em){
     +'<div id="em-lst-wrap" class="af" style="display:none"><label class="small" for="em-lst-pick">List Sender messages in the chapter Drive</label><select id="em-lst-pick"></select></div>'
     +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
+    +'<details id="em-look" class="af"><summary>Signature and pictures</summary><div id="em-look-box"></div><p id="em-look-msg" class="small" style="min-height:1.2em"></p></details>'
     +'<div id="em-to-wrap" class="af"><label class="small" for="em-to">Recipients go on</label><select id="em-to"><option value="bcc">Bcc (addresses stay private)</option><option value="to">To (board members see each other)</option></select></div>'
     +'<label class="chk"><input type="checkbox" id="em-cal-on"> Add a calendar event to this message</label>'
     +'<div id="em-cal" class="af"></div>'
@@ -1570,6 +1589,46 @@ function renderEmail(em){
     renderFiles(left.length?left.join('. ')+'.':'');updateEmailGates();
   };
   const withFiles=()=>em.files.length?{files:em.files.map(f=>({name:f.name,data:f.data}))}:{};
+
+  // The signature and pictures under every newsletter, shared by the officers. Loaded when first opened.
+  const LOOK_PICS=[['headshot','Headshot',360],['penned','Handwritten signature (goes to everyone on the list, who could copy it)',540]];
+  function lookNote(t,bad){const n=$('#em-look-msg');n.className='small'+(bad?' err':'');n.textContent=t}
+  function renderLook(){
+    const k=em.look;
+    $('#em-look-box').innerHTML=(k.saved?'':'<div class="notice">These come from the chapter Gmail and Drive. Click Save to keep them here instead.</div>')
+      +editorHtml('em-look-sig','Signature: name and title first, then one line each',k.signature||'','Name | Title')
+      +LOOK_PICS.map(p=>'<div style="margin:12px 0"><label class="small" for="em-look-'+p[0]+'">'+p[1]+'</label>'
+        +(k[p[0]]?'<div class="b" style="align-items:center;margin:6px 0"><img src="data:'+esc(k[p[0]].type)+';base64,'+esc(k[p[0]].data)+'" alt="" style="max-height:90px;max-width:200px;background:#fff;border-radius:8px"><button type="button" class="act" data-look-rm="'+p[0]+'">Remove</button></div>':'')
+        +'<input type="file" id="em-look-'+p[0]+'" accept="image/png,image/jpeg,image/webp"></div>').join('')
+      +'<p class="small">Sponsor logos are uploaded on the Sponsors tab.</p>'
+      +'<div class="b"><button type="button" class="act" id="em-look-save">Save signature and pictures</button></div>';
+    wireEditor('em-look-sig',h=>{k.signature=h;lookNote('Not saved yet.')});
+    LOOK_PICS.forEach(p=>{$('#em-look-'+p[0]).onchange=async()=>{
+      const f=($('#em-look-'+p[0]).files||[])[0];if(!f)return;
+      try{k[p[0]]=await smallPng(f,p[2]);renderLook();lookNote('Not saved yet.')}
+      catch(_){lookNote('Could not use that picture. Choose a PNG or JPG.',true)}
+    }});
+    $('#em-look-save').onclick=async()=>{
+      const b=$('#em-look-save');b.disabled=true;lookNote('Saving…');
+      try{
+        const r=await call('email-look-save',{signature:k.signature||'',headshot:k.headshot||null,penned:k.penned||null});
+        if(!r.ok)throw new Error(r.error||'not saved');
+        em.look=r;renderLook();resetPreview();lookNote('Saved. A preview can take a minute to show the change.');
+      }catch(e){b.disabled=false;lookNote('Could not save: '+e.message,true)}
+    };
+  }
+  $('#em-look-box').onclick=e=>{const p=e.target.dataset&&e.target.dataset.lookRm;if(!p)return;em.look[p]=null;renderLook();lookNote('Not saved yet.')};
+  $('#em-look').ontoggle=async()=>{
+    if(!$('#em-look').open||em.lookBusy)return;
+    if(em.look){renderLook();return}
+    em.lookBusy=true;lookNote('Loading…');
+    try{
+      const r=await call('email-look');
+      if(!r.ok)throw new Error(r.error||'not read');
+      em.look=r;renderLook();lookNote('');
+    }catch(e){lookNote('Could not load them: '+e.message+'. Close and open this to try again.',true)}
+    em.lookBusy=false;
+  };
 
   // Saved messages, shared by the officers
   function msgNote(t,bad){const n=$('#em-msg-note');n.className='small'+(bad?' err':'');n.textContent=t}

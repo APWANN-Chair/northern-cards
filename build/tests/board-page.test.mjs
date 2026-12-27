@@ -713,6 +713,10 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
       }
+      if (url === '/api/board/email/look') {
+        const look = init ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, ...look }; } };
+      }
       if (url === '/api/board/email/lstmpl') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, files: [{ name: 'Old <One>', data: { mode: 'adhoc', fields: { subject: 'Imported', html: '<p>Hi</p>' }, cal: { on: true, title: 'T', date: '2027-03-01', reminder: '30' } }, notes: ['Attach again: a.pdf.'] }] }; } };
       }
@@ -820,6 +824,18 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   });
   assert.match(getEl('#em-draft-msg').innerHTML, /42 recipients in Bcc.*authuser=chair%40gmail\.com#drafts\/abc123/);
   assert.equal(getEl('#em-draft').disabled, true, 'saved: disabled until something changes');
+
+  // Signature and pictures: loaded when opened, changed, saved; the preview has to be made again
+  assert.equal(calls.some(c => c.url === '/api/board/email/look'), false, 'not loaded until opened');
+  getEl('#em-look').open = true;
+  await getEl('#em-look').ontoggle();
+  assert.match(getEl('#em-look-box').innerHTML, /come from the chapter Gmail and Drive[\s\S]*Pat Chair[\s\S]*src="data:image\/png;base64,QUJD"/);
+  getEl('#em-look-box').onclick({ target: { dataset: { lookRm: 'headshot' } } });
+  assert.match(getEl('#em-look-msg').textContent, /Not saved yet/);
+  await getEl('#em-look-save').onclick();
+  assert.deepEqual(JSON.parse(calls.filter(c => c.url === '/api/board/email/look').pop().init.body), { signature: '<p>Pat Chair</p>', headshot: null, penned: null });
+  assert.doesNotMatch(getEl('#em-look-box').innerHTML, /come from the chapter Gmail/);
+  assert.equal(getEl('#em-draft').disabled, true);
 
   // Switch to Ad-Hoc Announcement + Unregistered audience + Event selector
   getEl('#em-mode-ann').onclick();

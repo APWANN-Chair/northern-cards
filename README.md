@@ -162,9 +162,11 @@ Build it on the board page: [apwann.org/board/#email](https://apwann.org/board/#
 
 It contains the chair's note; the **next luncheon** with the talk, the speaker's bio and a **Register** button; **job openings** added since the last newsletter; **thanks to the last luncheon's sponsors**; the chapter's Gmail signature; and a link to leave the listserv.
 
-**Pictures (all optional)** come from the **Newsletter Images** Drive folder: `Headshot` and `Signature`, and one logo per sponsor in its **Sponsor Logos** folder, named like the company (`Certerra.png`). Keep each under 200 KB. A signature picture sent to the whole list can be copied by anyone who receives it.
+**Signature and pictures** are kept on the board: open **Signature and pictures** on the Email tab to change the signature lines, the headshot and the handwritten signature, then save. Large pictures are made smaller. Announcements use the same signature lines. A handwritten signature sent to the whole list can be copied by anyone who receives it.
 
-**Keep the Newsletter tab** of the APWA Members Sheet: its **Images folder** row tells the board where that folder is. The other rows are no longer used.
+**Sponsor logos** are uploaded on the **Sponsors** tab (**Upload logo**), or by the sponsor with their link.
+
+Until the first save, the signature comes from the chapter Gmail and the pictures from the **Newsletter Images** Drive folder (found through the **Images folder** row on the **Newsletter** tab of the APWA Members Sheet). After it, that folder is only checked for the logo of a sponsor nobody uploaded, in its **Sponsor Logos** folder.
 
 Gmail lets a regular account email about 500 recipients a day; the page warns from 450.
 
