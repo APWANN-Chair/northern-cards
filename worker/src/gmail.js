@@ -111,6 +111,15 @@ export function createInvoiceFiler(env, deps = {}) {
   return ({ year, filename, data }) => post(url, JSON.stringify({ op: 'file-invoice', key, folderId, year, filename, data }), deps, 'file');
 }
 
+/** Saves a sponsor's logo in the chapter's Drive (`op: 'file-logo'`); `null` when it is not set up. */
+export function createLogoFiler(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  const folderId = String(env?.SPONSORS_FOLDER_ID || '').trim();
+  if (!url || !key || !folderId) return null;
+  return ({ filename, data }) => post(url, JSON.stringify({ op: 'file-logo', key, folderId, filename, data }), deps, 'file');
+}
+
 async function post(url, body, deps, what) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   let problem = '';

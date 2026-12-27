@@ -27,6 +27,7 @@ import {
   sponsorRowKey,
 } from './constants.js';
 import { convertInvoicePdf, invoiceNumber } from './invoice.js';
+import { companyLogoUrl } from './logo-library.js';
 import * as defaultSheets from './sheets.js';
 import { cleanText, jsonResponse, normalizeEmail, sheetText } from './utils.js';
 
@@ -468,6 +469,9 @@ export class RosterLock {
     if (payload.thanked) target[SP_C.Thanked] = payload.thanked;
     if (payload.logo !== undefined) {
       target[SP_C.Logo] = String(payload.logo || '');
+    } else if (['Confirmed', 'Paid', 'Thanked'].includes(String(target[SP_C.Status])) && !String(target[SP_C.Logo] || '').trim()) {
+      // The company sponsored before: its newest logo is used until another is uploaded.
+      target[SP_C.Logo] = await companyLogoUrl(this.env, target[SP_C.Company]).catch(() => '');
     }
     if (sponsorId && !String(target[SP_C['Sponsor ID']] || '').trim()) {
       target[SP_C['Sponsor ID']] = sponsorId;

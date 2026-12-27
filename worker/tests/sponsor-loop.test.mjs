@@ -6,6 +6,7 @@ import { createHandler } from '../src/index.js';
 import { writeZip } from '../src/invoice.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { handleGetBoardSponsorLogo, luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { companyKey, companyLogoUrl, fileLogos } from '../src/logo-library.js';
 import { isPaidTicketOrder } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
@@ -292,6 +293,18 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal((await sendSquare()).ok, true, 'still sent when Square refuses the PDF');
   sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C['Invoice ID']] = '';
 
+  // A company that sponsored before is told its logo is on file, and can still send another
+  await env.APWA_KV.put('logo:beta-geo-sp-old', VALID_PNG, { metadata: { company: 'Beta Geo, Inc.', at: 5 } });
+  const mailsBefore = sentEmails.length;
+  const again = await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify({ sponsorId: 'SP-existing1', paymentMethod: 'check', amount: 425 }),
+  }), env)).json();
+  assert.equal(again.logo, 'https://apwann.org/api/public/logos/beta-geo-sp-old.png?v=5');
+  assert.match(sentEmails.at(-1).text, /logo we have on file:\nhttps:\/\/apwann\.org\/api\/public\/logos\/beta-geo-sp-old\.png\?v=5\n\nTo use a different one, upload it here[^\n]*\nhttps:.*token=/);
+  sentEmails.length = mailsBefore;
+  await env.APWA_KV.delete('logo:beta-geo-sp-old');
+  sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C.Logo] = '';
+
   // 3. No logo storage set up: still confirms and saves the amount, and asks for the logo by email
   const noLogo = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
     method: 'POST',
@@ -394,6 +407,7 @@ test('GET & POST /api/public/sponsor/logo validate token & PNG magic bytes <=200
   assert.equal(okRaw.ok, true);
   assert.equal(okRaw.logoUrl, 'https://apwann.org/api/public/logos/acme-civil-eng-sp-logo99.png?v=' + nowMs.toString(36));
   assert.equal(sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1][SP_C.Logo], okRaw.logoUrl);
+  assert.equal(await companyLogoUrl(env, 'Acme Civil & Eng, LLC'), okRaw.logoUrl, 'found again for the next sponsorship');
 
   // The saved address shows the picture, without signing in; other names are not found
   const img = await handler.fetch(new Request(okRaw.logoUrl), env);
@@ -492,4 +506,49 @@ test('GET /api/board/sponsors includes r2PublicBase and flatFee with defaults', 
   const defaults = await defaultRes.json();
   assert.equal(defaults.r2PublicBase, '');
   assert.equal(defaults.flatFee, 400);
+});
+
+test('a returning company gets its newest logo when confirmed; a new company and a typed label are left alone', async () => {
+  assert.equal(companyKey('Acme Civil, Inc.'), companyKey("'ACME civil"));
+  assert.equal(companyKey('Smith & Co.'), companyKey('Smith and Company'));
+  assert.notEqual(companyKey('Acme Civil'), companyKey('Acme'));
+  assert.equal(companyKey('Inc'), 'inc');
+
+  const row = (company, id, logo = '') => ['2027-05-01', company, '', 'x@y.test', '', 'May', 'EVT_MAY', 'Inquiry', '', logo, '', '', id, ''];
+  const sheets = createMockSheets({ [`sponsors!${SHEET_SPONSORS}`]: [SP_HEAD, row('Acme Civil Inc', 'S1'), row('Newcomer', 'S2'), row('Acme Civil', 'S3', 'Received by email'), row('Acme Civil', 'S4')] });
+  const env = { APWA_KV: createMemoryKV(), SPONSORS_SHEET_ID: 'sponsors' };
+  assert.equal(await companyLogoUrl(env, 'Acme Civil'), '');
+  await env.APWA_KV.put('logo:acme-old', VALID_PNG, { metadata: { company: 'Acme Civil', at: 1000 } });
+  await env.APWA_KV.put('logo:acme-new', VALID_PNG, { metadata: { company: 'ACME Civil', at: 2000 } });
+  await env.APWA_KV.put('logo:nobody', VALID_PNG);
+  const lock = new RosterLock({}, env, { sheets });
+  const set = (sponsorId, o) => lock.dispatch('sponsor-status', { sponsorId, ...o });
+  const url = 'https://apwann.org/api/public/logos/acme-new.png?v=' + (2000).toString(36);
+  assert.equal((await set('S1', { amount: 400 })).logo, '', 'not before it is confirmed');
+  assert.equal((await set('S1', { status: 'Confirmed' })).logo, url);
+  assert.equal((await set('S2', { status: 'Confirmed' })).logo, '');
+  assert.equal((await set('S3', { status: 'Paid' })).logo, 'Received by email');
+  assert.equal((await set('S4', { status: 'Confirmed', logo: '' })).logo, '', 'a cleared logo stays cleared');
+});
+
+test('uploads are copied to Drive once: the original when there is one, again after a replacement, and after a failure', async () => {
+  const env = { APWA_KV: createMemoryKV(), CHECKIN_URL: 'https://x.test', DRAFT_API_KEY: 'k', SPONSORS_FOLDER_ID: 'F' };
+  const at = Date.parse('2027-01-05T20:00:00Z');
+  await env.APWA_KV.put('logo:a-1', VALID_PNG, { metadata: { company: 'A/B "Eng" & Co.', at } });
+  await env.APWA_KV.put('logo-original:a-1', utf8Encode('<svg/>'), { metadata: { ext: 'svg', company: 'A/B "Eng" & Co.', at } });
+  await env.APWA_KV.put('logo:b-1', VALID_PNG, { metadata: { company: 'Beta', at } });
+  await env.APWA_KV.put('logo:old-test', VALID_PNG);
+  const posts = [];
+  let ok = false;
+  const deps = { fetchImpl: async (_, init) => { posts.push(JSON.parse(init.body)); return Response.json(ok ? { ok } : { ok, error: 'drive' }); } };
+  await assert.rejects(fileLogos(env, deps), /drive/);
+  ok = true;
+  posts.length = 0;
+  assert.deepEqual([await fileLogos(env, deps), await fileLogos(env, deps), await fileLogos(env, deps)], [1, 1, 0]);
+  assert.deepEqual(posts[0], { op: 'file-logo', key: 'k', folderId: 'F', filename: 'A B Eng & Co. 2027-01-05.svg', data: base64Encode(utf8Encode('<svg/>')) });
+  assert.equal(posts[1].filename, 'Beta 2027-01-05.png');
+  await env.APWA_KV.put('logo:b-1', VALID_PNG, { metadata: { company: 'Beta', at: at + 86400_000 } });
+  assert.equal(await fileLogos(env, deps), 1);
+  assert.equal(posts[2].filename, 'Beta 2027-01-06.png');
+  assert.equal(await fileLogos({ ...env, DRAFT_API_KEY: '' }, deps), 0);
 });
