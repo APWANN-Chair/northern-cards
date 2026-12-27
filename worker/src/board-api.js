@@ -739,6 +739,7 @@ async function composeMessage(body, env, deps) {
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
       includeSpeaker: body?.includeSpeaker !== false,
+      yp: body?.yp || null,
       now: deps?.now ?? deps?.nowMs,
       event: body?.event,
     },

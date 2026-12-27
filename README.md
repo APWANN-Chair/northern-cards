@@ -163,7 +163,7 @@ Doing it in this order means no form ever needs a check the page cannot give. If
 
 Build it on the board page: [apwann.org/board/#email](https://apwann.org/board/#email), **Monthly Newsletter**. Type the chair's note, click **Preview Email**, then **Send Test to Myself** if you like, then **Save Draft in Chapter Gmail**. Open Gmail > Drafts, read it, and click **Send**. The board never sends it to the list by itself.
 
-It contains the chair's note; the **next luncheon** with the talk, the speaker's bio and a **Register** button; **job openings** added since the last newsletter; **thanks to the last luncheon's sponsors**; the chapter's Gmail signature; and a link to leave the listserv.
+It contains the chair's note; the **next luncheon** with the talk, the speaker's bio and a **Register** button; **Young Professionals** activities, when the optional box on the form is filled in; **job openings** added since the last newsletter; **thanks to the last luncheon's sponsors**; the chapter's Gmail signature; and a link to leave the listserv.
 
 **Signature and pictures** are kept on the board: open **Signature and pictures** on the Email tab to change the signature lines, the headshot and the handwritten signature, then save. Large pictures are made smaller. Announcements use the same signature lines. A handwritten signature sent to the whole list can be copied by anyone who receives it.
 
