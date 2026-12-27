@@ -44,6 +44,8 @@ test('cards page: no Attendees tab; old #attendees links forward to the board pa
   assert.doesNotMatch(cards, /data-s="attendees"/);
   assert.match(cards, /location\.hash==='#attendees'\)\{location\.replace\('board\/#attendees'\)/);
   assert.match(cards, /addEventListener\('hashchange',go\)/);
+  assert.match(cards, /addEventListener\('popstate',go\)/);
+  assert.doesNotMatch(cards, /history\.replaceState/, 'opening a card adds a history step, so Back works');
 });
 
 test('landing page: links all branch resources, parses cleanly, and routes / vs /#<officer>', () => {
