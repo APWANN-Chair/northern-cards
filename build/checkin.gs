@@ -663,6 +663,16 @@ function draftHtml_(text) {
 // Sends one message from this account for the apwann.org Worker: luncheon reminders, PDH links, speaker and sponsor
 // messages. Not for the full list: a regular Gmail account may email about 100 recipients a day from Apps Script, and
 // the listserv confirmations share that. The day's message ids are kept so a retried request is not sent twice.
+const FILE_TYPES = {
+  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', csv: 'text/csv', txt: 'text/plain', ics: 'text/calendar',
+};
+// The type of an attachment from its name, or '' when the name or type is not allowed.
+function fileType_(name) {
+  const m = /^[A-Za-z0-9 ._&()-]{1,115}\.([a-z]{3,4})$/.exec(name);
+  return m && Object.prototype.hasOwnProperty.call(FILE_TYPES, m[1]) ? FILE_TYPES[m[1]] : '';
+}
 const SEND_DAILY_MAX = 50, SEND_MAX_RECIPIENTS = 5;
 function sendEmail_(b) {
   const id = String(b.id || '');
@@ -683,13 +693,12 @@ function sendEmail_(b) {
   if (sent.length >= SEND_DAILY_MAX || MailApp.getRemainingDailyQuota() < n) return { ok: false, error: 'busy' };
 
   const m = { to: to.join(','), name: LS_FROM, subject: subject, body: String(b.body || '') };
-  if (b.attachments != null) {   // a sponsor's invoice, or a calendar event
-    if (!Array.isArray(b.attachments) || b.attachments.length > 2) return { ok: false, error: 'attachments' };
+  if (b.attachments != null) {   // a sponsor's invoice, or the files and calendar event of a test from the Email tab
+    if (!Array.isArray(b.attachments) || b.attachments.length > 11) return { ok: false, error: 'attachments' };
     m.attachments = [];
     for (let i = 0; i < b.attachments.length; i++) {
-      const a = b.attachments[i] || {}, name = String(a.filename || ''), data = String(a.data || '');
-      const type = /\.pdf$/.test(name) ? 'application/pdf' : /\.docx$/.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : /\.ics$/.test(name) ? 'text/calendar' : '';
-      if (!type || !/^[A-Za-z0-9 .&()-]{1,120}$/.test(name)) return { ok: false, error: 'attachment-filename' };
+      const a = b.attachments[i] || {}, name = String(a.filename || ''), data = String(a.data || ''), type = fileType_(name);
+      if (!type) return { ok: false, error: 'attachment-filename' };
       if (!data || data.length > 14000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'attachment-data' };
       m.attachments.push(Utilities.newBlob(Utilities.base64Decode(data), type, name));
     }
@@ -724,7 +733,7 @@ function inlineImages_(list) {
 }
 
 // Saves one draft with a whole list in Bcc (or on To, which the Worker allows only for the board). Never sends. GmailApp allows only 50 recipients on a message, so this uses
-// the Gmail API. The last request's id is kept, so a retried request does not leave a second draft.
+// the Gmail API (allowed by the Gmail permission this script already has). The last request's id is kept, so a retried request does not leave a second draft.
 const BULK_DRAFT_MAX = 2000;
 function bulkDraft_(b) {
   const id = String(b.id || '');
@@ -744,20 +753,32 @@ function bulkDraft_(b) {
   const pics = inlineImages_(b.inline || []);
   if (!pics) return { ok: false, error: 'inline' };
 
-  const cal = (Array.isArray(b.attachments) ? b.attachments : [])[0];   // at most one: the calendar event
-  if (cal && (!/^[A-Za-z0-9 ()-]{1,100}\.ics$/.test(String(cal.filename)) || !/^(PUBLISH|REQUEST)$/.test(String(cal.method)) ||
-    String(cal.data).length > 1000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(String(cal.data)))) return { ok: false, error: 'attachment' };
+  const files = Array.isArray(b.attachments) ? b.attachments : [];   // at most ten files and the calendar event
+  let size = 0;
+  if (files.length > 11 || files.some(function (f) {
+    const data = String(f && f.data || '');
+    size += data.length;
+    return !fileType_(String(f && f.filename || '')) || (f.method && !/^(PUBLISH|REQUEST)$/.test(f.method)) || size > 16000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data);
+  })) return { ok: false, error: 'attachment' };
 
   const lines = b.line === 'to' ? ['To: ' + bcc.join(',\r\n ')] : ['To: ' + to, 'Bcc: ' + bcc.join(',\r\n ')];
-  const raw = bulkMime_(lines, subject, String(b.body || ''), String(b.htmlBody || ''), pics, cal);
-  const d = Gmail.Users.Drafts.create({ message: { raw: Utilities.base64EncodeWebSafe(raw, Utilities.Charset.UTF_8) } }, 'me');
+  const raw = bulkMime_(lines, subject, String(b.body || ''), String(b.htmlBody || ''), pics, files);
+  // The upload address, as List Sender uses: the plain one refuses larger attachments.
+  const res = UrlFetchApp.fetch('https://gmail.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', {
+    method: 'post', contentType: 'message/rfc822', payload: raw, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() !== 200) {
+    Logger.log('bulk-draft: Gmail answered ' + res.getResponseCode() + ' ' + String(res.getContentText()).slice(0, 500));
+    return { ok: false, error: res.getResponseCode() === 413 ? 'Gmail says the message is too large' : 'Gmail answered ' + res.getResponseCode() };
+  }
+  const d = JSON.parse(res.getContentText());
   const done = { id: id, draftId: String(d.id || ''), threadId: String(d.message && d.message.threadId || ''), count: bcc.length };
   props.setProperty('BULK_DRAFT_LAST', JSON.stringify(done));
   return { ok: true, draftId: done.draftId, threadId: done.threadId, count: done.count };
 }
 
 // The draft as a MIME message. No From line: Gmail fills in this account. Recipients are folded one address per line.
-function bulkMime_(lines, subject, text, html, pics, cal) {
+function bulkMime_(lines, subject, text, html, pics, files) {
   const b64 = function (s) { return Utilities.base64Encode(s, Utilities.Charset.UTF_8); };
   const wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
   let subj = subject;
@@ -778,11 +799,15 @@ function bulkMime_(lines, subject, text, html, pics, cal) {
       'Content-Disposition: inline', '', wrap(Utilities.base64Encode(pics[cid].getBytes()))]);
   });
   if (cids.length) body = body.concat(['--' + rel + '--', '']);
-  if (cal) {
+  if (files.length) {
     const mix = bd + '-mix';
-    body = ['Content-Type: multipart/mixed; boundary="' + mix + '"', '', '--' + mix].concat(body, ['--' + mix,
-      'Content-Type: text/calendar; charset=UTF-8; method=' + cal.method + '; name="' + cal.filename + '"', 'Content-Transfer-Encoding: base64',
-      'Content-Disposition: attachment; filename="' + cal.filename + '"', '', wrap(String(cal.data)), '--' + mix + '--', '']);
+    body = ['Content-Type: multipart/mixed; boundary="' + mix + '"', '', '--' + mix].concat(body);
+    files.forEach(function (f) {
+      body = body.concat(['--' + mix,
+        'Content-Type: ' + fileType_(f.filename) + (f.method ? '; charset=UTF-8; method=' + f.method : '') + '; name="' + f.filename + '"',
+        'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + f.filename + '"', '', wrap(String(f.data))]);
+    });
+    body = body.concat(['--' + mix + '--', '']);
   }
   return head.concat(body).join('\r\n');
 }

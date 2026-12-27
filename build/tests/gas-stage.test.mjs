@@ -422,7 +422,7 @@ test('send-email op: Worker key only, validates, sends once per id, and stops at
   assert.equal(props['SITE_SENT_2020-01-01'], undefined, 'earlier days are cleared');
 
   const pdf = { filename: 'APWA Invoice 2026-12-26-04 - A & B.pdf', data: 'JVBERg==' };
-  for (const [a, error] of [['x', 'attachments'], [[pdf, pdf, pdf], 'attachments'], [[{ ...pdf, filename: 'run.exe' }], 'attachment-filename'], [[{ ...pdf, filename: '../a.pdf' }], 'attachment-filename'], [[{ ...pdf, data: '' }], 'attachment-data']]) {
+  for (const [a, error] of [['x', 'attachments'], [Array(12).fill(pdf), 'attachments'], [[{ ...pdf, filename: 'run.exe' }], 'attachment-filename'], [[{ ...pdf, filename: '../a.pdf' }], 'attachment-filename'], [[{ ...pdf, data: '' }], 'attachment-data']]) {
     assert.deepEqual(post(gs, msg({ id: 'message-1b', attachments: a })), { ok: false, error });
   }
   assert.equal(post(gs, msg({ id: 'message-1b', attachments: [pdf] })).ok, true);
@@ -457,7 +457,14 @@ test('the Worker sends through the same check-in web app as officers.yml', () =>
 test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, pictures inline, a retry adds nothing', () => {
   const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'k1', ATTENDEES_PASSPHRASE: 'pass' } });
   const made = [];
-  s.g.Gmail = { Users: { Drafts: { create: (d, me) => { made.push({ raw: Buffer.from(d.message.raw, 'base64url').toString('utf8'), me }); return { id: 'r' + made.length, message: { id: 'm1', threadId: 't' + made.length } }; } } } };
+  let code = 200;
+  s.g.ScriptApp = { getOAuthToken: () => 'token-1' };
+  s.g.UrlFetchApp = { fetch: (url, o) => {
+    assert.match(url, /^https:\/\/gmail\.googleapis\.com\/upload\/gmail\/v1\/users\/me\/drafts\?uploadType=media$/);
+    assert.deepEqual([o.method, o.contentType, o.headers.Authorization], ['post', 'message/rfc822', 'Bearer token-1']);
+    if (code === 200) made.push({ raw: String(o.payload) });
+    return { getResponseCode: () => code, getContentText: () => JSON.stringify(code === 200 ? { id: 'r' + made.length, message: { id: 'm1', threadId: 't' + made.length } } : { error: 'no' }) };
+  } };
   const gs = loadGs(['checkin.gs'], s.g);
   const bcc = Array.from({ length: 120 }, (_, i) => `m${i}@nv.gov`);
   const png = Buffer.from('PNGDATA').toString('base64');
@@ -470,6 +477,9 @@ test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, p
   assert.equal(ask({ inline: [{ cid: 'x', type: 'text/html', data: png }] }).error, 'inline');
   assert.equal(made.length, 0);
 
+  code = 413;
+  assert.match(ask({}).error, /too large/);
+  code = 200;
   const subject = 'Nevada news — a long subject with an accent é and more';
   const r = ask({ bcc: [...bcc, 'M1@nv.gov', 'bad\r\nBcc: x@y.com'], subject, inline: [{ cid: 'headshot', type: 'image/png', data: png }] });
   assert.deepEqual(r, { ok: true, draftId: 'r1', threadId: 't1', count: 120 });
@@ -489,6 +499,9 @@ test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, p
   const withCal = made.pop().raw;
   assert.match(withCal, /^To: a@nv\.gov,\r\n b@nv\.gov\r\nSubject: News\r\nMIME-Version: 1\.0\r\nContent-Type: multipart\/mixed/);
   assert.doesNotMatch(withCal, /^Bcc/m);
+  assert.equal(ask({ id: 'request-00', attachments: [{ filename: 'run.exe', data: 'AAAA' }] }).error, 'attachment');
+  assert.equal(ask({ id: 'request-00', attachments: [{ filename: 'Agenda.pdf', data: 'JVBERg==' }, cal] }).ok, true);
+  assert.match(made.pop().raw, /Content-Type: application\/pdf; name="Agenda\.pdf"/);
   assert.match(withCal, /Content-Type: text\/calendar; charset=UTF-8; method=REQUEST; name="Board Meeting\.ics"/);
   s.g.PropertiesService.getScriptProperties().deleteProperty('BULK_DRAFT_LAST');
   ask({ subject });

@@ -69,7 +69,7 @@ test('the newsletter shows signature, pictures, leave link, and only the last lu
   assert.match(p.html, /src="data:image\/png;base64,/);
   assert.doesNotMatch(p.html, /cid:|\{\{|Future Co/);
   assert.match(p.html, /href="https:\/\/apwann\.org\/join\/\?leave"/);
-  assert.match(p.html, /Upcoming Luncheon: January Luncheon/);
+  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*January Luncheon/);
   assert.match(p.text, /Closes in 2 weeks/);
 
   await post('test', NEWS);
@@ -170,6 +170,62 @@ test('a calendar event goes out with the test and the draft; RSVP and the To lin
   assert.match(ics, /METHOD:REQUEST/);
   assert.match(ics, /ORGANIZER;CN="APWA Northern Nevada Branch":mailto:chapter@gmail\.com/);
   assert.equal(ics.match(/^ATTENDEE/gm).length, count);
+});
+
+test('calendar event: all day, repeats, limited months, skipped dates, and ends', () => {
+  const make = (o) => { const ev = buildEmailEvent({ ...EVENT, ...o }, { nowMs: NOW }); return { ...ev, ics: icsOf(ev.attachment).replace(/\r\n /g, '') }; };
+  const bad = (o) => { try { make(o); return ''; } catch (e) { return e.message; } };
+
+  const day = make({ allDay: true, start: '', end: '', endDate: '2027-01-22' });
+  assert.match(day.ics, /DTSTART;VALUE=DATE:20270121\r\nDTEND;VALUE=DATE:20270123\r\n/);
+  assert.notEqual(bad({ allDay: true, endDate: '2027-01-20' }), '');
+
+  // The third Thursday, not in summer, with one month skipped: local time, so it holds through daylight saving time
+  const months = [1, 2, 3, 4, 5, 9, 10, 11];
+  const m = make({ repeat: 'monthnth', months, skip: ['2027-03-18'] });
+  assert.match(m.ics, /BEGIN:VTIMEZONE/);
+  assert.match(m.ics, /DTSTART;TZID=America\/Los_Angeles:20270121T113000/);
+  assert.match(m.ics, /RRULE:FREQ=MONTHLY[^\r]*BYDAY=3TH/);
+  assert.match(m.ics, /BYMONTH=1,2,3,4,5,9,10,11/);
+  assert.match(m.ics, /EXDATE;TZID=America\/Los_Angeles:20270318T113000/);
+  assert.match(m.text, /Repeats/);
+
+  assert.match(make({ repeat: 'weekly', ends: 'count', count: 6 }).ics, /RRULE:FREQ=WEEKLY[^\r]*COUNT=6/);
+  assert.match(make({ repeat: 'biweekly', ends: 'until', until: '2027-06-01' }).ics, /RRULE:FREQ=WEEKLY[^\r]*INTERVAL=2[^\r]*UNTIL=20270602T065959Z|RRULE:FREQ=WEEKLY[^\r]*UNTIL=2027060[12]T\d{6}Z/);
+  assert.notEqual(bad({ repeat: 'weekly', ends: 'until', until: '2027-01-01' }), '');
+  assert.notEqual(bad({ repeat: 'weekly', ends: 'count', count: 0 }), '');
+  assert.notEqual(bad({ repeat: 'monthnth', months: [] }), '');
+  assert.match(bad({ repeat: 'weekly', skip: ['2027-01-21'] }), /first date cannot/);
+  assert.match(bad({ repeat: 'weekly', skip: ['2027-01-29'] }), /January 29, 2027 cannot be skipped/);
+});
+
+test('attachments go with the test and the draft, next to the calendar event; unsafe ones are refused', async () => {
+  const { post, asked } = await setup();
+  const files = [{ name: 'Agenda.pdf', data: 'JVBERg==' }, { name: 'Agenda.pdf', data: 'JVBERg==' }];
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Notice', bodyText: 'Hi', event: EVENT, files };
+  await post('test', msg);
+  const names = asked.at(-1).attachments.map((a) => a.filename);
+  assert.equal(new Set(names).size, 3);
+  assert.deepEqual([names[0], names[2]], ['Agenda.pdf', 'Board Meeting.ics']);
+  assert.equal((await post('draft', { ...msg, expectedCount: 2 })).ok, true);
+  assert.equal(asked.at(-1).attachments.length, 3);
+
+  const before = asked.length;
+  for (const f of [[{ name: 'run.exe', data: 'JVBERg==' }], [{ name: 'a.pdf', data: '<x>' }], Array(11).fill(files[0])]) {
+    assert.equal((await post('draft', { ...msg, files: f, expectedCount: 2 })).status, 400);
+  }
+  assert.equal(asked.slice(before).some((b) => b.op === 'bulk-draft'), false);
+});
+
+test('the formatted chair note keeps its formatting, loses scripts, and reads well as plain text', async () => {
+  const { post } = await setup();
+  const p = await post('preview', { ...NEWS, chairNote: '', chairNoteHtml: '<h2>Big news</h2><div>We <b>won</b></div><ul><li>One</li></ul><a href="https://apwann.org/x">Read</a><script>evil()</script><img src=x onerror=1>' });
+  assert.match(p.html, /<h2[^>]*>Big news<\/h2>/);
+  assert.match(p.html, /We <(b|strong)>won<\/(b|strong)>/);
+  assert.match(p.html, /<li[^>]*>One/);
+  assert.doesNotMatch(p.html, /evil\(|onerror/);
+  assert.match(p.text, /- One/);
+  assert.match(p.text, /Read \(https:\/\/apwann\.org\/x\)/);
 });
 
 test('saved messages are shared, replaced by name, and deleted', async () => {

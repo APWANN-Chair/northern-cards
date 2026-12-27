@@ -12,6 +12,7 @@ import {
 } from './constants.js';
 import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, resolveAudience } from './email-composer.js';
 import { buildEmailEvent } from './email-event.js';
+import { emailFiles } from './email-files.js';
 import { changeSavedMessage, listSavedMessages } from './email-saved.js';
 import {
   buildVenueEmail,
@@ -695,8 +696,9 @@ async function composeBoardEmail(rawBody, env, deps, attendees = []) {
   const event = rawBody?.event ? buildEmailEvent(rawBody.event, {
     subject: rawBody.subject, organizer: String(env?.CHAIR_EMAIL || '').trim(), attendees, nowMs: deps.nowMs ?? Date.now(),
   }) : null;
+  const files = emailFiles(rawBody?.files);
   const m = await composeWithFooter({ ...rawBody, event }, env, deps);
-  return { ...m, attachments: event ? [event.attachment] : [] };
+  return { ...m, attachments: [...files, ...(event ? [event.attachment] : [])] };
 }
 
 async function composeWithFooter(body, env, deps) {
@@ -723,6 +725,7 @@ async function composeMessage(body, env, deps) {
     env,
     {
       chairNote: body?.chairNote || '',
+      chairNoteHtml: body?.chairNoteHtml || '',
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
       now: deps?.now ?? deps?.nowMs,

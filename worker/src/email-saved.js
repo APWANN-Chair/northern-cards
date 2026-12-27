@@ -1,4 +1,6 @@
 // Messages saved on the board's Email tab, shared by the officers. One KV value; saving a name again replaces it.
+import { sanitizeEmailHtml } from './email-composer.js';
+
 const KEY = 'email:saved';
 const MAX_MESSAGES = 50;
 const MAX_SIZE = 100_000;
@@ -22,6 +24,9 @@ export async function changeSavedMessage(env, body, by, nowMs) {
     delete all[name];
   } else {
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return { ok: false, error: 'Nothing to save.' };
+    // Loaded into another officer's editor later, so nothing but plain formatting is kept.
+    const fields = body.data.fields || {};
+    for (const k of ['noteHtml', 'html']) if (fields[k] != null) fields[k] = sanitizeEmailHtml(fields[k]);
     if (JSON.stringify(body.data).length > MAX_SIZE) return { ok: false, error: 'This message is too long to save.' };
     if (!Object.hasOwn(all, name) && Object.keys(all).length >= MAX_MESSAGES) return { ok: false, error: `Only ${MAX_MESSAGES} messages can be saved. Delete one first.` };
     all[name] = { data: body.data, by, at: new Date(nowMs).toISOString() };

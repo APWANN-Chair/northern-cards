@@ -716,6 +716,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
       }
       return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
     },
+    FileReader: class { readAsDataURL() { this.result = 'data:application/pdf;base64,QUJD'; this.onload(); } },
     prompt: () => 'Room change',
     confirm: () => true,
     addEventListener() {},
@@ -743,10 +744,12 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(formHtml, /Board Only/);
   assert.match(formHtml, /Unregistered for Next Luncheon/);
 
+  for (const id of ['#em-note', '#em-msg-body']) { const el = getEl(id); el.cloneNode = () => ({ innerHTML: el.innerHTML, querySelectorAll: () => [] }); }
+
   // Preview in Newsletter mode
   getEl('#em-subj').value = 'APWA Northern Nevada Branch news: March 2027';
   getEl('#em-subj').oninput();
-  getEl('#em-note').value = 'See you Thursday!';
+  getEl('#em-note').innerHTML = '<p>See you <b>Thursday</b>!</p>';
   getEl('#em-note').oninput();
   await getEl('#em-preview').onclick();
 
@@ -756,7 +759,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     mode: 'newsletter',
     audience: 'all',
     subject: 'APWA Northern Nevada Branch news: March 2027',
-    chairNote: 'See you Thursday!',
+    chairNoteHtml: '<p>See you <b>Thursday</b>!</p>',
     includeJobs: true,
   });
   assert.match(getEl('#em-count-wrap').innerHTML, /42 recipients/);
@@ -772,7 +775,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(getEl('#em-test-msg').textContent, /chair@apwa\.org/);
 
   // Changing an input needs a new preview before a draft can be saved
-  getEl('#em-note').value = 'Updated note';
+  getEl('#em-note').innerHTML = '<p>Updated note</p>';
   getEl('#em-note').oninput();
   assert.equal(getEl('#em-draft').disabled, true, 'input change disables Save Draft');
   getEl('#em-jobs').checked = false;
@@ -798,7 +801,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     mode: 'newsletter',
     audience: 'all',
     subject: 'APWA Northern Nevada Branch news: March 2027',
-    chairNote: 'Updated note',
+    chairNoteHtml: '<p>Updated note</p>',
     includeJobs: false,
     expectedCount: 42,
   });
@@ -808,8 +811,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   // Switch to Ad-Hoc Announcement + Unregistered audience + Event selector
   getEl('#em-mode-ann').onclick();
   assert.match(getEl('#em-form').innerHTML, /id="em-msg-body"/);
-  assert.match(getEl('#em-form').innerHTML, /id="em-html-mode"/);
-  assert.equal(getEl('#em-html-mode').checked, false, 'HTML mode is off by default');
+  assert.match(getEl('#em-form').innerHTML, /id="em-msg-body" contenteditable="true"/);
   getEl('#em-aud').value = 'unregistered';
   getEl('#em-aud').onchange();
   assert.equal(getEl('#em-ev-wrap').style.display, 'block');
@@ -818,27 +820,17 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   getEl('#em-subj').value = 'Last chance to register';
   getEl('#em-subj').oninput();
 
-  // With HTML mode unchecked (default), angle brackets do NOT auto-promote to bodyHtml
-  getEl('#em-msg-body').value = '<p>Register before Monday 5 PM.</p>';
+  // An empty editor is not a message
+  const previews = () => calls.filter(c => c.url === '/api/board/email/preview');
+  const before = previews().length;
+  getEl('#em-msg-body').innerHTML = '<p><br></p>';
   getEl('#em-msg-body').oninput();
   await getEl('#em-preview').onclick();
-
-  const annDefaultPrev = calls.filter(c => c.url === '/api/board/email/preview').pop();
-  assert.deepEqual(JSON.parse(annDefaultPrev.init.body), {
-    mode: 'adhoc',
-    audience: 'unregistered',
-    eventId: 'EV9',
-    subject: 'Last chance to register',
-    bodyText: '<p>Register before Monday 5 PM.</p>',
-  });
-
-  // Checking HTML mode resets preview and explicitly sends bodyHtml
-  getEl('#em-html-mode').checked = true;
-  getEl('#em-html-mode').onchange();
-  assert.equal(getEl('#em-draft').disabled, true, 'toggling HTML mode resets preview gate');
+  assert.equal(previews().length, before);
+  getEl('#em-msg-body').innerHTML = '<p>Register before Monday 5 PM.</p>';
+  getEl('#em-msg-body').oninput();
   await getEl('#em-preview').onclick();
-  const annHtmlPrev = calls.filter(c => c.url === '/api/board/email/preview').pop();
-  assert.deepEqual(JSON.parse(annHtmlPrev.init.body), {
+  assert.deepEqual(JSON.parse(previews().pop().init.body), {
     mode: 'adhoc',
     audience: 'unregistered',
     eventId: 'EV9',
@@ -846,20 +838,15 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     bodyHtml: '<p>Register before Monday 5 PM.</p>',
   });
 
-  // Unchecking HTML mode returns to plain-text bodyText
-  getEl('#em-html-mode').checked = false;
-  getEl('#em-html-mode').onchange();
-  getEl('#em-msg-body').value = 'Plain text reminder.';
-  getEl('#em-msg-body').oninput();
-  await getEl('#em-preview').onclick();
-  const annPlainPrev = calls.filter(c => c.url === '/api/board/email/preview').pop();
-  assert.deepEqual(JSON.parse(annPlainPrev.init.body), {
-    mode: 'adhoc',
-    audience: 'unregistered',
-    eventId: 'EV9',
-    subject: 'Last chance to register',
-    bodyText: 'Plain text reminder.',
-  });
+  // Attachments go with the test and the draft, not the preview
+  getEl('#em-file').files = [{ name: 'Agenda.pdf', size: 2048 }, { name: 'run.exe', size: 10 }, { name: 'Huge.pdf', size: 11 * 1048576 }];
+  await getEl('#em-file').onchange();
+  assert.match(getEl('#em-files').innerHTML, /Agenda\.pdf.*2 KB/);
+  assert.match(getEl('#em-file-msg').textContent, /run\.exe is not a type.*Huge\.pdf goes over 10 MB/);
+  await getEl('#em-test').onclick();
+  assert.deepEqual(JSON.parse(calls.filter(c => c.url === '/api/board/email/test').pop().init.body).files, [{ name: 'Agenda.pdf', data: 'QUJD' }]);
+  getEl('#em-files').onclick({ target: { dataset: { file: '0' } } });
+  assert.equal(getEl('#em-files').innerHTML, '');
 
   // Calendar event: starts from the next luncheon in Reno time; RSVP and the To line only for the board
   const lastPreview = async () => { await getEl('#em-preview').onclick(); return JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body); };
@@ -873,6 +860,29 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   getEl('#em-cal-rsvp').onchange();
   let sent = await lastPreview();
   assert.deepEqual(sent.event, { title: 'March Luncheon', date: '2027-03-18', start: '11:30', end: '13:15', place: 'Room B', link: '', details: '', reminder: '1440', rsvp: false });
+
+  // Repeats in plain words, only some months, a skipped date, an end; then all day
+  assert.match(getEl('#em-cal').innerHTML, /Monthly on the third Thursday/);
+  getEl('#em-cal-repeat').value = 'monthnth';
+  getEl('#em-cal-repeat').onchange();
+  getEl('#em-cal-months').onchange({ target: { checked: false, dataset: { m: '7' } } });
+  getEl('#em-cal-skipdate').value = '2027-04-15';
+  getEl('#em-cal-skipadd').onclick();
+  assert.match(getEl('#em-cal-skips').innerHTML + getEl('#em-cal').innerHTML, /Apr 15, 2027/);
+  getEl('#em-cal-ends').value = 'count';
+  getEl('#em-cal-ends').onchange();
+  getEl('#em-cal-count').value = '8';
+  getEl('#em-cal-count').oninput();
+  const rep = (await lastPreview()).event;
+  assert.deepEqual([rep.repeat, rep.months, rep.skip, rep.ends, rep.count], ['monthnth', [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12], ['2027-04-15'], 'count', 8]);
+  getEl('#em-cal-repeat').value = '';
+  getEl('#em-cal-repeat').onchange();
+  getEl('#em-cal-allDay').checked = true;
+  getEl('#em-cal-allDay').onchange();
+  const allDay = (await lastPreview()).event;
+  assert.deepEqual([allDay.allDay, allDay.start, allDay.repeat], [true, undefined, undefined]);
+  getEl('#em-cal-allDay').checked = false;
+  getEl('#em-cal-allDay').onchange();
   assert.equal(getEl('#em-to-wrap').style.display, 'none');
   getEl('#em-aud').value = 'board';
   getEl('#em-aud').onchange();
@@ -887,7 +897,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   await getEl('#em-msg-as').onclick();
   assert.equal(savedMsgs[0].name, 'Room change');
   assert.equal(getEl('#em-msg-save').disabled, false);
-  getEl('#em-msg-body').value = 'something else';
+  getEl('#em-msg-body').innerHTML = '<p>something else</p>';
   getEl('#em-msg-body').oninput();
   getEl('#em-cal-on').checked = false;
   getEl('#em-cal-on').onchange();
