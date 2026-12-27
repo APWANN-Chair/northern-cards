@@ -8,7 +8,7 @@
 // Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
 // Requests need one of those keys, except the public forms on the site: the listserv sign-up (always confirmed
 // by email first), the sponsor inquiry and the luncheon feedback.
-// In Apps Script this lives in the "APWA Check-In" project at script.google.com (My Projects), in the file named Code.gs.
+// In Apps Script this lives in the "APWA Check-In" project at script.google.com (My Projects), in the file named CheckIn.gs.
 // After pasting a newer copy of this file: Deploy > Manage deployments > pencil > Version: New version > Deploy.
 // That keeps the same web app address, so checkin_url in officers.yml does not change.
 
