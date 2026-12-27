@@ -117,6 +117,17 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .st-tbl th:first-child,.st-tbl td:first-child,.st-tbl th:nth-child(2),.st-tbl td:nth-child(2){text-align:left}
 .st-tbl td:nth-child(2){white-space:normal;min-width:140px;font-weight:600;color:var(--navy)}
 .st-tbl tr:last-child td{border-bottom:0}
+/* Room to spare: every tab in view, no sideways scrolling, and lists side by side. */
+@media (min-width:640px){.wrap{max-width:1080px}.tabs{flex-wrap:wrap;justify-content:center;overflow-x:visible}#f{max-width:440px}}
+@media (min-width:900px){
+  .card{padding:26px 28px}
+  #sl,#spk-list,#spk-topics,.att ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  #sl,#spk-list{align-items:start}
+  #spk-list,#spk-topics{margin-top:12px}
+  #sl>:not(.sp),#spk-list>p,#spk-topics>p{grid-column:1/-1}
+  #sl h2{margin-bottom:0}
+  #sl .sp,#spk-list .sp,#spk-topics .topic-row{margin:0}
+}
 @media (max-width:460px){.adj-top{grid-template-columns:1fr 72px auto}.adj-sub{grid-template-columns:1fr}}
 @media (max-width:420px){h1{font-size:38px}}
 </style>
