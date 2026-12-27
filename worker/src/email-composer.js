@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import { getHeadcount } from './headcount.js';
 import * as defaultSheets from './sheets.js';
-import { normalizeEmail } from './utils.js';
+import { decodeBase64Image, isJpegBytes, isPngBytes, normalizeEmail } from './utils.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
 const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
@@ -416,6 +416,38 @@ async function loadKit(deps, ask, notes) {
   }
 }
 
+const MAX_PHOTOS = 4;
+const MAX_PHOTO = 150 * 1024;   // each goes out inside every copy
+
+/** The Branch News photos, checked: [{ type, data, caption }]. Throws on anything but a few small PNG or JPG pictures. */
+export function cleanPhotos(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || list.length > MAX_PHOTOS) throw new Error(`The newsletter takes up to ${MAX_PHOTOS} photos.`);
+  return list.map((p) => {
+    const img = decodeBase64Image(p?.data, MAX_PHOTO);
+    const png = img.ok && isPngBytes(img.bytes);
+    if (!png && !(img.ok && isJpegBytes(img.bytes))) throw new Error('Each photo must be a PNG or JPG under 150 KB.');
+    return { type: png ? 'image/png' : 'image/jpeg', data: String(p.data), caption: String(p.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) };
+  });
+}
+
+/** The Branch News section: photos two to a row (an odd first one across), then the text. Null when there is neither. */
+function branchNews(newsHtml, photos, addPicture) {
+  const words = sanitizeEmailHtml(newsHtml);
+  const text = stripHtmlTags(words);
+  if (!text && !photos.length) return null;
+  const cell = (p, i, wide) => `<td valign="top" width="${wide ? '100%' : '50%'}"${wide ? ' colspan="2"' : ''} style="padding:0 4px 12px;"><img src="${addPicture(`photo${i}`, p)}" alt="${escapeHtml(p.caption || 'Branch event photo')}" width="${wide ? 584 : 288}" style="display:block;width:100%;height:auto;border:0;border-radius:8px;">${p.caption ? `<p style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${MUTED};">${escapeHtml(p.caption)}</p>` : ''}</td>`;
+  const cells = photos.map((p, i) => cell(p, i, i === 0 && photos.length % 2 === 1));
+  const rows = photos.length % 2 ? [cells.shift()] : [];
+  while (cells.length) rows.push(cells.splice(0, 2).join(''));
+  return {
+    html: section(heading('Branch News')
+      + (rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 6px;">${rows.map((r) => `<tr>${r}</tr>`).join('')}</table>` : '')
+      + (text ? styleRichText(words) : '')),
+    text: ['BRANCH NEWS', text, ...photos.filter((p) => p.caption).map((p) => `Photo: ${p.caption}`)].filter(Boolean).join('\n'),
+  };
+}
+
 /** The Young Professionals section, what happened and what is coming up, or null when both are empty. */
 function youngProfessionals(yp) {
   const parts = [['What Happened', yp?.past], ['Coming Up', yp?.next]]
@@ -436,7 +468,7 @@ function youngProfessionals(yp) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, yp = null, now = new Date(), event = null } = {},
+  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, newsHtml = '', photos = [], yp = null, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
@@ -599,6 +631,12 @@ export async function assembleNewsletter(
   if (event) {
     htmlSections.push(event.html);
     textSections.push(event.text);
+  }
+
+  const news = branchNews(newsHtml, cleanPhotos(photos), addPicture);
+  if (news) {
+    htmlSections.push(news.html);
+    textSections.push(news.text);
   }
 
   const ypPart = youngProfessionals(yp);
