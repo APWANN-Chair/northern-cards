@@ -191,6 +191,7 @@ function boardFetch(op,payload){
   if(op==='get')return fetch(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
   if(op==='hc-get')return fetch(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='email-saved-list')return fetch(base+'/email/saved');
+  if(op==='email-lstmpl')return fetch(base+'/email/lstmpl');
   if(op==='promo-get')return fetch(base+'/promo');
   if(op==='li-status')return fetch(base+'/linkedin');
   if(op==='speakers-list')return fetch(base+'/speakers');
@@ -1280,8 +1281,10 @@ function defaultNewsletterMonth(){
 const EMAIL_AUDIENCES=[
   ['all','All Members'],
   ['board','Board Only'],
-  ['unregistered','Unregistered for Next Luncheon']
+  ['unregistered','Unregistered for Next Luncheon'],
+  ['test','Test (chapter Gmail only)']
 ];
+const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep private: may use To and RSVP
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
 const EMAIL_MAX_MB=10;
@@ -1326,7 +1329,7 @@ function emailPayload(em){
   const evId=cur.eventId||(em.events&&em.events[0]&&em.events[0].id)||'';
   const payload={mode:em.mode,audience:cur.audience,subject:String(cur.subject||'').trim()};
   if(cur.audience==='unregistered'&&evId)payload.eventId=evId;
-  const board=cur.audience==='board';
+  const board=emailOpen(cur.audience);
   if(em.cal.on){
     const k=em.cal,ev=payload.event={title:k.title,date:k.date,place:k.place,link:k.link,details:k.details,reminder:k.reminder,rsvp:board&&k.rsvp};
     if(k.allDay){ev.allDay=true;if(k.endDate)ev.endDate=k.endDate}else{ev.start=k.start;ev.end=k.end}
@@ -1396,7 +1399,8 @@ function renderEmail(em){
     +'<button type="button" id="em-mode-ann" data-emode="adhoc" aria-pressed="'+(em.mode==='adhoc'?'true':'false')+'">Ad-Hoc Announcement</button>'
     +'</div>'
     +'<div class="af"><label class="small" for="em-msgs">Saved messages</label><select id="em-msgs"></select></div>'
-    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button></div>'
+    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button><button type="button" class="act" id="em-lst">Import from List Sender</button></div>'
+    +'<div id="em-lst-wrap" class="af" style="display:none"><label class="small" for="em-lst-pick">List Sender messages in the chapter Drive</label><select id="em-lst-pick"></select></div>'
     +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
     +'<div id="em-to-wrap" class="af"><label class="small" for="em-to">Recipients go on</label><select id="em-to"><option value="bcc">Bcc (addresses stay private)</option><option value="to">To (board members see each other)</option></select></div>'
@@ -1482,9 +1486,9 @@ function renderEmail(em){
     $('#em-ev').onchange=()=>{cur().eventId=$('#em-ev').value;resetPreview()};
   }
 
-  // Showing addresses to everyone (the To line, RSVP) is offered only for the board.
+  // Showing addresses to everyone (the To line, RSVP) is offered only for the board and the test.
   function renderBoardOnly(){
-    const board=cur().audience==='board';
+    const board=emailOpen(cur().audience);
     $('#em-to-wrap').style.display=board?'block':'none';
     $('#em-to').value=em.sendTo;
     const rw=$('#em-rsvp-wrap');if(rw)rw.style.display=em.cal.on&&board?'block':'none';
@@ -1581,19 +1585,39 @@ function renderEmail(em){
     return changeMsg(name,{data:msgData()},'Saved.');
   };
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
+  function loadMsg(d,notes){
+    em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
+    Object.assign(cur(),d.fields||{});
+    if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
+    Object.assign(em.cal,emailCalBlank(),d.cal||{});
+    em.sendTo=d.sendTo==='to'?'to':'bcc';
+    renderEmailFields();renderCal();resetPreview();
+    msgNote(['Loaded.'].concat(em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));
+  }
   $('#em-msgs').onchange=()=>{
     const m=em.msgs.find(x=>x.name===$('#em-msgs').value);
     em.msgName=m?m.name:'';
-    if(m){
-      const d=m.data||{};
-      em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
-      Object.assign(cur(),d.fields||{});
-      if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
-      Object.assign(em.cal,emailCalBlank(),d.cal||{});
-      em.sendTo=d.sendTo==='to'?'to':'bcc';
-      renderEmailFields();renderCal();resetPreview();
-      msgNote(em.cal.on?'Loaded. Check the calendar event\'s date.':'Loaded.');
-    }else msgNote('');
+    if(m)loadMsg(m.data||{});else msgNote('');
+    renderMsgs();
+  };
+  // List Sender's messages: opened here as a new message; Save as… keeps one on the board.
+  let lst=[];
+  $('#em-lst').onclick=async()=>{
+    const b=$('#em-lst');b.disabled=true;msgNote('Reading the List Sender messages…');
+    try{
+      const r=await call('email-lstmpl');
+      if(!r.ok)throw new Error(r.error||'not read');
+      lst=r.files||[];
+      $('#em-lst-pick').innerHTML='<option value="">'+(lst.length?'Choose a message to import…':'No messages in the folder')+'</option>'+lst.map((f,i)=>'<option value="'+i+'">'+esc(f.name)+'</option>').join('');
+      $('#em-lst-wrap').style.display='block';msgNote('');
+    }catch(e){msgNote('Could not read the List Sender messages: '+e.message,true)}
+    b.disabled=false;
+  };
+  $('#em-lst-pick').onchange=()=>{
+    const v=$('#em-lst-pick').value,f=v===''?null:lst[Number(v)];
+    if(!f)return;
+    em.msgName='';
+    loadMsg(f.data,(f.notes||[]).concat('Choose Save as… to keep it here.'));
     renderMsgs();
   };
   if(!em.msgsLoaded){

@@ -711,6 +711,9 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
       }
+      if (url === '/api/board/email/lstmpl') {
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, files: [{ name: 'Old <One>', data: { mode: 'adhoc', fields: { subject: 'Imported', html: '<p>Hi</p>' }, cal: { on: false } }, notes: ['Attach again: a.pdf.'] }] }; } };
+      }
       if (url === '/api/board/email/draft') {
         return { ok: true, status: 200, redirected: false, async json() { return draftFails ? { ok: false, error: 'busy' } : { ok: true, count: 42, threadId: 'abc123', gmailAccount: 'chair@gmail.com' }; } };
       }
@@ -906,6 +909,19 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.deepEqual(await lastPreview(), sent);
   await getEl('#em-msg-del').onclick();
   assert.match(getEl('#em-msgs').innerHTML, /None saved yet/);
+
+  // A List Sender message opens as a new one; the test audience may use To like the board
+  await getEl('#em-lst').onclick();
+  assert.match(getEl('#em-lst-pick').innerHTML, /Old &lt;One&gt;/);
+  getEl('#em-lst-pick').value = '0';
+  getEl('#em-lst-pick').onchange();
+  assert.match(getEl('#em-msg-note').textContent, /Loaded\. Attach again: a\.pdf\./);
+  assert.equal(getEl('#em-msg-save').disabled, true);
+  getEl('#em-aud').value = 'test';
+  getEl('#em-aud').onchange();
+  assert.equal(getEl('#em-to-wrap').style.display, 'block');
+  sent = await lastPreview();
+  assert.deepEqual([sent.subject, sent.bodyHtml, sent.audience, sent.event], ['Imported', '<p>Hi</p>', 'test', undefined]);
 });
 
 test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor confirmation', async () => {

@@ -281,8 +281,8 @@ async function loadOfficers(env, deps = {}) {
 }
 
 /**
- * Resolves recipient list for `'all'`, `'board'`, or `'unregistered'` (Members minus paid Square
- * attendees for `eventId`).
+ * Resolves recipient list for `'all'`, `'board'`, `'unregistered'` (Members minus paid Square
+ * attendees for `eventId`), or `'test'` (only the chapter's own address).
  */
 export async function resolveAudience(audience = 'all', eventId = '', env = {}, deps = {}) {
   const mode = String(audience || 'all').trim().toLowerCase();
@@ -302,6 +302,11 @@ export async function resolveAudience(audience = 'all', eventId = '', env = {}, 
       });
     }
     return out;
+  }
+
+  if (mode === 'test') {
+    const email = normalizeEmail(env?.CHAIR_EMAIL);
+    return email ? [{ email, name: 'Test', role: '' }] : [];
   }
 
   if (mode === 'all') {

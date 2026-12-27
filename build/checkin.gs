@@ -85,6 +85,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return out_(newsletterKit_(b));
   }
+  if (b.op === 'lstmpl-list') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return out_(lstmplList_());
+  }
   if (b.op === 'file-invoice') {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileInvoice_(b); });
@@ -813,6 +817,17 @@ function bulkMime_(lines, subject, text, html, pics, files) {
     body = body.concat(['--' + mix + '--', '']);
   }
   return head.concat(body).join('\r\n');
+}
+
+// List Sender's saved messages (.lstmpl) in the chapter's Drive, for the board's Email tab. Read only.
+const TEMPLATES_FOLDER_ID = '1m2eMfJHQjyJBQx6YKkne-P1EaEltNLp9';   // the "ListSender Premade Emails" folder
+function lstmplList_() {
+  const it = DriveApp.getFolderById(propSheetId_('TEMPLATES_FOLDER_ID', TEMPLATES_FOLDER_ID)).getFiles(), files = [];
+  while (it.hasNext() && files.length < 50) {
+    const f = it.next();
+    if (/\.lstmpl$/i.test(f.getName()) && f.getSize() <= 200 * 1024) files.push({ name: f.getName(), text: f.getBlob().getDataAsString('UTF-8') });
+  }
+  return { ok: true, files: files };
 }
 
 // What the board's Email tab adds to a message: this account's Gmail signature and the pictures in the "Newsletter Images"
