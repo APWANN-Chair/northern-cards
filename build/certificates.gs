@@ -793,6 +793,11 @@ function certArchiveEvent_(ev) {
   return { url: book.getUrl(), counts: moved.map(function (m) { return m.tab.name + ' ' + m.count; }).join(', ') };
 }
 
+function certIsIssued_(r) {
+  const st = String(r[CERT_C['Status']] || '').trim();
+  return st !== CERT_SKIPPED && !!(st || String(r[CERT_C['Cert ID']] || '').trim());
+}
+
 function certWriteSnapshot_(ev, roMine, ckMine, certMine) {
   const registered = roMine.length;
   const ckCheckedIds = {};
@@ -817,10 +822,7 @@ function certWriteSnapshot_(ev, roMine, ckMine, certMine) {
       noShow = Math.max(0, registered - checkedIn);
     }
   }
-  const pdhIssued = certMine.filter(function (r) {
-    const st = String(r[CERT_C['Status']] || '').trim();
-    return st !== CERT_SKIPPED && (st || String(r[CERT_C['Cert ID']] || '').trim());
-  }).length;
+  const pdhIssued = certMine.filter(certIsIssued_).length;
   const sh = certTab_(CERT_SNAPSHOTS_TAB, CERT_SNAPSHOTS_HEAD);
   const v = sh.getDataRange().getValues();
   const now = new Date();
@@ -1025,7 +1027,7 @@ const CERT_BATCH = 3, CERT_BATCH_MS = 10000;   // small batches: the board shows
 
 function certBoard_(b) {
   try {
-    const run = { 'cert-list': certBoardList_, 'cert-prepare': certBoardPrepare_, 'cert-save': certBoardSave_, 'cert-add': certBoardAdd_, 'cert-status': certBoardStatus_, 'cert-approve': certBoardApprove_, 'cert-make': certBoardMake_ }[b.op];
+    const run = { 'cert-list': certBoardList_, 'cert-prepare': certBoardPrepare_, 'cert-save': certBoardSave_, 'cert-add': certBoardAdd_, 'cert-status': certBoardStatus_, 'cert-approve': certBoardApprove_, 'cert-reopen': certBoardReopen_, 'cert-make': certBoardMake_ }[b.op];
     if (!run) return { ok: false, error: 'op' };
     const out = run(b) || {};
     out.ok = true;
@@ -1037,6 +1039,41 @@ function certBoard_(b) {
   }
 }
 function certBoardList_() { return {}; }
+
+// Luncheons moved to their own Sheet by Archive, from the Event Snapshots tab: { id, name, date }.
+function certArchived_() {
+  return certValues_(CERT_SNAPSHOTS_TAB).slice(1).map(function (r) {
+    const d = r[CERT_SNAP_C['Date']];
+    return { id: String(r[CERT_SNAP_C['Event ID']] || '').trim(), name: String(r[CERT_SNAP_C['Event']] || ''), date: d && certIsDate_(certDate_(d)) ? certDay_(d) : '', count: 0 };
+  }).filter(function (e) { return e.id; });
+}
+
+// Copies an archived luncheon's certificates back to the Certificates tab, so one can be made again or someone added.
+// The archive keeps its copy; archiving again updates it.
+function certBoardReopen_(b) {
+  const id = String(b.eventId || ''), ev = certArchived_().filter(function (e) { return e.id === id; })[0];
+  if (!ev) throw new Error('That luncheon is not in the archive.');
+  const found = certArchiveFolder_().getFilesByName(ev.date + ' ' + ev.name);
+  if (!found.hasNext()) throw new Error('Could not find "' + ev.date + ' ' + ev.name + '" in the Luncheon Archive folder. Was it renamed or moved?');
+  const old = SpreadsheetApp.openById(found.next().getId()).getSheetByName(CERT_TAB);
+  const tab = CERT_ARCHIVE_TABS.filter(function (t) { return t.name === CERT_TAB; })[0], have = {};
+  const sh = certTab_(CERT_TAB, CERT_HEAD);
+  certEventRows_(sh.getDataRange().getValues(), id).forEach(function (x) { have[tab.key(x.r)] = true; });
+  const rows = (old ? old.getDataRange().getValues() : []).slice(1).map(function (r) {
+    const x = r.slice(0, CERT_HEAD.length);
+    while (x.length < CERT_HEAD.length) x.push('');
+    return x;
+  }).filter(function (r) { return String(r[CERT_C['Event ID']]) === id && !have[tab.key(r)]; });
+  if (!rows.length) return { message: 'No certificates were made for this luncheon. Add someone below.' };
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, CERT_HEAD.length).setValues(rows.map(function (r) { return r.map(certText_); }));
+  // Archiving adds its count to the snapshot, so take these off until then.
+  const issued = rows.filter(certIsIssued_).length, snap = certSs_().getSheetByName(CERT_SNAPSHOTS_TAB), v = snap.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (String(v[i][CERT_SNAP_C['Event ID']]).trim() === id) {
+    snap.getRange(i + 1, CERT_SNAP_C['PDH Issued'] + 1).setValue(Math.max(0, (Number(v[i][CERT_SNAP_C['PDH Issued']]) || 0) - issued));
+    break;
+  }
+  return { message: 'Reopened ' + ev.name + '.' };
+}
 
 // The rows of one event on the Certificates tab: [{ i, r }], i = index in v (Sheet row i + 1).
 function certEventRows_(v, eventId) {
@@ -1094,13 +1131,16 @@ function certBoardView_(eventId) {
     e.rows++;
     if (!r.status) e.left++; else if (r.status !== CERT_SKIPPED) e.made++;
   }
+  const archived = certArchived_().filter(function (e) { return !by[e.id]; });   // a reopened one has rows again
+  archived.forEach(function (e) { add(e); by[e.id].archived = true; });
   events.sort(function (a, b) { return b.date.localeCompare(a.date); });
   const out = { ready: !!(certIdOf_(s['Template document']) && certIdOf_(s['Certificates folder'])), events: events };
-  if (!eventId) eventId = events.length ? events[0].id : '';   // the board opens on the newest luncheon
+  if (!eventId) eventId = (events.filter(function (e) { return !e.archived; })[0] || events[0] || { id: '' }).id;   // the board opens on the newest luncheon
   if (!eventId) return out;
   const rows = certEventRows_(v, eventId), have = {};
   rows.forEach(function (x) { have[String(x.r[CERT_C['Attendee ID']])] = true; });
-  out.event = certEventInfo_(eventId, rows, checks);
+  out.event = certEventInfo_(eventId, rows, checks.concat(archived));
+  out.event.archived = !!(by[eventId] && by[eventId].archived);
   out.people = rows.map(function (x) {
     const r = certRowObj_(x.r), link = String(x.r[CERT_C['PDF']] || '');
     return {
@@ -1142,10 +1182,11 @@ function certBoardSave_(b) {
 function certBoardAdd_(b) {
   const id = String(b.eventId || ''), v = certTab_(CERT_TAB, CERT_HEAD).getDataRange().getValues(), rows = certEventRows_(v, id);
   // With rows on the tab, the menu no longer adds that event's check-ins by itself, so those come first.
-  if (!rows.length) throw new Error('List the people checked in first, then add others.');
+  const old = certArchived_().filter(function (e) { return e.id === id; });
+  if (!rows.length && !old.length) throw new Error('List the people checked in first, then add others.');
   const p = certPerson_(b), same = function (x, y) { return String(x).trim().toLowerCase() === y.toLowerCase(); };
   if (rows.some(function (x) { return same(x.r[CERT_C['Name']], p.name) && same(x.r[CERT_C['Email']], p.email); })) return { message: p.name + ' is already on the list.' };
-  const ev = certEventInfo_(id, rows, []), presenter = b.kind === 'presenter';
+  const ev = certEventInfo_(id, rows, old), presenter = b.kind === 'presenter';
   certAddPresenterRow({
     eventId: id, eventName: ev.name, date: ev.date, location: ev.location, speaker: ev.speaker || (presenter ? p.name : ' '),
     name: p.name, email: p.email, topic: p.topic, pdh: p.pdh,

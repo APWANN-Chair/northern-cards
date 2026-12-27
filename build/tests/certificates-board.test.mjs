@@ -42,7 +42,7 @@ test('list: luncheons with check-ins, details from Square, and everyone checked 
   assert.deepEqual(all.events.map((e) => [e.id, e.date, e.checkedIn, e.rows]), [['EV2', '2026-12-17', 3, 0], ['EV1', '2026-11-19', 1, 0]]);
   const r = w.ask('cert-list');
   assert.deepEqual(all, r, 'opens on the newest');
-  assert.deepEqual(r.event, { id: 'EV2', name: 'December Luncheon', ...w.details, fromSquare: true });
+  assert.deepEqual(r.event, { id: 'EV2', name: 'December Luncheon', ...w.details, fromSquare: true, archived: false });
   assert.deepEqual(r.people, []);
   assert.deepEqual(r.waiting.map((p) => p.name), ['Ann Lee', 'Pat Ray', 'Sam Cho', 'Bo Diaz', 'Dee Nomail']);
   assert.equal(world({ setUp: false }).ask('cert-list').ready, false);
@@ -145,6 +145,44 @@ test('someone missed can be added after the rest are finished: only theirs is ma
   assert.deepEqual([r.made, r.drafted, r.left], [1, 1, 0]);
   assert.equal(w.rows()[6][C['Cert ID']], 'NN-20261217-006');
   assert.equal(JSON.stringify(w.rows().slice(0, 6)), before);
+});
+
+test('an archived luncheon can be reopened: make one again, add someone missed, archive again with the right totals', () => {
+  const w = world(), ev = { id: 'EV2', name: 'December Luncheon', date: '2026-12-17' };
+  w.ask('cert-prepare', w.details);
+  w.ask('cert-make'); w.ask('cert-make');
+  w.gs.certArchiveEvent_(ev);
+  const issued = () => w.ss.getSheetByName('Event Snapshots').rows[1][6];
+  assert.equal(issued(), 5);
+  let l = w.ask('cert-list');
+  assert.deepEqual([l.event.archived, l.event.name, l.event.date, l.people], [true, ev.name, ev.date, []]);
+  assert.equal(l.events.find((e) => e.id === 'EV2').archived, true);
+  assert.equal(w.ask('cert-list', { eventId: '' }).event.id, 'EV1', 'opens on one that is not archived');
+
+  l = w.ask('cert-reopen');
+  assert.equal(l.message, 'Reopened December Luncheon.');
+  assert.deepEqual([l.event.archived, l.people.length, l.event.topic, issued()], [false, 5, 'Pavement Preservation', 0]);
+  assert.equal(w.ask('cert-reopen').people.length, 5, 'twice adds nothing');
+  assert.equal(issued(), 0);
+  w.ask('cert-status', { ...w.id(l, 'Ann Lee'), action: 'redo' });
+  w.ask('cert-add', { kind: 'walkin', name: 'Late Asker', email: 'late@x.com', pdh: 1, topic: 'Pavement Preservation' });
+  l = w.ask('cert-make');
+  assert.deepEqual([l.made, l.left], [2, 0]);
+  assert.deepEqual(['Ann Lee', 'Late Asker'].map((n) => l.people.find((p) => p.name === n).certId), ['NN-20261217-001', 'NN-20261217-006']);
+
+  w.gs.certArchiveEvent_(ev);
+  assert.equal(issued(), 6);
+  assert.equal(w.ask('cert-reopen').people.length, 6);
+  assert.match(w.ask('cert-reopen', { eventId: 'EV1' }).error, /not in the archive/);
+});
+
+test('an archived luncheon with no certificates still takes someone who was missed', () => {
+  const w = world();
+  w.gs.certArchiveEvent_({ id: 'EV2', name: 'December Luncheon', date: '2026-12-17' });
+  assert.match(w.ask('cert-reopen').message, /Add someone below/);
+  const l = w.ask('cert-add', { kind: 'walkin', name: 'Late Asker', email: 'late@x.com', pdh: 1, topic: 'Pavement Preservation' });
+  assert.deepEqual([l.event.archived, l.event.name, l.event.date, l.people.length], [false, 'December Luncheon', '2026-12-17', 1]);
+  assert.equal(w.ask('cert-make').made, 1);
 });
 
 test('add: a walk-in and the presenter, once each, and only after the check-ins are listed', () => {

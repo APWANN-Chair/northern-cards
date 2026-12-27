@@ -80,6 +80,22 @@ test('looks right: one press approves one person or the whole group; a row that 
   assert.deepEqual(b.asked.at(-1).rows.map((r) => r.row), [3, 4]);
 });
 
+test('an archived luncheon offers Reopen, then the usual list, or Add when it had no certificates', async () => {
+  let people = [person('Done', { status: 'Gmail draft saved' })], open = false;
+  const b = board((q) => { if (q.do === 'reopen') open = true; return list(open ? people : [], [], { event: { ...EV, archived: !(open && people.length) } }); });
+  await b.t.showCertificates();
+  assert.match(b.html(), /This luncheon is archived[^]*data-do="reopen"/);
+  assert.doesNotMatch(b.html(), /data-do="(prepare|make|add)"/);
+  await b.t.certDo(b.t.state(), 'reopen');
+  assert.equal(b.asked.at(-1).do, 'reopen');
+  assert.match(b.html(), /data-do="redo"/);
+  b.pick('ct-ev', 'EV1');
+  await settle();
+  people = []; 
+  await b.t.certDo(b.t.state(), 'reopen');
+  assert.match(b.html(), /<details data-open="add" open>[^]*data-do="add"/);
+});
+
 test('edit, leave out, put back, make again and add send the right person', async () => {
   const b = board(() => list([person('Ann', { row: 5 }), person('Off', { row: 6, status: 'Skipped' }), person('Done', { row: 7, status: 'Gmail draft saved' })]));
   await b.t.showCertificates();
