@@ -403,7 +403,7 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
     return elements.get(key);
   };
   const liBtn = { dataset: { pli: '0' }, onclick: null };
-  const opened = [], downloads = [], copied = [];
+  const opened = [], copied = [];
   const draftBtn = { dataset: { pdraft: '0' }, onclick: null };
   const calls = [];
 
@@ -418,8 +418,6 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
       querySelector: (s) => getEl(s),
       getElementById: (id) => getEl('#' + id),
       querySelectorAll: (s) => (s === 'button[data-pdraft]' ? [draftBtn] : s === 'button[data-pli]' ? [liBtn] : []),
-      createElement: () => ({ click() { downloads.push([this.href, this.download]); }, remove() {} }),
-      body: { appendChild() {} },
       visibilityState: 'visible',
     },
     navigator: { clipboard: { writeText: async (t) => { copied.push(t); } } },
@@ -524,7 +522,7 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
   assert.equal(opened[0].origin + opened[0].pathname, 'https://www.linkedin.com/feed/');
   assert.equal(opened[0].searchParams.get('text'), 'Edited caption');
   assert.deepEqual(copied, ['Edited caption']);
-  assert.deepEqual(downloads, [['https://cdn.apwann.org/social/luncheon-EV1-wide.png', 'luncheon-EV1-wide.png']]);
+  assert.match(getEl('#v').innerHTML, /href="https:\/\/cdn\.apwann\.org\/social\/luncheon-EV1-square\.png" download>Download Picture</);
 });
 
 test('board.html: Headcount venue email, table rounding and Mark Sent to Venue', async () => {
