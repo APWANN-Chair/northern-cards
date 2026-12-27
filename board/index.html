@@ -1706,7 +1706,6 @@ async function showEmail(){
   if(!ACCESS_MODE){
     shell('Email',
       '<div class="notice">Email sending on <code>#email</code> activates once the Cloudflare Worker (<code>/api/board</code>) is connected.</div>'
-      +'<p class="addr">Meanwhile, use the <b>APWA Newsletter</b> menu inside the <b>APWA Members</b> Google Sheet to preview and send the monthly newsletter.</p>'
     );
     return;
   }
