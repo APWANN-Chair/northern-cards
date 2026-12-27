@@ -347,15 +347,19 @@ async function feedbackKey(r) {
   return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Feedback about the board, the website and so on, not a luncheon (FB_TOPICS). */
+const isTopicRow = (r) => String(r[1] || '').startsWith('topic-');
+
 /** The start of a reply to someone who left an email with their feedback. */
 function feedbackReply(r) {
   const first = stripQuote(r[7]).trim().split(/\s+/)[0];
-  const luncheon = shortLuncheon(stripQuote(r[2]));
+  const topic = isTopicRow(r);
+  const luncheon = topic ? '' : shortLuncheon(stripQuote(r[2]));
   const comment = stripQuote(r[5]).trim();
   const topics = stripQuote(r[6]).trim();
   const wrote = [comment && `"${comment}"`, topics && `Topics you would like next: "${topics}"`].filter(Boolean);
   return {
-    subject: `Your APWA luncheon feedback${luncheon ? ` — ${luncheon}` : ''}`,
+    subject: topic ? `Your APWA feedback — ${stripQuote(r[2])}` : `Your APWA luncheon feedback${luncheon ? ` — ${luncheon}` : ''}`,
     text: `${first ? `Hi ${first},` : 'Hello,'}\n\nThank you for your feedback${luncheon ? ` on the ${luncheon}` : ''}.${wrote.length ? ` You wrote:\n\n${wrote.join('\n\n')}` : ''}\n\n`,
   };
 }
@@ -394,7 +398,8 @@ async function handleGetFeedback(env, deps) {
     const r = rows[i];
     const id = String(r[1] || '') || String(r[2] || '');
     const overall = Number(r[3]);
-    if (!id || !overall) continue;
+    const topic = isTopicRow(r);
+    if (!id || (!overall && !topic)) continue;
 
     if (!byId.has(id)) {
       byId.set(id, {
@@ -428,7 +433,7 @@ async function handleGetFeedback(env, deps) {
     if (commentText || email) {
       entry.comments.push({
         at: when,
-        overall,
+        overall: topic ? null : overall,
         text: commentText || (topicText ? `Topics wanted: ${topicText}` : ''),
         name: stripQuote(r[7]).trim(),
         ...(email ? { email, key: await feedbackKey(r), reply: feedbackReply(r) } : {}),
@@ -438,12 +443,12 @@ async function handleGetFeedback(env, deps) {
   }
 
   const round1 = (x) => Math.round(x * 10) / 10;
-  const luncheons = Array.from(byId.values())
+  const groups = Array.from(byId.values())
     .map((e) => ({
       id: e.id,
       name: e.name,
       responses: e.n,
-      overall: round1(e.overallSum / e.n),
+      overall: e.overallSum ? round1(e.overallSum / e.n) : null,
       speaker: e.speakerCount ? round1(e.speakerSum / e.speakerCount) : null,
       comments: e.comments.slice(-50).reverse(),
       topics: e.topics.slice(-50).reverse(),
@@ -451,7 +456,8 @@ async function handleGetFeedback(env, deps) {
     }))
     .sort((a, b) => b.last.localeCompare(a.last));
 
-  return boardJson({ ok: true, luncheons });
+  const isTopic = (g) => g.id.startsWith('topic-');
+  return boardJson({ ok: true, luncheons: groups.filter((g) => !isTopic(g)), other: groups.filter(isTopic) });
 }
 
 async function handleGetHeadcount(url, auth, env, deps) {

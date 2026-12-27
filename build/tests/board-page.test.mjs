@@ -1937,4 +1937,6 @@ test('board.html: feedback shows who wrote it with a Reply button, escapes it, a
   assert.match(fbComment({ overall: 4, text: '', email: 'q@y.com', key: 'k2' }), /No comment/);
   assert.doesNotMatch(fbComment({ overall: 4, text: 'Fine', name: '' }), /Reply|mailto/);
   assert.deepEqual(fbNoNames({ ok: true, luncheons: [{ id: 'E', comments: [c] }] }), { ok: true, luncheons: [{ id: 'E', comments: [{ at: 't', overall: 5, text: 'Good <b>' }] }] });
+  assert.doesNotMatch(JSON.stringify(fbNoNames({ luncheons: [], other: [{ id: 'topic-website', comments: [c] }] })), /Ann|bcc/);
+  assert.doesNotMatch(fbComment({ overall: null, text: 'Fine' }), /\/5/);
 });

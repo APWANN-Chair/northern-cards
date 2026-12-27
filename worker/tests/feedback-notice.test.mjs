@@ -21,3 +21,20 @@ test('public feedback tells the chair only when an email was left, and a mail fa
   assert.equal(await post({ email: 'bob@x.com' }), 200);
   assert.equal(rows.length, 3);
 });
+
+test('feedback about the website: saved without a rating, listed apart from luncheons, with a fitting reply', async () => {
+  const rows = [['Received']], sent = [];
+  const deps = {
+    sheets: { getValues: async () => rows, appendValues: async (...a) => { rows.push(a[3][0]); }, updateValues: async () => {} },
+    sendEmail: async (m) => { sent.push(m); },
+  };
+  const post = async (o) => (await handlePublicForm(new Request('https://apwann.org/api/public/feedback', {
+    method: 'POST', body: JSON.stringify({ el: 5000, ...o }),
+  }), { CHAIR_EMAIL: 'chair@apwa.test' }, null, deps)).status;
+  assert.equal(await post({ about: 'website' }), 400);
+  assert.equal(await post({ about: 'nope', comment: 'x' }), 400);
+  assert.equal(await post({ about: 'website', comment: 'Broken link', name: 'Ann Lee', email: 'ann@x.com' }), 200);
+  assert.deepEqual(rows[1].slice(1), ['topic-website', 'Website', '', '', 'Broken link', '', 'Ann Lee', 'ann@x.com']);
+  assert.equal(sent[0].subject, 'Feedback (Website) from Ann Lee');
+  assert.doesNotMatch(sent[0].text, /luncheon|Overall/i);
+});

@@ -425,6 +425,13 @@ test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-sto
   assert.equal(later.responses, 3);
   assert.deepEqual(later.comments.map((c) => [c.text, c.email]), [['', 'quiet@nv.gov'], ['Great talk', 'hidden@nv.gov']], 'a rating alone is listed only with an email');
 
+  // Feedback about the website and so on is apart from the luncheons and has no rating
+  fbTab.push(['2027-01-23T10:00:00Z', 'topic-website', 'Website', '', '', 'Broken link', '', 'Ann Lee', 'ann@x.com']);
+  const mixed = await (await handler.fetch(new Request('https://apwann.org/api/board/feedback', { headers: authHeaders }), env)).json();
+  assert.deepEqual(mixed.luncheons.map((l) => l.responses), [3]);
+  assert.deepEqual(mixed.other.map((o) => [o.name, o.responses, o.overall, o.comments[0].overall, o.comments[0].text]), [['Website', 1, null, null, 'Broken link']]);
+  assert.deepEqual(mixed.other[0].comments[0].reply, { subject: 'Your APWA feedback — Website', text: 'Hi Ann,\n\nThank you for your feedback. You wrote:\n\n"Broken link"\n\n' });
+
   // Reply: a draft to the address on the row, whatever the request says
   const fbDraft = (body, headers = authHeaders, e = { ...env, CHECKIN_URL: 'https://script.test/exec', DRAFT_API_KEY: 'k' }) => mailer.fetch(new Request('https://apwann.org/api/board/feedback/draft', {
     method: 'POST',

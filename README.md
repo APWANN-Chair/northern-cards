@@ -133,9 +133,11 @@ The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apw
 
 **Install, for sponsors and feedback (once, after updating checkin.gs):** signed in as the chapter account, create a blank Google Sheet named **Sponsors List** and share it with the sponsor contact as an editor (its ID, the long part of its link between `/d/` and `/edit`, goes in the three constants above). Then paste the new `build/checkin.gs` into `CheckIn.gs` in the **APWA Check-In** project, run **setup** (it creates the Sponsors tab in the Sponsors List Sheet, and the Feedback and Feedback summary tabs in Luncheon Registration), then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy**. Paste the new `build/certificates.gs` into the **PDH Certificate** project (attached to Luncheon Registration) for the thank-you menu item and the feedback link.
 
-## Luncheon feedback
+## Feedback
 
-The teal **How was lunch?** QR code on the table tents, and a line at the end of every PDH certificate email, open https://apwann.org/feedback/. It takes about a minute: overall rating (1-5, required), speaker and topic rating (1-5), comments, topics wanted next, and an optional name and email. The page picks the most recent luncheon (the luncheon day itself counts); the certificate email link picks that luncheon.
+The form starts with **What is your feedback about?**: a luncheon (the default), the branch board, the website, other events and activities, or something else. Everything except a luncheon asks only for a comment, with no ratings. It goes to the same **Feedback** tab with the subject in the Luncheon column, shows under its own heading on the board page, and is not counted in luncheon averages or Stats. To change the choices, edit `ABOUT` in `build/feedback.html` and `FB_TOPICS` in `build/checkin.gs` and `worker/src/constants.js` together.
+
+For luncheons: The teal **How was lunch?** QR code on the table tents, and a line at the end of every PDH certificate email, open https://apwann.org/feedback/. It takes about a minute: overall rating (1-5, required), speaker and topic rating (1-5), comments, topics wanted next, and an optional name and email. The page picks the most recent luncheon (the luncheon day itself counts); the certificate email link picks that luncheon.
 
 - Responses go to the **Feedback** tab of the Luncheon Registration Sheet. **Feedback summary** shows, for each luncheon, the number of responses and the average ratings, newest first.
 - To leave the link out of certificate emails, set **Feedback link in email** to **No** on PDH Settings.

@@ -37,6 +37,8 @@ export const HC_HEAD = [
   'Revision', 'Adjustments JSON', 'Notes', 'Sent At', 'Sent By',
 ];
 export const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
+// Feedback not about a luncheon: Event ID is "topic-<key>", Luncheon is the label, no ratings. Same as FB_TOPICS in build/checkin.gs.
+export const FB_TOPICS = { board: 'Branch board', website: 'Website', events: 'Other events and activities', other: 'Something else' };
 export const PDH_HEAD = ['Cert ID', 'Email', 'Name', 'Event', 'Date', 'Topic', 'PDH', 'Drive File ID', 'Issued At'];
 export const FY_SUMMARY_HEAD = [
   'FY', 'Event ID', 'Event', 'Date', 'Registered', 'Checked In', 'No-Show %',

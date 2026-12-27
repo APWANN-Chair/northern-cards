@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { FakeSpreadsheet, makeServices, loadGs } from './fakes.mjs';
 
 const FB = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
@@ -76,4 +77,29 @@ test('feedback: Event ID keeps only letters and digits; too-fast posts dropped q
   assert.equal(w.rows()[1][C['Event ID']], 'HYPERLINKx');
   assert.deepEqual(w.post(fb({ el: 100 })), { ok: true });
   assert.equal(w.rows().length, 2);
+});
+
+test('feedback: board, website and other topics need a comment, take no rating, and are marked topic-<key>', () => {
+  const w = world();
+  assert.deepEqual(w.post(fb({ about: 'website', comment: ' ' })), { ok: false, error: 'comment' });
+  assert.deepEqual(w.post(fb({ about: 'website', comment: 'Broken link', email: 'ann@x.com' })), { ok: true });
+  assert.deepEqual(w.rows()[1].slice(1), ['topic-website', 'Website', '', '', 'Broken link', '', '', 'ann@x.com']);
+  const m = w.log.sent[0];
+  assert.equal(m.subject, 'Feedback (Website) from ann@x.com');
+  assert.match(m.body, /About: Website\nComment: Broken link\nTo answer/);
+  assert.doesNotMatch(m.body, /luncheon|Overall/i);
+  for (const about of ['luncheon', 'nope', 'constructor', undefined]) {
+    assert.deepEqual(w.post(fb({ about })), { ok: true });
+    assert.equal(w.rows().at(-1)[C['Event ID']], 'EV1');
+    assert.deepEqual(w.post(fb({ about, overall: '' })), { ok: false, error: 'rating' });
+  }
+});
+
+test('feedback: the page, checkin.gs and the Worker offer the same topics', async () => {
+  const { FB_TOPICS } = await import('../../worker/src/constants.js');
+  const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  const about = new Function('return ' + /const ABOUT=(\[.*\]);/.exec(read('feedback.html'))[1])();
+  const gs = new Function('return ' + /const FB_TOPICS = (\{.*\});/.exec(read('checkin.gs'))[1])();
+  assert.deepEqual(gs, FB_TOPICS);
+  assert.deepEqual(about.map(a => a[0]), ['luncheon', ...Object.keys(FB_TOPICS)]);
 });
