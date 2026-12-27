@@ -1200,7 +1200,7 @@ async function showPromo(){
     return;
   }
   shell('Promo',
-    '<p class="addr">Ready-to-post cards and captions for the Nevada Chapter social channels. Drafts open in Gmail and are never sent automatically.</p>'
+    '<p class="addr">Ready-to-post cards and captions for your LinkedIn or the Nevada Chapter social channels. Nothing is posted or sent until you do it.</p>'
     +cards.map((c,i)=>{
       const links=[
         c.linkedinUrl?{label:'1200×628 LinkedIn',url:c.linkedinUrl}:null,
@@ -1213,11 +1213,24 @@ async function showPromo(){
         +'<label class="small" for="pcap-'+i+'">Caption</label>'
         +'<textarea class="cap" id="pcap-'+i+'" rows="5">'+esc(c.caption)+'</textarea>'
         +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
+        +'<button type="button" class="act" data-pli="'+i+'">Post on my LinkedIn</button>'
         +'<button type="button" class="act" data-pcopy="'+i+'">Copy Caption</button>'
         +'<button type="button" class="act" data-pdraft="'+i+'">Create Chapter Email Draft</button>'
         +'</div><p class="small" id="pmsg-'+i+'" style="min-height:1.2em"></p></div>';
     }).join('')
   );
+  // LinkedIn takes the text in the address but not a picture, so the picture is downloaded to add there. Nothing posts by itself.
+  document.querySelectorAll('button[data-pli]').forEach(btn=>btn.onclick=()=>{
+    const i=+btn.dataset.pli,c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
+    const caption=ta?ta.value:c.caption;
+    copyText(caption);   // in case LinkedIn opens an empty post
+    if(c.linkedinUrl){
+      const a=document.createElement('a');a.href=c.linkedinUrl;a.download=c.linkedinUrl.split('/').pop();
+      document.body.appendChild(a);a.click();a.remove();
+    }
+    window.open('https://www.linkedin.com/feed/?shareActive=true&text='+encodeURIComponent(caption),'_blank','noopener');
+    m.className='small';m.textContent=(c.linkedinUrl?'The picture was downloaded: add it to the post with the photo button. ':'')+'If the post is empty, paste: the caption is copied.';
+  });
   document.querySelectorAll('button[data-pcopy]').forEach(btn=>btn.onclick=async()=>{
     const i=+btn.dataset.pcopy,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
     const ok=await copyText(ta?ta.value:cards[i].caption);
