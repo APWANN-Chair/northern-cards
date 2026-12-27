@@ -1,6 +1,4 @@
 import {
-  SHEET_APPROVED_TOPICS,
-  SHEET_FEEDBACK,
   SHEET_SPEAKERS,
   SPK_C,
   SPK_STATUSES,
@@ -165,46 +163,6 @@ export async function handlePostBoardSpeakerDraft(request, env, deps = {}) {
   }
 }
 
-function parseApprovedTopics(rows) {
-  const out = [];
-  const seen = new Set();
-  for (let i = 1; i < rows.length; i++) {
-    const topic = stripQuote(rows[i][0]).trim();
-    if (!topic) continue;
-    const key = topic.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      topic,
-      approvedBy: stripQuote(rows[i][1]).trim(),
-      approvedAt: String(rows[i][2] || '').trim(),
-    });
-  }
-  return out;
-}
-
-/**
- * GET /api/public/speak/topics: returns ONLY the Board-approved opt-in topic list.
- * Never reads or exposes the raw Feedback tab.
- */
-export async function handlePublicSpeakTopics(request, env, deps = {}) {
-  if (request.method !== 'GET') {
-    return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
-  }
-  const ids = sheetIds(env);
-  if (!ids.speakers) {
-    return jsonResponse({ ok: true, topics: [] }, 200);
-  }
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
-  const rows = await sheets.getValues(env, ids.speakers, `${SHEET_APPROVED_TOPICS}!A:C`, opts).catch(() => []);
-  const approved = parseApprovedTopics(rows);
-  return jsonResponse({
-    ok: true,
-    topics: approved.map((t) => t.topic),
-  }, 200);
-}
-
 /**
  * POST /api/public/speak: validates speaker proposal + optional <=200KB PNG/JPEG headshot,
  * stores headshot in KV under `speakers/${speakerId}.png`, records proposal via RosterLock,
@@ -338,8 +296,7 @@ export async function handlePublicSpeak(request, env, deps = {}) {
 }
 
 /**
- * GET /api/board/speakers: returns speakers, approved topics, and raw Feedback topic
- * candidates for opt-in moderation.
+ * GET /api/board/speakers: returns the speakers, luncheons and settings for the Speakers tab.
  */
 export async function handleGetBoardSpeakers(env, deps = {}) {
   const ids = sheetIds(env);
@@ -350,11 +307,7 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
 
-  const [spkRows, topicRows, fbRows] = await Promise.all([
-    sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []),
-    sheets.getValues(env, ids.speakers, `${SHEET_APPROVED_TOPICS}!A:C`, opts).catch(() => []),
-    sheets.getValues(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, opts).catch(() => []),
-  ]);
+  const spkRows = await sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []);
 
   const speakers = [];
   for (let i = 1; i < spkRows.length; i++) {
@@ -370,26 +323,9 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     sp.description ||= defaultDescription(sp, env);
   }
 
-  const approvedTopics = parseApprovedTopics(topicRows);
-  const approvedSet = new Set(approvedTopics.map((t) => t.topic.toLowerCase()));
-
-  const fbCounts = new Map();
-  for (let i = 1; i < fbRows.length; i++) {
-    const raw = stripQuote(fbRows[i][6]).trim();
-    if (!raw) continue;
-    const key = raw.toLowerCase();
-    const cur = fbCounts.get(key) || { topic: raw, count: 0, approved: approvedSet.has(key) };
-    cur.count += 1;
-    fbCounts.set(key, cur);
-  }
-
-  const feedbackTopics = Array.from(fbCounts.values()).sort((a, b) => b.count - a.count);
-
   return jsonResponse({
     ok: true,
     speakers,
-    approvedTopics,
-    feedbackTopics,
     statuses: SPK_STATUSES,
     events: (events || []).map((e) => ({ id: e.id, name: e.name, when: e.when || '', start: e.start || '', end: e.end || '' })),
     squareSend: squareSendMode(env),
@@ -463,42 +399,6 @@ export async function handlePostBoardSpeakerStatus(request, auth, env, deps = {}
     const sp = await findSpeaker(speakerId, env, deps).catch(() => null);
     if (sp) return jsonResponse({ ...res, reply: speakerEmail(sp, (await eventFinder([sp], env, deps))(sp)) }, 200, BOARD_HEADERS);
   }
-
-  return jsonResponse(res, res?.ok === false ? (res.status || 400) : 200, BOARD_HEADERS);
-}
-
-/**
- * POST /api/board/speakers/topics: approves or removes a topic from the opt-in allowlist.
- */
-export async function handlePostBoardSpeakerTopics(request, auth, env, deps = {}) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, BOARD_HEADERS);
-  }
-
-  const action = String(body?.action || '').trim().toLowerCase();
-  const topic = String(body?.topic || '').trim();
-  if ((action !== 'approve' && action !== 'remove') || !topic) {
-    return jsonResponse({ ok: false, error: 'Invalid action or topic' }, 400, BOARD_HEADERS);
-  }
-
-  const nowIso = typeof deps.nowMs === 'number'
-    ? new Date(deps.nowMs).toISOString()
-    : new Date().toISOString();
-
-  const res = await callRosterLock(
-    env,
-    'speaker-topics',
-    {
-      action,
-      topic,
-      approvedBy: auth.email,
-      approvedAt: nowIso,
-    },
-    withFallbackRosterLock(env, deps),
-  );
 
   return jsonResponse(res, res?.ok === false ? (res.status || 400) : 200, BOARD_HEADERS);
 }

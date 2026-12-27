@@ -872,7 +872,6 @@ test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor co
 
   await b.call('speakers-list');
   await b.call('speakers-status', { id: 'spk-1', status: 'Scheduled', eventId: 'EV1', headshotApproved: true, notes: 'Confirmed' });
-  await b.call('speakers-topics', { topic: 'Stormwater BMPs', approved: true, action: 'approve' });
   await b.call('speakers-square', { id: 'spk-1', eventId: 'EV1' });
   await b.call('sponsors-confirm', { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
 
@@ -881,15 +880,12 @@ test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor co
   assert.equal(calls[1].url, '/api/board/speakers/status');
   assert.equal(calls[1].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[1].init.body), { id: 'spk-1', status: 'Scheduled', eventId: 'EV1', headshotApproved: true, notes: 'Confirmed' });
-  assert.equal(calls[2].url, '/api/board/speakers/topics');
+  assert.equal(calls[2].url, '/api/board/speakers/square');
   assert.equal(calls[2].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[2].init.body), { topic: 'Stormwater BMPs', approved: true, action: 'approve' });
-  assert.equal(calls[3].url, '/api/board/speakers/square');
+  assert.deepEqual(JSON.parse(calls[2].init.body), { id: 'spk-1', eventId: 'EV1' });
+  assert.equal(calls[3].url, '/api/board/sponsors/confirm');
   assert.equal(calls[3].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[3].init.body), { id: 'spk-1', eventId: 'EV1' });
-  assert.equal(calls[4].url, '/api/board/sponsors/confirm');
-  assert.equal(calls[4].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[4].init.body), { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
 });
 
 test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview, and ACCESS_MODE Square/Check confirm bar', async () => {
@@ -1186,7 +1182,7 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.equal(legacy.ACCESS_MODE, false);
 });
 
-test('board.html: Speakers tab renders proposals, luncheon description, Send to Square, public topic moderation, and legacy notice', async () => {
+test('board.html: Speakers tab renders proposals, luncheon description, Send to Square, and legacy notice', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
 
   // 1. Legacy GAS mode notice
@@ -1225,7 +1221,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   const elements = new Map();
   const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
   const calls = [];
-  let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], descSave = [], descCopy = [], squareBtns = [], icsBtns = [], topicBtns = [];
+  let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], descSave = [], descCopy = [], squareBtns = [], icsBtns = [];
 
   function syncSpeakerDom(html) {
     stSelects = []; evSelects = []; hsChecks = []; saveBtns = []; descSave = []; descCopy = []; squareBtns = []; icsBtns = [];
@@ -1245,28 +1241,12 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
     const reIcs = /data-spk-ics="(\d+)"/g;
     while ((m = reIcs.exec(html)) !== null) icsBtns.push({ dataset: { spkIcs: m[1] } });
   }
-  function syncTopicDom(html) {
-    topicBtns = [];
-    const re = /data-spk-topic="(\d+)" data-approve="(0|1)"/g;
-    let m;
-    while ((m = re.exec(html)) !== null) {
-      topicBtns.push({ dataset: { spkTopic: m[1], approve: m[2] }, disabled: false });
-    }
-  }
-
   const spkListEl = mkEl();
   Object.defineProperty(spkListEl, 'innerHTML', {
     get() { return this._html || ''; },
     set(v) { this._html = v; syncSpeakerDom(v); },
   });
   elements.set('#spk-list', spkListEl);
-
-  const spkTopicsEl = mkEl();
-  Object.defineProperty(spkTopicsEl, 'innerHTML', {
-    get() { return this._html || ''; },
-    set(v) { this._html = v; syncTopicDom(v); },
-  });
-  elements.set('#spk-topics', spkTopicsEl);
 
   let copiedText = '';
   let downloadedHref = '';
@@ -1290,7 +1270,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
         if (s === 'button[data-spk-desc-copy]') return descCopy;
         if (s === 'button[data-spk-square]') return squareBtns;
         if (s === 'button[data-spk-ics]') return icsBtns;
-        if (s === 'button[data-spk-topic]') return topicBtns;
         return [];
       },
       visibilityState: 'visible',
@@ -1323,11 +1302,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
               gmailAccount: 'c@gmail.com',
               squareSend: 'on',
               events: [{ id: 'EV1', name: 'March Luncheon', when: 'Thu, Mar 18', start: '2027-03-18T18:30:00Z', end: '2027-03-18T20:00:00Z' }],
-              approvedTopics: [{ topic: 'Stormwater BMPs', approvedBy: 'chair@apwa.test', approvedAt: '2027-01-01T00:00:00Z' }],
-              feedbackTopics: [
-                { topic: 'Stormwater BMPs', count: 3, approved: true },
-                { topic: 'AI in Traffic <Ops>', count: 2, approved: false },
-              ],
               speakers: [
                 {
                   speakerId: 'spk-1',
@@ -1361,9 +1335,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
         const sending = JSON.parse(init.body).version !== undefined;
         return { ok: true, status: 200, redirected: false, async json() { return sending ? { ok: true } : { ok: true, name: 'March Luncheon', version: '7', headshot: true, headshotSent: false, hasPicture: true, current: 'Old <b>', next: 'New text' }; } };
       }
-      if (url === '/api/board/speakers/topics') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
-      }
       return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
     },
     addEventListener() {},
@@ -1385,17 +1356,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   assert.doesNotMatch(spkListEl.innerHTML, /class="spk-hs"[^>]*checked/, 'headshotApproved "No" renders unchecked');
   assert.equal(b.spkNormalize({ speakers: [{ headshotApproved: 'No' }, { headshotApproved: 'Yes' }] }).speakers.map(s => s.headshotApproved).join(','), 'false,true');
   assert.deepEqual([squareBtns.length, icsBtns.length, descSave.length], [0, 0, 1], 'a proposal has a description, but no invite or Square button yet');
-  assert.match(spkTopicsEl.innerHTML, /Stormwater BMPs/);
-  assert.match(spkTopicsEl.innerHTML, /AI in Traffic &lt;Ops&gt;/, 'escapes candidate feedback topic');
-  assert.equal(topicBtns[0].dataset.approve, '0', 'already-approved topic shows Remove button');
-  assert.equal(topicBtns[1].dataset.approve, '1', 'candidate topic shows Approve for /speak/ button');
-
-  // Approve candidate topic
-  await topicBtns[1].onclick();
-  const topicCall = calls.find(c => c.url === '/api/board/speakers/topics');
-  assert.deepEqual(JSON.parse(topicCall.init.body), { topic: 'AI in Traffic <Ops>', approved: true, action: 'approve' });
-  assert.equal(topicBtns[1].dataset.approve, '0', 'topic switches to Remove after approval');
-
   // Update speaker status to Scheduled -> reveals Send to Square & sends resolved eventName
   stSelects[0].value = 'Scheduled';
   await stSelects[0].onchange();

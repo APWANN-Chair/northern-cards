@@ -29,7 +29,6 @@ import {
   handlePostBoardSpeakerDescription,
   handlePostBoardSpeakerSquare,
   handlePostBoardSpeakerStatus,
-  handlePostBoardSpeakerTopics,
 } from './speakers.js';
 import { cancelSquareInvoice, handleGetBoardSponsorInvoice, handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
@@ -1075,9 +1074,6 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   }
   if (path === '/api/board/speakers/status' && request.method === 'POST') {
     return handlePostBoardSpeakerStatus(request, auth, env, deps);
-  }
-  if (path === '/api/board/speakers/topics' && request.method === 'POST') {
-    return handlePostBoardSpeakerTopics(request, auth, env, deps);
   }
   if (path === '/api/board/speakers/draft' && request.method === 'POST') {
     return handlePostBoardSpeakerDraft(request, env, deps);

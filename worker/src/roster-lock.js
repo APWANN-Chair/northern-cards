@@ -1,5 +1,4 @@
 import {
-  APPROVED_TOPICS_HEAD,
   BOUNCED_HEAD,
   CK_HEAD,
   FY_SUMMARY_HEAD,
@@ -7,7 +6,6 @@ import {
   HC_HEAD,
   MB_HEAD,
   RO_HEAD,
-  SHEET_APPROVED_TOPICS,
   SHEET_BOUNCED,
   SHEET_CHECKINS,
   SHEET_FY_SUMMARY,
@@ -146,9 +144,6 @@ export class RosterLock {
     }
     if (op === 'speaker-status') {
       return this.handleSpeakerStatus(payload, sheets, opts);
-    }
-    if (op === 'speaker-topics') {
-      return this.handleSpeakerTopics(payload, sheets, opts);
     }
     if (op === 'fy-summary-write') {
       return this.handleFySummaryWrite(payload, sheets, opts);
@@ -1059,58 +1054,6 @@ export class RosterLock {
       notes: strip(target[SPK_C.Notes]),
       headcountSynced,
     };
-  }
-
-  async handleSpeakerTopics(payload, sheets, opts) {
-    const ids = sheetIds(this.env);
-    if (!ids.speakers) {
-      return { ok: false, status: 503, error: 'speakers_unconfigured' };
-    }
-
-    const action = String(payload.action || '').trim().toLowerCase();
-    const topic = cleanText(payload.topic, 200);
-    const topicPlain = String(topic || '').replace(/^'/, '').trim();
-    if ((action !== 'approve' && action !== 'remove') || !topicPlain) {
-      return { ok: false, status: 400, error: 'Invalid topic action' };
-    }
-
-    await this.ensureTab(sheets, ids.speakers, SHEET_APPROVED_TOPICS, APPROVED_TOPICS_HEAD);
-    const rows = await sheets.getValues(this.env, ids.speakers, `${SHEET_APPROVED_TOPICS}!A:C`, opts).catch(() => []);
-    const startIdx = rows.length > 0 && String(rows[0][0] || '').trim() === APPROVED_TOPICS_HEAD[0] ? 1 : 0;
-    const topicKey = topicPlain.toLowerCase();
-
-    if (action === 'approve') {
-      const exists = rows.slice(startIdx).some(
-        (r) => String(r[0] || '').replace(/^'/, '').trim().toLowerCase() === topicKey,
-      );
-      if (!exists) {
-        await sheets.appendValues(
-          this.env,
-          ids.speakers,
-          `${SHEET_APPROVED_TOPICS}!A:C`,
-          [[topic, String(payload.approvedBy || ''), String(payload.approvedAt || new Date().toISOString())]],
-          opts,
-        );
-      }
-      return { ok: true, action, topic: topicPlain };
-    }
-
-    const kept = [APPROVED_TOPICS_HEAD];
-    for (let i = startIdx; i < rows.length; i++) {
-      const r = rows[i];
-      const existingTopic = String(r[0] || '').replace(/^'/, '').trim();
-      if (!existingTopic || existingTopic.toLowerCase() === topicKey) continue;
-      kept.push(padRow(r, APPROVED_TOPICS_HEAD.length));
-    }
-    await sheets.batchClearAndWrite(
-      this.env,
-      ids.speakers,
-      `${SHEET_APPROVED_TOPICS}!A:C`,
-      `${SHEET_APPROVED_TOPICS}!A1`,
-      kept,
-      opts,
-    );
-    return { ok: true, action, topic: topicPlain };
   }
 }
 

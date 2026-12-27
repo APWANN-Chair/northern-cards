@@ -3,12 +3,8 @@ import test from 'node:test';
 import { parseDetails } from '../../build/event-details.mjs';
 import { clearJwksCache } from '../src/auth.js';
 import {
-  APPROVED_TOPICS_HEAD,
-  FB_HEAD,
   HC_C,
   HC_HEAD,
-  SHEET_APPROVED_TOPICS,
-  SHEET_FEEDBACK,
   SHEET_HEADCOUNT,
   SHEET_ROSTER,
   SHEET_SPEAKERS,
@@ -27,31 +23,6 @@ const AUD = 'board-aud-speakers';
 
 const VALID_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
-
-test('GET /api/public/speak/topics exposes ONLY Approved Topics allowlist and never raw Feedback', async () => {
-  const sheets = createMockSheets({
-    [`speakers!${SHEET_APPROVED_TOPICS}`]: [
-      APPROVED_TOPICS_HEAD,
-      ['Pavement Preservation', 'chair@apwann.org', '2027-01-01T10:00:00Z'],
-      ['Stormwater BMPs', 'chair@apwann.org', '2027-01-02T10:00:00Z'],
-    ],
-    [`checkin!${SHEET_FEEDBACK}`]: [
-      FB_HEAD,
-      ['2027-01-05T10:00:00Z', 'EVT1', 'Jan Luncheon', 5, 5, 'Great!', 'Unmoderated Secret Topic', 'Bob', 'bob@nv.gov'],
-    ],
-  });
-  const env = {
-    SPEAKERS_SHEET_ID: 'speakers',
-    CHECKIN_SHEET_ID: 'checkin',
-  };
-  const handler = createHandler({ sheets });
-
-  const res = await handler.fetch(new Request('https://apwann.org/api/public/speak/topics'), env);
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.deepEqual(body, { ok: true, topics: ['Pavement Preservation', 'Stormwater BMPs'] });
-  assert.equal(sheets.calls.some((c) => c.range.includes(SHEET_FEEDBACK)), false);
-});
 
 test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB headshots, rejects SVG/>200KB, writes via RosterLock, and emails Chair', async () => {
   const kv = createMemoryKV();
@@ -186,7 +157,7 @@ test('POST /api/public/speak validates guards, required fields, PNG/JPEG <=200KB
   assert.equal(sentEmails[0].replyTo, 'jane@unr.edu');
 });
 
-test('Board speaker routes manage topics, schedule speaker with Headcount dedup comp sync, write the luncheon description, and send it to Square', async () => {
+test('Board speaker routes schedule speaker with Headcount dedup comp sync, write the luncheon description, and send it to Square', async () => {
   clearJwksCache();
   const { privateKey, publicJwk } = await generateRsaKeyPair('spk-board-1');
   const nowSec = 1_780_000_000;
@@ -199,15 +170,6 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
         'Smart Signals', 'Adaptive traffic signal timing.', 'Understand corridor optimization.', 'March', 'Mic',
         'Proposed', '', '', '', 'speakers/SPK-101.png', 'No', '',
       ],
-    ],
-    [`speakers!${SHEET_APPROVED_TOPICS}`]: [
-      APPROVED_TOPICS_HEAD,
-      ['Pavement Preservation', 'chair@apwann.org', '2027-01-01T00:00:00Z'],
-    ],
-    [`checkin!${SHEET_FEEDBACK}`]: [
-      FB_HEAD,
-      ['2027-01-06T10:00:00Z', 'EVT_JAN', 'Jan Luncheon', 5, 5, 'Great', 'Bridge Scour', 'Pat', 'pat@nv.gov'],
-      ['2027-01-07T10:00:00Z', 'EVT_JAN', 'Jan Luncheon', 4, 4, 'Good', 'Bridge Scour', 'Lee', 'lee@nv.gov'],
     ],
     [`checkin!${SHEET_HEADCOUNT}`]: [HC_HEAD],
     [`checkin!${SHEET_ROSTER}`]: [
@@ -261,15 +223,11 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
     'Content-Type': 'application/json',
   };
 
-  // GET /api/board/speakers returns speakers + approvedTopics + raw feedbackTopics + trimmed r2PublicBase
+  // GET /api/board/speakers returns speakers + trimmed r2PublicBase
   const listRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers', { headers: authHeaders }), env);
   assert.equal(listRes.status, 200);
   const listData = await listRes.json();
   assert.equal(listData.speakers.length, 1);
-  assert.equal(listData.approvedTopics.length, 1);
-  assert.equal(listData.feedbackTopics[0].topic, 'Bridge Scour');
-  assert.equal(listData.feedbackTopics[0].count, 2);
-  assert.equal(listData.feedbackTopics[0].approved, false);
   assert.equal(listData.r2PublicBase, 'https://assets.apwann.org');
 
   // The uploaded headshot is served to the board only
@@ -300,26 +258,6 @@ test('Board speaker routes manage topics, schedule speaker with Headcount dedup 
   assert.match(speakerEmail({ ...base, status: 'Scheduled', eventName: '' }, null).text, /settle the date/);
   assert.match(speakerEmail({ ...base, status: 'Completed' }, null).text, /Thank you for presenting/);
   assert.match(speakerEmail({ ...base, status: 'Declined' }, null).text, /not able to fit/);
-
-  // POST /api/board/speakers/topics (approve & remove)
-  const appRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/topics', {
-    method: 'POST',
-    headers: authHeaders,
-    body: JSON.stringify({ action: 'approve', topic: 'Bridge Scour' }),
-  }), env);
-  assert.equal(appRes.status, 200);
-
-  const pubTopicsRes = await handler.fetch(new Request('https://apwann.org/api/public/speak/topics'), env);
-  assert.deepEqual((await pubTopicsRes.json()).topics, ['Pavement Preservation', 'Bridge Scour']);
-
-  const remRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/topics', {
-    method: 'POST',
-    headers: authHeaders,
-    body: JSON.stringify({ action: 'remove', topic: 'Pavement Preservation' }),
-  }), env);
-  assert.equal(remRes.status, 200);
-  const pubTopicsAfter = await handler.fetch(new Request('https://apwann.org/api/public/speak/topics'), env);
-  assert.deepEqual((await pubTopicsAfter.json()).topics, ['Bridge Scour']);
 
   // POST /api/board/speakers/status -> Scheduled on EVT_MAR syncs speaker into Headcount comps with email
   const schedRes = await handler.fetch(new Request('https://apwann.org/api/board/speakers/status', {
