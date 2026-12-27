@@ -1214,22 +1214,19 @@ async function showPromo(){
         +'<textarea class="cap" id="pcap-'+i+'" rows="5">'+esc(c.caption)+'</textarea>'
         +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'
         +'<button type="button" class="act" data-pli="'+i+'">Post on my LinkedIn</button>'
+        +(c.squareUrl||c.linkedinUrl?'<a class="act" href="'+esc(c.squareUrl||c.linkedinUrl)+'" download>Download Picture</a>':'')
         +'<button type="button" class="act" data-pcopy="'+i+'">Copy Caption</button>'
         +'<button type="button" class="act" data-pdraft="'+i+'">Create Chapter Email Draft</button>'
         +'</div><p class="small" id="pmsg-'+i+'" style="min-height:1.2em"></p></div>';
     }).join('')
   );
-  // LinkedIn takes the text in the address but not a picture, so the picture is downloaded to add there. Nothing posts by itself.
+  // LinkedIn takes the text in the address, and makes the picture from the link in it. Nothing posts by itself.
   document.querySelectorAll('button[data-pli]').forEach(btn=>btn.onclick=()=>{
-    const i=+btn.dataset.pli,c=cards[i],ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
-    const caption=ta?ta.value:c.caption;
+    const i=+btn.dataset.pli,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
+    const caption=ta?ta.value:cards[i].caption;
     copyText(caption);   // in case LinkedIn opens an empty post
-    if(c.linkedinUrl){
-      const a=document.createElement('a');a.href=c.linkedinUrl;a.download=c.linkedinUrl.split('/').pop();
-      document.body.appendChild(a);a.click();a.remove();
-    }
     window.open('https://www.linkedin.com/feed/?shareActive=true&text='+encodeURIComponent(caption),'_blank','noopener');
-    m.className='small';m.textContent=(c.linkedinUrl?'The picture was downloaded: add it to the post with the photo button. ':'')+'If the post is empty, paste: the caption is copied.';
+    m.className='small';m.textContent='LinkedIn adds a picture from the link after a few seconds. If the post is empty, paste: the caption is copied. For the largest picture, use Download Picture and start with Photo in LinkedIn.';
   });
   document.querySelectorAll('button[data-pcopy]').forEach(btn=>btn.onclick=async()=>{
     const i=+btn.dataset.pcopy,ta=document.getElementById('pcap-'+i),m=document.getElementById('pmsg-'+i);
