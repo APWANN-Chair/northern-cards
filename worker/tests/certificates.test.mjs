@@ -48,6 +48,8 @@ test('certificates: each request passes on only its own fields, with the key and
   assert.deepEqual(asked.pop(), { eventId: 'EV2', row: 4, rowKey: 'EV2|a1|Ann  Lee|a@x.test', name: 'Ann Lee', email: 'a@x.test', pdh: 1.5, topic: 'T', op: 'cert-save', key: 'k1' });
   await post({ do: 'status', eventId: 'EV2', row: 4, rowKey: 'k', action: 'skip' });
   assert.deepEqual(asked.pop(), { eventId: 'EV2', row: 4, rowKey: 'k', action: 'skip', op: 'cert-status', key: 'k1' });
+  await post({ do: 'approve', eventId: 'EV2', rows: [{ row: 4, rowKey: 'k', status: 'Paid' }, null] });
+  assert.deepEqual(asked.pop(), { eventId: 'EV2', rows: [{ row: 4, rowKey: 'k' }, { row: 0, rowKey: '' }], op: 'cert-approve', key: 'k1' });
   await post({ do: 'make', eventId: 'EV2', limit: 500 });
   assert.deepEqual(asked.pop(), { eventId: 'EV2', op: 'cert-make', key: 'k1' });
 });

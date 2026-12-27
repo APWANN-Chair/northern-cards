@@ -102,6 +102,35 @@ test('a row that moved is found again; one that changed asks for a reload', () =
   assert.match(w.ask('cert-status', { ...ann, action: 'skip' }).error, /Reload/);
 });
 
+test('looks right: notes become Checked, one or several at a time; a changed row stops them all', () => {
+  const w = world();
+  let l = w.ask('cert-prepare', w.details);
+  l = w.ask('cert-approve', { rows: [w.id(l, 'Pat Ray')] });
+  assert.equal(l.message, 'Pat Ray is marked as checked.');
+  l = w.ask('cert-add', { kind: 'walkin', name: 'Wally Kin', email: '', pdh: 1, topic: 'T' });
+  const many = [w.id(l, 'Sam Cho'), w.id(l, 'Dee Nomail'), w.id(l, 'Wally Kin')];
+  assert.match(w.ask('cert-approve', { rows: [...many, { row: 2, rowKey: 'gone' }] }).error, /Reload/);
+  assert.notEqual(w.rows()[3][C.Note], 'Checked');
+  l = w.ask('cert-approve', { rows: many });
+  assert.equal(l.message, '3 people are marked as checked.');
+  assert.deepEqual(l.people.map((p) => p.note), ['', 'Checked', 'Checked', '', 'Checked', 'Walk-in, checked']);
+  assert.deepEqual(w.ask('cert-prepare', w.details).people.map((p) => p.note), l.people.map((p) => p.note), 'kept when details are saved');
+  assert.match(w.ask('cert-approve', { rows: [] }).error, /Choose/);
+  assert.equal(w.ask('cert-make').made, 3);
+});
+
+test('someone missed can be added after the rest are finished: only theirs is made, with the next number', () => {
+  const w = world();
+  w.ask('cert-prepare', w.details);
+  w.ask('cert-make'); w.ask('cert-make');
+  const before = JSON.stringify(w.rows().slice(0, 6));
+  w.ask('cert-add', { kind: 'walkin', name: 'Late Asker', email: 'late@x.com', pdh: 1, topic: 'Pavement Preservation' });
+  const r = w.ask('cert-make');
+  assert.deepEqual([r.made, r.drafted, r.left], [1, 1, 0]);
+  assert.equal(w.rows()[6][C['Cert ID']], 'NN-20261217-006');
+  assert.equal(JSON.stringify(w.rows().slice(0, 6)), before);
+});
+
 test('add: a walk-in and the presenter, once each, and only after the check-ins are listed', () => {
   const w = world();
   const pat = { kind: 'walkin', name: 'Wally Kin', email: 'w@x.com', pdh: 1, topic: 'Pavement Preservation' };

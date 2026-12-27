@@ -10,6 +10,7 @@ const FIELDS = {
   save: [...ROW, ...PERSON],
   add: ['kind', ...PERSON],
   status: [...ROW, 'action'],
+  approve: [],   // and rows, below
   make: [],
 };
 const PLAIN = {
@@ -17,7 +18,7 @@ const PLAIN = {
   op: 'The APWA Check-In script does not know about certificates yet. It needs its latest update.',
 };
 
-/** { status, data } for one request: { do: 'list' | 'prepare' | 'save' | 'add' | 'status' | 'make', eventId, ...fields }. */
+/** { status, data } for one request: { do: 'list' | 'prepare' | 'save' | 'add' | 'status' | 'approve' | 'make', eventId, ...fields }. */
 export async function certificateRequest(body, env, deps = {}) {
   const what = String(body?.do || '');
   if (!Object.hasOwn(FIELDS, what)) return { status: 400, data: { ok: false, error: 'Unknown request.' } };
@@ -31,6 +32,9 @@ export async function certificateRequest(body, env, deps = {}) {
     if (f === 'rowKey') fields[f] = String(v ?? '').slice(0, 1000);   // compared as it is
     else if (typeof v === 'number') fields[f] = v;
     else fields[f] = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  }
+  if (what === 'approve') {
+    fields.rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 300).map((r) => ({ row: Number(r?.row) || 0, rowKey: String(r?.rowKey ?? '').slice(0, 1000) }));
   }
   try {
     const account = String(env?.CHAIR_EMAIL || '').trim();   // so "Open Gmail drafts" opens the chapter mailbox
