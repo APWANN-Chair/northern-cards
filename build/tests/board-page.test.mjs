@@ -114,7 +114,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, urlToR2Key, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -236,7 +236,7 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
     '1200×628 LinkedIn',
     '1080×1080 Square',
     'Copy Caption',
-    'Create Chapter Email Draft',
+    'Post as APWA Northern Nevada',
     '../promo.json',
   ]) {
     assert.ok(src.includes(needle), needle);
@@ -262,7 +262,7 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   await b.call('hc-save', { eventId: 'EV1', adjustments: [], notes: 'Lav mic' });
   await b.call('hc-sent', { eventId: 'EV1', revision: 2 });
   await b.call('promo-get');
-  await b.call('promo-draft', { id: 'luncheon', caption: 'Join us!' });
+  await b.call('li-post', { id: 'luncheon', caption: 'Join us!' });
   await b.call('email-preview', { mode: 'newsletter', audience: 'all', subject: 'News' });
   await b.call('email-test', { mode: 'newsletter', audience: 'all', subject: 'News' });
   await b.call('email-send', { mode: 'newsletter', audience: 'all', subject: 'News', confirmed: true, expectedCount: 12 });
@@ -275,7 +275,7 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   assert.equal(calls[2].init.method, 'POST');
   assert.equal(calls[3].url, '/api/board/promo');
   assert.equal(calls[3].init, undefined);
-  assert.equal(calls[4].url, '/api/board/promo/draft');
+  assert.equal(calls[4].url, '/api/board/linkedin/post');
   assert.equal(calls[4].init.method, 'POST');
   assert.equal(calls[5].url, '/api/board/email/preview');
   assert.equal(calls[5].init.method, 'POST');
@@ -346,7 +346,6 @@ test('board.html: Headcount dedup, concise mailto (<1800 chars), and Promo card 
   assert.ok(href.length < 1800, 'mailto link must stay < 1800 chars, got ' + href.length);
 
   const cards = b.promoCards({
-    chapterSocialEmail: 'social@chapter.test',
     luncheon: {
       eventId: 'EV1',
       title: 'January Luncheon',
@@ -363,7 +362,6 @@ test('board.html: Headcount dedup, concise mailto (<1800 chars), and Promo card 
   });
   assert.equal(cards.length, 2);
   assert.equal(cards[0].linkedinUrl, 'https://cdn.example.test/luncheon-1200x628.png');
-  assert.equal(cards[0].draftTo, 'social@chapter.test');
   assert.equal(cards[1].squareUrl, '', 'unsafe URLs are stripped');
 
   const manifestCards = b.promoCards({
@@ -395,7 +393,7 @@ test('board.html: Headcount dedup, concise mailto (<1800 chars), and Promo card 
   assert.equal(diet[0].who, 'Alice');
 });
 
-test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent updates revision, and promo draft includes r2Keys', async () => {
+test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent updates revision, and the LinkedIn button prepares the post', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', href: '', style: {}, dataset: {} });
   const elements = new Map();
   const getEl = (key) => {
@@ -404,7 +402,6 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
   };
   const liBtn = { dataset: { pli: '0' }, onclick: null };
   const opened = [], downloads = [], copied = [];
-  const draftBtn = { dataset: { pdraft: '0' }, onclick: null };
   const calls = [];
 
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
@@ -417,7 +414,7 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
     document: {
       querySelector: (s) => getEl(s),
       getElementById: (id) => getEl('#' + id),
-      querySelectorAll: (s) => (s === 'button[data-pdraft]' ? [draftBtn] : s === 'button[data-pli]' ? [liBtn] : []),
+      querySelectorAll: (s) => (s === 'button[data-pli]' ? [liBtn] : []),
       createElement: () => ({ click() { downloads.push([this.href, this.download]); }, remove() {} }),
       body: { appendChild() {} },
       visibilityState: 'visible',
@@ -461,9 +458,6 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
           },
         };
       }
-      if (url === '/api/board/promo/draft') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, draftId: 'd9', updated: false }; } };
-      }
       return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
     },
     addEventListener() {},
@@ -500,26 +494,8 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
   const saveCall = calls.find(c => c.url === '/api/board/headcount');
   assert.equal(JSON.parse(saveCall.init.body).expectedRevision, 4, 'subsequent save uses updated revision');
 
-  const explicitCards = b.promoCards({
-    items: [{
-      id: 'c1',
-      kind: 'luncheon',
-      title: 'Explicit R2',
-      r2Keys: ['social/custom-wide.png'],
-      files: { wide: 'https://cdn.apwann.org/social/ignored.png' },
-    }],
-  });
-  assert.deepEqual([...explicitCards[0].r2Keys], ['social/custom-wide.png']);
-
   await b.showPromo();
   getEl('#pcap-0').value = 'Edited caption';
-  await draftBtn.onclick();
-  const draftCall = calls.find(c => c.url === '/api/board/promo/draft');
-  assert.deepEqual(JSON.parse(draftCall.init.body).r2Keys, [
-    'social/luncheon-EV1-wide.png',
-    'social/luncheon-EV1-square.png',
-  ]);
-
   liBtn.onclick();
   assert.equal(opened[0].origin + opened[0].pathname, 'https://www.linkedin.com/feed/');
   assert.deepEqual(copied, ['Edited caption']);
