@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearJwksCache } from '../src/auth.js';
 import { SHEET_MEMBERS, SHEET_SPONSORS, SP_HEAD } from '../src/constants.js';
+import { buildEmailEvent, renoTime } from '../src/email-event.js';
 import { createHandler } from '../src/index.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -49,7 +50,7 @@ async function setup({ kitFails = false } = {}) {
   const post = async (what, body) => {
     const jwt = await signRs256Jwt({ aud: 'aud', iss: `https://${TEAM}`, email: 'chapter@gmail.com', exp: Math.floor(clock.now / 1000) + 300 }, privateKey, { alg: 'RS256', kid: 'draft-k1' });
     const res = await createHandler({ ...deps, nowMs: clock.now }).fetch(new Request(`https://apwann.org/api/board/email/${what}`, {
-      method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': jwt }, body: JSON.stringify(body),
+      method: body ? 'POST' : 'GET', headers: { 'Cf-Access-Jwt-Assertion': jwt }, ...(body ? { body: JSON.stringify(body) } : {}),
     }), env);
     return { status: res.status, ...(await res.json()) };
   };
@@ -68,7 +69,7 @@ test('the newsletter shows signature, pictures, leave link, and only the last lu
   assert.match(p.html, /src="data:image\/png;base64,/);
   assert.doesNotMatch(p.html, /cid:|\{\{|Future Co/);
   assert.match(p.html, /href="https:\/\/apwann\.org\/join\/\?leave"/);
-  assert.match(p.html, /Upcoming Luncheon: January Luncheon/);
+  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*January Luncheon/);
   assert.match(p.text, /Closes in 2 weeks/);
 
   await post('test', NEWS);
@@ -115,4 +116,125 @@ test('a message is still built when the signature and pictures cannot be loaded'
   assert.equal(p.ok, true);
   assert.match(p.notes.join(' '), /Could not load the Gmail signature/);
   assert.match(p.html, /Hello all/);
+});
+
+const EVENT = { title: 'Board; Meeting, é', date: '2027-01-21', start: '11:30', end: '13:15', place: 'Atlantis', details: 'Line 1\nLine 2', reminder: '1440' };
+const icsOf = (a) => new TextDecoder().decode(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)));
+
+test('calendar event: Reno time in winter and summer, valid .ics, and plain errors', () => {
+  assert.equal(new Date(renoTime('2027-01-21', '11:30')).toISOString(), '2027-01-21T19:30:00.000Z');
+  assert.equal(new Date(renoTime('2027-07-15', '11:30')).toISOString(), '2027-07-15T18:30:00.000Z');
+
+  const ev = buildEmailEvent({ ...EVENT, details: 'long '.repeat(60) + 'é'.repeat(80), link: 'zoom.us/j/1' }, { nowMs: NOW });
+  const ics = icsOf(ev.attachment);
+  assert.ok(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75));
+  const flat = ics.replace(/\r\n /g, '');
+  assert.match(flat, /METHOD:PUBLISH\r\n/);
+  assert.match(flat, /DTSTART:20270121T193000Z\r\nDTEND:20270121T211500Z\r\nSUMMARY:Board\\; Meeting\\, é\r\n/);
+  assert.match(flat, /URL:https:\/\/zoom\.us\/j\/1/);
+  assert.match(flat, /TRIGGER:-PT1440M/);
+  assert.doesNotMatch(flat, /ATTENDEE|ORGANIZER/);
+  assert.match(ev.text, /Thursday, January 21, 2027, 11:30 AM – 1:15 PM Pacific Time/);
+  assert.equal(ev.attachment.filename, 'Board Meeting.ics');
+
+  const bad = (o) => { try { buildEmailEvent({ ...EVENT, ...o }, { nowMs: NOW }); return ''; } catch (e) { return e.message; } };
+  assert.match(bad({ date: '2026-12-01' }), /in the past/);
+  assert.match(bad({ date: '2027-02-31' }), /Choose a date/);
+  assert.match(bad({ end: '11:30' }), /end after it starts/);
+  assert.match(bad({ link: 'javascript:alert(1)' }), /web address/);
+  assert.match(bad({ title: '' }), /title/);
+});
+
+test('a calendar event goes out with the test and the draft; RSVP and the To line only for the board', async () => {
+  const { post, asked } = await setup();
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Notice', bodyText: 'Hi', event: EVENT };
+  assert.match((await post('preview', msg)).html, /Add to your calendar/);
+  assert.match((await post('preview', { ...NEWS, event: EVENT })).html, /Add to your calendar/);
+  assert.equal((await post('preview', { ...msg, event: { ...EVENT, date: '' } })).error, 'Choose a date for the calendar event.');
+
+  await post('test', msg);
+  assert.equal(asked.at(-1).attachments[0].filename, 'Board Meeting.ics');
+  await post('draft', { ...msg, expectedCount: 2 });
+  assert.deepEqual([asked.at(-1).line, asked.at(-1).attachments[0].method], ['bcc', 'PUBLISH']);
+
+  const before = asked.length;
+  assert.equal((await post('draft', { ...msg, sendTo: 'to', expectedCount: 2 })).status, 400);
+  assert.equal((await post('draft', { ...msg, event: { ...EVENT, rsvp: true }, expectedCount: 2 })).status, 400);
+  assert.equal(asked.slice(before).some((b) => b.op === 'bulk-draft'), false);
+
+  const board = { ...msg, audience: 'board', sendTo: 'to', event: { ...EVENT, rsvp: true } };
+  const count = (await post('preview', board)).audienceCount;
+  const r = await post('draft', { ...board, expectedCount: count });
+  assert.deepEqual([r.ok, r.line], [true, 'to']);
+  const ics = icsOf(asked.at(-1).attachments[0]).replace(/\r\n /g, '');
+  assert.match(ics, /METHOD:REQUEST/);
+  assert.match(ics, /ORGANIZER;CN="APWA Northern Nevada Branch":mailto:chapter@gmail\.com/);
+  assert.equal(ics.match(/^ATTENDEE/gm).length, count);
+});
+
+test('calendar event: all day, repeats, limited months, skipped dates, and ends', () => {
+  const make = (o) => { const ev = buildEmailEvent({ ...EVENT, ...o }, { nowMs: NOW }); return { ...ev, ics: icsOf(ev.attachment).replace(/\r\n /g, '') }; };
+  const bad = (o) => { try { make(o); return ''; } catch (e) { return e.message; } };
+
+  const day = make({ allDay: true, start: '', end: '', endDate: '2027-01-22' });
+  assert.match(day.ics, /DTSTART;VALUE=DATE:20270121\r\nDTEND;VALUE=DATE:20270123\r\n/);
+  assert.notEqual(bad({ allDay: true, endDate: '2027-01-20' }), '');
+
+  // The third Thursday, not in summer, with one month skipped: local time, so it holds through daylight saving time
+  const months = [1, 2, 3, 4, 5, 9, 10, 11];
+  const m = make({ repeat: 'monthnth', months, skip: ['2027-03-18'] });
+  assert.match(m.ics, /BEGIN:VTIMEZONE/);
+  assert.match(m.ics, /DTSTART;TZID=America\/Los_Angeles:20270121T113000/);
+  assert.match(m.ics, /RRULE:FREQ=MONTHLY[^\r]*BYDAY=3TH/);
+  assert.match(m.ics, /BYMONTH=1,2,3,4,5,9,10,11/);
+  assert.match(m.ics, /EXDATE;TZID=America\/Los_Angeles:20270318T113000/);
+  assert.match(m.text, /Repeats/);
+
+  assert.match(make({ repeat: 'weekly', ends: 'count', count: 6 }).ics, /RRULE:FREQ=WEEKLY[^\r]*COUNT=6/);
+  assert.match(make({ repeat: 'biweekly', ends: 'until', until: '2027-06-01' }).ics, /RRULE:FREQ=WEEKLY[^\r]*INTERVAL=2[^\r]*UNTIL=20270602T065959Z|RRULE:FREQ=WEEKLY[^\r]*UNTIL=2027060[12]T\d{6}Z/);
+  assert.notEqual(bad({ repeat: 'weekly', ends: 'until', until: '2027-01-01' }), '');
+  assert.notEqual(bad({ repeat: 'weekly', ends: 'count', count: 0 }), '');
+  assert.notEqual(bad({ repeat: 'monthnth', months: [] }), '');
+  assert.match(bad({ repeat: 'weekly', skip: ['2027-01-21'] }), /first date cannot/);
+  assert.match(bad({ repeat: 'weekly', skip: ['2027-01-29'] }), /January 29, 2027 cannot be skipped/);
+});
+
+test('attachments go with the test and the draft, next to the calendar event; unsafe ones are refused', async () => {
+  const { post, asked } = await setup();
+  const files = [{ name: 'Agenda.pdf', data: 'JVBERg==' }, { name: 'Agenda.pdf', data: 'JVBERg==' }];
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Notice', bodyText: 'Hi', event: EVENT, files };
+  await post('test', msg);
+  const names = asked.at(-1).attachments.map((a) => a.filename);
+  assert.equal(new Set(names).size, 3);
+  assert.deepEqual([names[0], names[2]], ['Agenda.pdf', 'Board Meeting.ics']);
+  assert.equal((await post('draft', { ...msg, expectedCount: 2 })).ok, true);
+  assert.equal(asked.at(-1).attachments.length, 3);
+
+  const before = asked.length;
+  for (const f of [[{ name: 'run.exe', data: 'JVBERg==' }], [{ name: 'a.pdf', data: '<x>' }], Array(11).fill(files[0])]) {
+    assert.equal((await post('draft', { ...msg, files: f, expectedCount: 2 })).status, 400);
+  }
+  assert.equal(asked.slice(before).some((b) => b.op === 'bulk-draft'), false);
+});
+
+test('the formatted chair note keeps its formatting, loses scripts, and reads well as plain text', async () => {
+  const { post } = await setup();
+  const p = await post('preview', { ...NEWS, chairNote: '', chairNoteHtml: '<h2>Big news</h2><div>We <b>won</b></div><ul><li>One</li></ul><a href="https://apwann.org/x">Read</a><script>evil()</script><img src=x onerror=1>' });
+  assert.match(p.html, /<h2[^>]*>Big news<\/h2>/);
+  assert.match(p.html, /We <(b|strong)>won<\/(b|strong)>/);
+  assert.match(p.html, /<li[^>]*>One/);
+  assert.doesNotMatch(p.html, /evil\(|onerror/);
+  assert.match(p.text, /- One/);
+  assert.match(p.text, /Read \(https:\/\/apwann\.org\/x\)/);
+});
+
+test('saved messages are shared, replaced by name, and deleted', async () => {
+  const { post } = await setup();
+  assert.deepEqual((await post('saved')).messages, []);
+  assert.equal((await post('saved', { name: ' ', data: {} })).status, 400);
+  await post('saved', { name: 'Reminder', data: { mode: 'adhoc' } });
+  const r = await post('saved', { name: 'Reminder', data: { mode: 'newsletter' } });
+  assert.equal(r.messages.length, 1);
+  assert.deepEqual([r.messages[0].data.mode, r.messages[0].by], ['newsletter', 'chapter@gmail.com']);
+  assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });

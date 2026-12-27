@@ -72,7 +72,7 @@ export function createGmailDrafter(env, deps = {}) {
 }
 
 /**
- * Saves one draft addressed to the chapter with a whole list in Bcc (`op: 'bulk-draft'`); nothing is sent.
+ * Saves one draft with a whole list in Bcc, or on To for the board (`op: 'bulk-draft'`); nothing is sent.
  * `null` when the script is not set up.
  */
 export function createGmailBulkDrafter(env, deps = {}) {
@@ -81,8 +81,8 @@ export function createGmailBulkDrafter(env, deps = {}) {
   const to = String(env?.CHAIR_EMAIL || '').trim();
   if (!url || !key || !to) return null;
   // The script remembers the id, so the retry in post() cannot leave two drafts.
-  return ({ bcc, subject, text, html, inline }) => post(url, JSON.stringify({
-    op: 'bulk-draft', key, id: crypto.randomUUID(), to, bcc, subject, body: text, htmlBody: html, inline: inline || [],
+  return ({ line, recipients, subject, text, html, inline, attachments }) => post(url, JSON.stringify({
+    op: 'bulk-draft', key, id: crypto.randomUUID(), to, line, bcc: recipients, subject, body: text, htmlBody: html, inline: inline || [], attachments: attachments || [],
   }), deps, 'draft');
 }
 

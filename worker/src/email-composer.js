@@ -10,6 +10,7 @@ import { normalizeEmail } from './utils.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
 const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
+const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 const DEFAULT_JOBS_ORIGIN = 'https://apwann-chair.github.io/apwa-nn-jobs-board';
 const DEFAULT_OFFICERS_YML_URL = 'https://apwann-chair.github.io/northern-cards/officers.yml';
 const PAID_SPONSOR_STATUSES = new Set(['paid', 'thanked']);
@@ -79,6 +80,7 @@ function extractHrefAttr(attrsText) {
  */
 export function sanitizeEmailHtml(html) {
   let clean = String(html ?? '')
+    .replace(/<(\/?)div(?=[\s>])/gi, '<$1p')   // how browsers' editors write a new line
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<!--[\s\S]*$/g, '');
@@ -122,6 +124,9 @@ export function sanitizeEmailHtml(html) {
 
 function stripHtmlTags(html) {
   return String(html || '')
+    .replace(/<li>/gi, '- ')
+    .replace(/<\/(?:ul|ol)>/gi, '\n')
+    .replace(/<a [^>]*?href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, url, label) => (label.includes(url) ? label : `${label} (${url})`))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
     .replace(/<\/(?:div|li|tr|h\d)>/gi, '\n')
@@ -133,6 +138,30 @@ function stripHtmlTags(html) {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
     .trim();
+}
+
+// ---- Look: the colors of the Northern Branch logo. Tables and inline styles, because Outlook ignores the rest. ----
+const NAVY = '#1B3A6B', TEAL = '#0E8FB0', ORANGE = '#D9481F', MUTED = '#5A6882';
+const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,sans-serif";
+const LOGO_URL = 'https://apwann.org/assets/logo.png';
+const heading = (text) => `<h2 style="font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:26px;line-height:1.1;color:${NAVY};margin:0 0 14px;padding:0 0 8px;border-bottom:3px solid ${TEAL};">${escapeHtml(text)}</h2>`;
+const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
+
+/** Styles text from the board's editor. Only call it with sanitized HTML: its tags carry no attributes but href. */
+function styleRichText(html) {
+  const styles = {
+    p: 'margin:0 0 14px;line-height:1.6;',
+    h2: `font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:24px;line-height:1.15;color:${NAVY};margin:20px 0 8px;`,
+    h3: `font-size:17px;color:${TEAL};margin:16px 0 6px;`,
+    ul: 'margin:0 0 14px;padding-left:22px;line-height:1.6;',
+    ol: 'margin:0 0 14px;padding-left:22px;line-height:1.6;',
+    blockquote: `margin:0 0 14px;padding:4px 0 4px 16px;border-left:4px solid ${ORANGE};color:${NAVY};font-size:18px;font-style:italic;`,
+    hr: `border:0;border-top:2px solid ${TEAL};margin:20px 0;`,
+  };
+  return html
+    .replace(/<(p|h2|h3|ul|ol|blockquote|hr)>/g, (_, tag) => `<${tag} style="${styles[tag]}">`)
+    .replace(/<a href=/g, `<a style="color:${TEAL};font-weight:600;" href=`);
 }
 
 function textToHtmlParagraphs(text) {
@@ -365,13 +394,13 @@ async function loadKit(deps, ask, notes) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', subject = '', includeJobs = true, now = new Date() } = {},
+  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
 
-  const [rawEvents, rawDetails, rawJobs] = await Promise.all([
+  const [rawEvents, rawDetails, rawJobs, rawPromo] = await Promise.all([
     Array.isArray(deps.events)
       ? deps.events
       : fetchJsonSafe(env?.EVENTS_JSON_URL || DEFAULT_EVENTS_JSON_URL, fetchImpl),
@@ -386,6 +415,7 @@ export async function assembleNewsletter(
           env?.JOBS_JSON_URL || `${String(env?.JOBS_ORIGIN || DEFAULT_JOBS_ORIGIN).replace(/\/+$/, '')}/jobs.json`,
           fetchImpl,
         )),
+    deps.promo || fetchJsonSafe(env?.PROMO_JSON_URL || DEFAULT_PROMO_JSON_URL, fetchImpl),
   ]);
 
   const eventsList = Array.isArray(rawEvents) ? rawEvents : (Array.isArray(rawEvents?.events) ? rawEvents.events : []);
@@ -439,7 +469,9 @@ export async function assembleNewsletter(
   const { seen } = allJobs ? await announcedJobs(env, nowMs) : { seen: new Set() };
   const jobsList = (allJobs || []).filter((j) => !seen.has(jobId(j)));
 
-  const hasNote = Boolean(String(chairNote || '').trim());
+  const noteHtml = sanitizeEmailHtml(chairNoteHtml) || textToHtmlParagraphs(chairNote);
+  const noteText = stripHtmlTags(noteHtml);
+  const hasNote = Boolean(noteText);
   const kit = await loadKit(deps, {
     pictures: true,
     logos: lastLuncheonSponsors.filter((s) => !s.logoUrl).map((s) => s.company),
@@ -450,8 +482,10 @@ export async function assembleNewsletter(
     inline.push({ cid, type: pic.type, data: pic.data });
     return `cid:${cid}`;
   };
-  const headshotUrl = hasNote ? addPicture('headshot', kit.headshot) : '';
-  const signatureUrl = hasNote ? addPicture('penned', kit.penned) : '';
+  const headshotUrl = addPicture('headshot', kit.headshot);
+  const signatureUrl = addPicture('penned', kit.penned);
+  if (kit.ok && !headshotUrl) notes.push('No Headshot picture in the Newsletter Images folder.');
+  if (kit.ok && !signatureUrl) notes.push('No Signature picture in the Newsletter Images folder.');
   lastLuncheonSponsors.forEach((s, i) => {
     if (!s.logoUrl) s.logoUrl = addPicture(`logo${i}`, kit.logos?.[s.company]);
   });
@@ -464,56 +498,58 @@ export async function assembleNewsletter(
   const htmlSections = [];
   const textSections = [];
 
-  if (hasNote) {
-    htmlSections.push(`
-      <div style="margin-bottom:24px;">
-        <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 10px;">Chair's Note</h2>
-        ${headshotUrl ? `<img src="${escapeHtml(headshotUrl)}" alt="Branch Chair" width="96" style="width:96px;border-radius:8px;float:right;margin:0 0 10px 14px;">` : ''}
-        ${textToHtmlParagraphs(chairNote)}
-        ${signatureUrl ? `<p style="margin:10px 0 0;"><img src="${escapeHtml(signatureUrl)}" alt="Chair signature" width="180" style="width:180px;"></p>` : ''}
+  // The chair signs off under the note, or at the end when there is none.
+  const signOff = headshotUrl || signatureUrl || kit.signature ? `
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;"><tr>
+      ${headshotUrl ? `<td valign="top" width="136" style="padding:0 18px 0 0;"><img src="${headshotUrl}" alt="Branch Chair" width="118" style="display:block;width:118px;border-radius:10px;border-bottom:5px solid ${ORANGE};"></td>` : ''}
+      <td valign="middle" style="font-size:14px;line-height:1.45;">
+        ${signatureUrl ? `<img src="${signatureUrl}" alt="Chair's signature" width="190" style="display:block;width:190px;margin:0 0 8px;">` : ''}
         ${kit.signature || ''}
-      </div>
-    `);
-    textSections.push(`CHAIR'S NOTE\n${String(chairNote).trim()}${kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : ''}`);
+      </td>
+    </tr></table>` : '';
+  const signOffText = kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : '';
+
+  if (hasNote) {
+    htmlSections.push(section(heading('From the Chair') + styleRichText(noteHtml) + signOff));
+    textSections.push(`FROM THE CHAIR\n${noteText}${signOffText}`);
   }
 
   if (upcomingEvent) {
     const venue = upcomingEvent.venue || upcomingEvent.where || '';
     const details = [
-      upcomingEvent.when || upcomingEvent.date || '',
-      upcomingEvent.topic ? `Topic: ${upcomingEvent.topic}` : '',
-      upcomingEvent.speaker ? `Speaker: ${upcomingEvent.speaker}` : '',
-      upcomingEvent.pdh ? `PDH: ${upcomingEvent.pdh}` : '',
-      venue ? `Location: ${venue}` : '',
-    ].filter(Boolean);
+      ['When', upcomingEvent.when || upcomingEvent.date],
+      ['Topic', upcomingEvent.topic],
+      ['Speaker', upcomingEvent.speaker],
+      ['PDH', upcomingEvent.pdh],
+      ['Location', venue],
+    ].filter(([, v]) => v);
+    const name = upcomingEvent.name || 'Monthly Luncheon';
     const regUrl = upcomingEvent.url || 'https://apwann.org/';
+    // The board's promo card for this luncheon, with the speaker's photo.
+    const card = (Array.isArray(rawPromo?.items) ? rawPromo.items : []).find((x) => x?.kind === 'luncheon' && String(x.eventId) === upcomingEvent.id)?.files?.wide;
+    const cardUrl = /^https:\/\/apwann\.org\/social\/[\w-]+\.png$/.test(String(card)) ? card : '';
+    htmlSections.push(section(`${heading('Next Luncheon')}
+      ${cardUrl ? `<a href="${escapeHtml(regUrl)}"><img src="${cardUrl}" alt="${escapeHtml(name)}" width="592" style="display:block;width:100%;max-width:592px;height:auto;border-radius:10px;margin:0 0 16px;"></a>` : ''}
+      <p style="margin:0 0 8px;font-size:19px;font-weight:700;color:${NAVY};">${escapeHtml(name)}</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;font-size:15px;line-height:1.45;">
+        ${details.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;color:${ORANGE};font-weight:700;">${k}</td><td valign="top" style="padding:3px 0;">${escapeHtml(v)}</td></tr>`).join('')}
+      </table>
+      ${button(regUrl, 'Register Now')}`));
+    textSections.push(`NEXT LUNCHEON: ${name}\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}\nRegister: ${regUrl}`);
+  }
 
-    htmlSections.push(`
-      <div style="margin-bottom:24px;padding:16px;background:#f5f7fa;border-left:4px solid #1b2a4a;border-radius:6px;">
-        <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 8px;">Upcoming Luncheon: ${escapeHtml(upcomingEvent.name || 'Monthly Luncheon')}</h2>
-        ${details.map((d) => `<p style="margin:0 0 4px;font-size:14px;color:#334155;">${escapeHtml(d)}</p>`).join('')}
-        <p style="margin:12px 0 0;"><a href="${escapeHtml(regUrl)}" style="display:inline-block;background:#1b2a4a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;font-size:14px;">Register Now</a></p>
-      </div>
-    `);
-    textSections.push(
-      `UPCOMING LUNCHEON: ${upcomingEvent.name || 'Monthly Luncheon'}\n${details.join('\n')}\nRegister: ${regUrl}`,
-    );
+  if (event) {
+    htmlSections.push(event.html);
+    textSections.push(event.text);
   }
 
   if (lastLuncheonSponsors.length > 0) {
     const luncheonLabel = lastLuncheonSponsors[0].luncheon || lastEvent?.name || 'our recent luncheon';
-    htmlSections.push(`
-      <div style="margin-bottom:24px;">
-        <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 10px;">Thank You to Our Luncheon Sponsors (${escapeHtml(luncheonLabel)})</h2>
-        <div>
-          ${lastLuncheonSponsors.map((sp) => (
-            `<div style="margin:0 0 10px;">`
-            + (sp.logoUrl ? `<img src="${escapeHtml(sp.logoUrl)}" alt="${escapeHtml(sp.company)}" style="max-height:48px;max-width:180px;display:block;margin-bottom:4px;">` : '')
-            + `<strong>${escapeHtml(sp.company)}</strong></div>`
-          )).join('')}
-        </div>
-      </div>
-    `);
+    htmlSections.push(section(`${heading('Thank You, Sponsors')}
+      <p style="margin:0 0 14px;">${escapeHtml(luncheonLabel)} was made possible by:</p>
+      ${lastLuncheonSponsors.map((sp) => `<div style="display:inline-block;vertical-align:middle;margin:0 24px 14px 0;">${
+        sp.logoUrl ? `<img src="${escapeHtml(sp.logoUrl)}" alt="${escapeHtml(sp.company)}" height="60" style="display:block;height:60px;width:auto;margin:0 0 4px;">` : ''
+      }<strong style="color:${NAVY};">${escapeHtml(sp.company)}</strong></div>`).join('')}`));
     textSections.push(
       `THANK YOU TO OUR SPONSORS (${luncheonLabel})\n${lastLuncheonSponsors.map((s) => `- ${s.company}`).join('\n')}`,
     );
@@ -527,33 +563,29 @@ export async function assembleNewsletter(
       return [j.agency || j.company || j.organization, j.location, closes && !/^(closes|open)/i.test(closes) ? `Closes: ${closes}` : closes]
         .map((x) => String(x || '').trim()).filter(Boolean).join(' · ');
     };
-    htmlSections.push(`
-      <div style="margin-bottom:24px;">
-        <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 10px;">Regional Public Works Job Postings</h2>
-        <ul style="margin:0;padding-left:20px;">
-          ${shownJobs.map((j) => {
-            const title = j.title || j.position || 'Open Position';
-            const info = jobInfo(j);
-            const href = j.url || 'https://apwann.org/jobs/';
-            return `<li style="margin:0 0 6px;"><a href="${escapeHtml(href)}" style="color:#1b2a4a;">${escapeHtml(title)}</a>${info ? `<br><span style="font-size:13px;color:#64748b;">${escapeHtml(info)}</span>` : ''}</li>`;
-          }).join('')}
-        </ul>
-        <p style="margin:10px 0 0;font-size:13px;"><a href="https://apwann.org/jobs/" style="color:#1b2a4a;">${more > 0 ? `${more} more new postings on the jobs board` : 'View all job postings'}</a></p>
-      </div>
-    `);
+    htmlSections.push(section(`${heading('New Job Openings')}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        ${shownJobs.map((j) => {
+          const info = jobInfo(j);
+          return `<tr><td style="padding:9px 0 9px 14px;border-left:4px solid ${TEAL};border-bottom:1px solid #E3E9F1;"><a href="${escapeHtml(j.url || 'https://apwann.org/jobs/')}" style="color:${NAVY};font-weight:700;text-decoration:none;">${escapeHtml(j.title || j.position || 'Open Position')}</a>${info ? `<br><span style="font-size:13px;color:${MUTED};">${escapeHtml(info)}</span>` : ''}</td></tr>`;
+        }).join('')}
+      </table>
+      <p style="margin:14px 0 0;"><a href="https://apwann.org/jobs/" style="color:${TEAL};font-weight:700;">${more > 0 ? `See ${more} more new openings` : 'See all openings'}</a></p>`));
     textSections.push(
       `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${jobInfo(j) ? ` (${jobInfo(j)})` : ''}: ${j.url || 'https://apwann.org/jobs/'}`).join('\n')}\n${more > 0 ? `${more} more new postings` : 'All postings'}: https://apwann.org/jobs/`,
     );
   } else if (allJobs?.length) {
     htmlSections.push(`
-      <p style="margin:0 0 24px;">No new job postings since the last newsletter. <a href="https://apwann.org/jobs/" style="color:#1b2a4a;">See all current openings</a></p>
+      <p style="margin:0 0 34px;">No new job postings since the last newsletter. <a href="https://apwann.org/jobs/" style="color:#0E8FB0;font-weight:700;">See all current openings</a></p>
     `);
     textSections.push('No new job postings since the last newsletter. All current openings: https://apwann.org/jobs/');
   }
 
-  if (!hasNote && kit.signature) {
-    htmlSections.push(kit.signature);
-    textSections.push(stripHtmlTags(kit.signature));
+  htmlSections.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr><td bgcolor="#E8F4F8" style="background:#E8F4F8;border-radius:10px;padding:16px 20px;"><strong style="color:${NAVY};">Interested in sponsoring a luncheon?</strong> <a href="https://apwann.org/sponsor/" style="color:${TEAL};font-weight:700;">Tell us here</a></td></tr></table>`);
+  textSections.push('Interested in sponsoring a luncheon? https://apwann.org/sponsor/');
+  if (!hasNote && signOff) {
+    htmlSections.push(signOff);
+    if (signOffText) textSections.push(signOffText.trim());
   }
   const html = wrapEmailHtml(resolvedSubject, htmlSections.join('\n'));
   const text = wrapEmailText(resolvedSubject, textSections.join('\n\n'));
@@ -584,13 +616,13 @@ export async function composeAdHocEmail(message, deps = {}) {
   return { ...buildAdHocEmail({ ...message, signature: kit.signature }), notes };
 }
 
-export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '' } = {}) {
+export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null } = {}) {
   const cleanSubject = String(subject || '').trim() || 'APWA Northern Nevada Announcement';
   const rawHtml = sanitizeEmailHtml(String(bodyHtml || '').trim());
   const rawText = String(bodyText || '').trim();
 
-  const innerHtml = (rawHtml || textToHtmlParagraphs(rawText)) + (signature ? `<br>${signature}` : '');
-  const innerText = (rawText || stripHtmlTags(rawHtml)) + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
+  const innerHtml = (styleRichText(rawHtml) || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
+  const innerText = (rawText || stripHtmlTags(rawHtml)) + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
 
   return {
     ok: true,
@@ -601,23 +633,25 @@ export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', si
 }
 
 function wrapEmailHtml(title, innerHtml) {
+  const stripe = [ORANGE, TEAL, NAVY].map((c) => `<td width="33%" height="6" bgcolor="${c}" style="background:${c};height:6px;line-height:6px;font-size:0;">&nbsp;</td>`).join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
-<body style="margin:0;padding:0;background:#f4f6f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;">
-  <div style="max-width:640px;margin:24px auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0;">
-    <div style="background:#1b2a4a;color:#ffffff;padding:18px 24px;">
-      <div style="font-size:12px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.85;">APWA Northern Nevada Branch</div>
-      <h1 style="margin:4px 0 0;font-size:20px;line-height:1.3;">${escapeHtml(title)}</h1>
-    </div>
-    <div style="padding:24px;">
+<body style="margin:0;padding:0;background:#E8EEF6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#E8EEF6" style="background:#E8EEF6;"><tr><td align="center" style="padding:20px 8px;">
+  <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;background:#ffffff;font-family:Barlow,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:1.5;color:#14233F;">
+    <tr><td align="center" style="padding:20px 24px 16px;"><a href="https://apwann.org/"><img src="${LOGO_URL}" alt="APWA Nevada Chapter, Northern Branch" width="230" style="display:block;width:230px;height:auto;border:0;"></a></td></tr>
+    <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${stripe}</tr></table></td></tr>
+    <tr><td bgcolor="${NAVY}" style="background:${NAVY};padding:24px;"><h1 style="font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:34px;line-height:1.1;color:#ffffff;margin:0;">${escapeHtml(title)}</h1></td></tr>
+    <tr><td style="padding:28px 24px 14px;">
       ${innerHtml}
-    </div>
-    <div style="padding:16px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;line-height:1.5;">
+    </td></tr>
+    <tr><td bgcolor="#F3F6FA" style="background:#F3F6FA;border-top:1px solid #D5DCE8;padding:18px 24px;font-size:12px;line-height:1.5;color:${MUTED};">
       You are receiving this email as a member of the APWA Northern Nevada Branch.<br>
-      <a href="{{unsubUrl}}" style="color:#475569;">Unsubscribe from future emails</a>
-    </div>
-  </div>
+      <a href="https://apwann.org/" style="color:${MUTED};">apwann.org</a> &nbsp;|&nbsp; <a href="{{unsubUrl}}" style="color:${MUTED};">Unsubscribe from future emails</a>
+    </td></tr>
+  </table>
+</td></tr></table>
 </body>
 </html>`;
 }

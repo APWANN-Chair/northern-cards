@@ -236,7 +236,7 @@ test('resolveAudience("unregistered") subtracts paid Square attendees and newsle
   assert.equal(newsletter.html.includes('Inquiry Only'), false);
   assert.equal(newsletter.html.includes('https://cdn.apwann.org/assets/logos/wilson.png'), true);
   assert.equal(newsletter.html.includes('Civil Engineer II'), true);
-  assert.equal(/width\s*=\s*["']?1["']?/i.test(newsletter.html), false);
+  assert.equal(/width\s*=\s*["']?1["'\s>]/i.test(newsletter.html), false);
 
   const adhoc = buildAdHocEmail({ subject: 'Special Notice', bodyText: 'Board meeting moved to Room B.' });
   assert.equal(adhoc.html.includes('{{unsubUrl}}'), true);
@@ -457,7 +457,7 @@ test('sanitizeEmailHtml strips scripts, iframes, styles, on* handlers, and javas
   });
   assert.equal(adhoc.html.includes('<script>'), false);
   assert.equal(adhoc.html.includes('javascript:'), false);
-  assert.equal(adhoc.html.includes('<p>Hi</p>'), true);
+  assert.match(adhoc.html, /<p style="[^"]*">Hi<\/p>/);
 });
 
 test('assembleNewsletter renders upcomingEvent.where when upcomingEvent.venue is absent', async () => {
@@ -479,7 +479,7 @@ test('assembleNewsletter renders upcomingEvent.where when upcomingEvent.venue is
       jobs: [],
     },
   );
-  assert.equal(res.html.includes('Location: 3800 South Virginia Street, Reno, NV 89502'), true);
+  assert.match(res.html, /Location<\/td><td[^>]*>3800 South Virginia Street, Reno, NV 89502/);
   assert.equal(res.text.includes('Location: 3800 South Virginia Street, Reno, NV 89502'), true);
 });
 
