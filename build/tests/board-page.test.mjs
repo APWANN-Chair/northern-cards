@@ -261,7 +261,6 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   await b.call('hc-get', { eventId: 'EV1' });
   await b.call('hc-save', { eventId: 'EV1', adjustments: [], notes: 'Lav mic' });
   await b.call('hc-sent', { eventId: 'EV1', revision: 2 });
-  await b.call('headcount-send', { eventId: 'EV1', expectedRevision: 2 });
   await b.call('promo-get');
   await b.call('promo-draft', { id: 'luncheon', caption: 'Join us!' });
   await b.call('email-preview', { mode: 'newsletter', audience: 'all', subject: 'News' });
@@ -274,19 +273,17 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   assert.equal(calls[1].init.method, 'POST');
   assert.equal(calls[2].url, '/api/board/headcount/sent');
   assert.equal(calls[2].init.method, 'POST');
-  assert.equal(calls[3].url, '/api/board/headcount/send');
-  assert.equal(calls[3].init.method, 'POST');
-  assert.equal(calls[4].url, '/api/board/promo');
-  assert.equal(calls[4].init, undefined);
-  assert.equal(calls[5].url, '/api/board/promo/draft');
+  assert.equal(calls[3].url, '/api/board/promo');
+  assert.equal(calls[3].init, undefined);
+  assert.equal(calls[4].url, '/api/board/promo/draft');
+  assert.equal(calls[4].init.method, 'POST');
+  assert.equal(calls[5].url, '/api/board/email/preview');
   assert.equal(calls[5].init.method, 'POST');
-  assert.equal(calls[6].url, '/api/board/email/preview');
+  assert.equal(calls[6].url, '/api/board/email/test');
   assert.equal(calls[6].init.method, 'POST');
-  assert.equal(calls[7].url, '/api/board/email/test');
+  assert.equal(calls[7].url, '/api/board/email/send');
   assert.equal(calls[7].init.method, 'POST');
-  assert.equal(calls[8].url, '/api/board/email/send');
-  assert.equal(calls[8].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[8].init.body), {
+  assert.deepEqual(JSON.parse(calls[7].init.body), {
     mode: 'newsletter',
     audience: 'all',
     subject: 'News',
@@ -519,15 +516,13 @@ test('board.html: hcNormalize uses email.cc fallback & paidEmails, #hc-sent upda
   ]);
 });
 
-test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue email and updates sent state', async () => {
+test('board.html: Headcount venue email, table rounding and Mark Sent to Venue', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', href: '', style: {}, dataset: {} });
   const elements = new Map();
   const getEl = (key) => {
     if (!elements.has(key)) elements.set(key, mkEl());
     return elements.get(key);
   };
-  const confirmPrompts = [];
-  let confirmAnswer = false;
   const calls = [];
 
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
@@ -548,7 +543,7 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
     crypto: globalThis.crypto,
     TextEncoder,
     TextDecoder,
-    confirm: (msg) => { confirmPrompts.push(msg); return confirmAnswer; },
+    confirm: () => true,
     fetch: async (url, init) => {
       calls.push({ url, init });
       return {
@@ -580,7 +575,7 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   });
 
   b.renderHeadcount(st, '');
-  assert.ok(getEl('#v').innerHTML.includes('Send to Venue (Treasurer)'));
+  assert.doesNotMatch(getEl('#v').innerHTML, /Send to Venue/, 'the treasurer sends it from Gmail');
   const withContact = b.hcNormalize({ eventId: 'EV2', mailAccount: 'kelly@gmail.com', venue: { email: 'v@x.test', contact: 'Pat Doe' } });
   withContact.paidSeats = 66;
   b.renderHeadcount(withContact, '');
@@ -597,17 +592,9 @@ test('board.html: Headcount Send to Venue (Treasurer) confirms headcount & venue
   assert.match(decodeURIComponent(getEl('#hc-mailto').href), /^mailto:v@x\.test\?[\s\S]*body=Hello Pat,/);
   b.renderHeadcount(st, '');
 
-  confirmAnswer = false;
-  await getEl('#hc-ses-send').onclick();
-  assert.equal(calls.length, 0, 'cancelling confirmation dialog does not send');
-  assert.match(confirmPrompts[0], /45/);
-  assert.match(confirmPrompts[0], /catering@atlantis\.test/);
-
-  confirmAnswer = true;
-  await getEl('#hc-ses-send').onclick();
+  await getEl('#hc-sent').onclick();
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, '/api/board/headcount/send');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { eventId: 'EV2', expectedRevision: 6, revision: 6 });
+  assert.equal(calls[0].url, '/api/board/headcount/sent');
   assert.equal(st.revision, 7);
   assert.equal(st.sentAt, '2027-02-15T23:10:00Z');
   assert.equal(st.sentBy, 'treasurer@apwa.org');
