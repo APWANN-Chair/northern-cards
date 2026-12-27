@@ -149,19 +149,23 @@ const button = (url, label) => `<table role="presentation" cellpadding="0" cells
 const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
 
 /**
- * The words of the Gmail signature, one line each, for the chair's sign-off. Its pictures and layout are left out: the
+ * The words of the Gmail signature for the chair's sign-off: name; title and branch; phone and email. Its pictures and layout are left out: the
  * newsletter already opens with the logo.
  */
 function signatureLines(html) {
   const rows = String(html || '').replace(/\s+/g, ' ').replace(/<br\b[^>]*>|<\/(?:p|div|td|tr|li|h\d)\s*>/gi, '\n').split('\n')
     .map((l) => sanitizeEmailHtml(l).replace(/<(?!\/?a[\s>])[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''))
     .filter((l) => l.replace(/<[^>]*>/g, '').trim());
-  return rows.map((l, i) => {
-    const linked = l.replace(/<a href=/g, `<a style="color:${TEAL};" href=`);
-    if (i) return `<div style="font-size:14px;line-height:1.55;color:${MUTED};">${linked}</div>`;
-    const [name, ...rest] = linked.split('|');
-    return `<div style="font-size:16px;line-height:1.5;color:${NAVY};"><strong>${name.trim()}</strong>${rest.length ? ` | ${rest.join('|').trim()}` : ''}</div>`;
-  }).join('');
+  if (!rows.length) return '';
+  const linked = (l) => l.replace(/<a href=/g, `<a style="color:${TEAL};text-decoration:none;" href=`);
+  const isContact = (l) => /@|https?:|www\.|\d{3}\D{0,3}\d{4}/.test(l.replace(/<[^>]*>/g, ''));
+  const [name, ...title] = rows[0].split('|').map((x) => x.trim());
+  const about = rows.slice(1).filter((l) => !isContact(l)), reach = rows.slice(1).filter(isContact);
+  const line = (l) => (l ? `<div style="font-size:14px;line-height:1.5;color:${MUTED};">${l}</div>` : '');
+  return `<div style="font-size:17px;line-height:1.35;font-weight:700;color:${NAVY};">${linked(name)}</div>`
+    + line([...title, ...about.slice(0, 1)].map((l) => l.replace(/<[^>]*>/g, '')).join(', '))
+    + about.slice(1).map((l) => line(linked(l))).join('')
+    + line(reach.map((l) => `<span style="white-space:nowrap;">${linked(l)}</span>`).join(' &nbsp;&middot;&nbsp; '));
 }
 
 /** Styles text from the board's editor. Only call it with sanitized HTML: its tags carry no attributes but href. */
@@ -521,13 +525,12 @@ export async function assembleNewsletter(
 
   // The chair signs off under the note, or at the end when there is none.
   const contact = signatureLines(kit.signature);
+  // Like a letter: signed under the note, then who that is.
   const signOff = headshotUrl || signatureUrl || contact ? `
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 0;"><tr>
-      ${headshotUrl ? `<td valign="middle" width="152" style="padding:0 22px 0 0;"><img src="${headshotUrl}" alt="Branch Chair" width="130" style="display:block;width:130px;height:auto;border:0;"></td>` : ''}
-      <td valign="middle" style="font-size:14px;line-height:1.45;">
-        ${signatureUrl ? `<img src="${signatureUrl}" alt="Chair's signature" width="170" style="display:block;width:170px;height:auto;border:0;margin:0 0 10px;">` : ''}
-        ${contact}
-      </td>
+    ${signatureUrl ? `<img src="${signatureUrl}" alt="Chair's signature" width="180" style="display:block;width:180px;height:auto;border:0;margin:20px 0 16px;">` : ''}
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0;"><tr>
+      ${headshotUrl ? `<td valign="middle" width="100" style="padding:0 14px 0 0;"><img src="${headshotUrl}" alt="Branch Chair" width="86" style="display:block;width:86px;height:auto;border:0;"></td>` : ''}
+      <td valign="middle">${contact}</td>
     </tr></table>` : '';
   const signOffText = kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : '';
 
