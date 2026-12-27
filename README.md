@@ -246,6 +246,17 @@ All officer details are in **`officers.yml`**. To change a name, title, phone nu
 
 To show a small photo on an officer's button on the home page, add a square picture (about 240 x 240, under 100 KB) to `assets/officers/`, named like `first-last.png`, and add `photo: "assets/officers/first-last.png"` to that officer. Leave the line out for no photo.
 
+#### Officer headshots: the matching look
+
+Status (December 27, 2026): the Branch Chair's photo is live. The other seven are being collected.
+
+All photos should match `assets/officers/randall-rice.png`: background cut out, the person in a navy-ringed circle over a soft green background, the head rising above the ring (3D effect), a soft shadow, and transparent outside the circle.
+
+1. **Ask each officer for** the original photo file (at least 800 x 800, not a screenshot) with the whole head, space above the hair, both shoulders to about mid-chest, and a plain background that contrasts with their hair. Tell them it will be public on the website.
+2. **Cut out the background** and build the circle at the same size and head position as the chair's photo. Change only the background and crop, never the face. No cutout tool has been chosen yet: try one on the first photo, preferably one that runs on the computer so the photos aren't uploaded anywhere.
+3. **Compare all the photos side by side** and have the chair approve them before publishing.
+4. **Publish:** save each as `assets/officers/first-last.png` (240 x 240, under 100 KB) and add its `photo:` line in `officers.yml`. Officers without a photo keep a text-only button.
+
 If something in `officers.yml` is wrong (for example a missing email), the rebuild stops and the Actions tab shows what to fix. The live cards don't change until it is fixed.
 
 The address stays the same, so officers do not need to redo their home screen icons.
