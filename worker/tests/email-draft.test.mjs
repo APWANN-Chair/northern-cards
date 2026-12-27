@@ -41,7 +41,7 @@ async function setup({ kitFails = false } = {}) {
       if (b.op === 'newsletter-kit') {
         return new Response(JSON.stringify(kitFails ? { ok: false, error: 'key' } : {
           ok: true, skipped: [],
-          signature: '<table><tr><td><img src="https://x.test/logo.png"></td><td style="border-left:1px solid"><div><b>Pat Chair</b>&nbsp;| Chair</div><div>(775) 555-0100<br><a href="mailto:pat@x.test" onclick="x()">pat@x.test</a></div></td></tr></table>',
+          signature: '<table><tr><td><img src="https://x.test/logo.png"></td><td style="border-left:1px solid"><div><b>Pat Chair</b>&nbsp;| Chair</div><div><a href="https://apwann.org/">Reno Branch</a></div><div>(775) 555-0100<br><a href="mailto:pat@x.test" onclick="x()">pat@x.test</a></div></td></tr></table>',
           headshot: b.pictures ? { type: 'image/png', data: PNG } : null, penned: null,
           logos: b.pictures ? { 'Wilson Eng': { type: 'image/png', data: PNG } } : {},
         }));
@@ -262,6 +262,6 @@ test('the newsletter carries the next talk\'s description and speaker bio unless
 test('the chair\'s sign-off has the Gmail signature\'s words and links, without its pictures or layout', async () => {
   const { post } = await setup();
   const { html } = await post('preview', NEWS);
-  assert.match(html, /<strong>Pat Chair<\/strong> \| Chair<\/div><div[^>]*>\(775\) 555-0100<\/div><div[^>]*><a style="[^"]*" href="mailto:pat@x\.test">pat@x\.test<\/a><\/div>/);
+  assert.match(html, />Pat Chair<\/div><div[^>]*>Chair, Reno Branch<\/div><div[^>]*><span[^>]*>\(775\) 555-0100<\/span>[^<]*<span[^>]*><a style="[^"]*" href="mailto:pat@x\.test">pat@x\.test<\/a><\/span><\/div>/);
   assert.doesNotMatch(html, /x\.test\/logo|onclick|border-left:1px solid"/);
 });
