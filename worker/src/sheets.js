@@ -172,7 +172,15 @@ export async function batchClearAndWrite(env, spreadsheetId, clearRange, writeRa
     opts,
   );
   if (!values || values.length === 0) return { clearedRange: clearRange, updatedRows: 0 };
-  return updateValues(env, spreadsheetId, writeRange, values, opts);
+  // The tab is empty at this point, so one failed write must not be the end of it.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await updateValues(env, spreadsheetId, writeRange, values, opts);
+    } catch (err) {
+      if (attempt >= 4) throw err;
+      await new Promise((r) => setTimeout(r, (opts.retryMs ?? 1000) * attempt));
+    }
+  }
 }
 
 export async function getSpreadsheetMeta(env, spreadsheetId, opts = {}) {
