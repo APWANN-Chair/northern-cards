@@ -636,6 +636,8 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     if (!elements.has(key)) elements.set(key, mkEl());
     return elements.get(key);
   };
+  const frame = () => Object.assign(mkEl(), { cloneNode: frame, replaceWith: (n) => elements.set('#em-frame', n) });
+  elements.set('#em-frame', frame());
 
   // Legacy GAS mode notice
   const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', {
@@ -791,6 +793,14 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(getEl('#em-limit').textContent, /460 recipients is close to Gmail's limit of about 500/);
   audienceCount = 42;
   await getEl('#em-preview').onclick();
+
+  // Coming back from another tab draws the page anew, preview included
+  const drawn = getEl('#em-frame').srcdoc;
+  assert.match(drawn, /Members/);
+  getEl('#em-frame').srcdoc = '';
+  await b.showEmail();
+  assert.equal(getEl('#em-frame').srcdoc, drawn);
+  assert.match(getEl('#em-prev-msg').textContent, /^Preview ready\./);
 
   // A failed save can be tried again; a saved one cannot be saved twice by accident
   draftFails = true;
