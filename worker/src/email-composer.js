@@ -399,7 +399,7 @@ async function loadKit(deps, ask, notes) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, now = new Date(), event = null } = {},
+  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
@@ -533,14 +533,29 @@ export async function assembleNewsletter(
     // The board's promo card for this luncheon, with the speaker's photo.
     const card = (Array.isArray(rawPromo?.items) ? rawPromo.items : []).find((x) => x?.kind === 'luncheon' && String(x.eventId) === upcomingEvent.id)?.files?.wide;
     const cardUrl = /^https:\/\/apwann\.org\/social\/[\w-]+\.png$/.test(String(card)) ? card : '';
+    // The talk and the speakers, as written on the Square listing (build/event-details.mjs).
+    const list = (v) => (Array.isArray(v) ? v : []);
+    const abstract = includeSpeaker === false ? [] : list(upcomingEvent.abstract).map(String);
+    const bios = includeSpeaker === false ? [] : list(upcomingEvent.bios).filter((b) => list(b?.text).length);
+    if (includeSpeaker !== false && !abstract.length && !bios.length) notes.push('The Square listing has no talk description or speaker bio yet.');
+    const para = (t) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${escapeHtml(t)}</p>`;
+    const small = (t) => `<p style="margin:18px 0 6px;font-size:16px;font-weight:700;color:${TEAL};">${t}</p>`;
+    const story = (abstract.length ? small('About the Talk') + abstract.map(para).join('') : '')
+      + bios.map((b) => small(`About ${escapeHtml(b.name || 'the Speaker')}`)
+        + (b.role ? `<p style="margin:0 0 8px;font-size:13px;color:${MUTED};">${escapeHtml(b.role)}</p>` : '') + b.text.map((t) => para(String(t))).join('')).join('');
+    const storyText = [
+      abstract.length ? `About the talk:\n${abstract.join('\n\n')}` : '',
+      ...bios.map((b) => `About ${b.name || 'the speaker'}:\n${b.text.join('\n\n')}`),
+    ].filter(Boolean).join('\n\n');
     htmlSections.push(section(`${heading('Next Luncheon')}
       ${cardUrl ? `<a href="${escapeHtml(regUrl)}"><img src="${cardUrl}" alt="${escapeHtml(name)}" width="592" style="display:block;width:100%;max-width:592px;height:auto;border-radius:10px;margin:0 0 16px;"></a>` : ''}
       <p style="margin:0 0 8px;font-size:19px;font-weight:700;color:${NAVY};">${escapeHtml(name)}</p>
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;font-size:15px;line-height:1.45;">
         ${details.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;color:${ORANGE};font-weight:700;">${k}</td><td valign="top" style="padding:3px 0;">${escapeHtml(v)}</td></tr>`).join('')}
       </table>
+      ${story ? `<div style="margin:0 0 20px;">${story}</div>` : ''}
       ${button(regUrl, 'Register Now')}`));
-    textSections.push(`NEXT LUNCHEON: ${name}\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}\nRegister: ${regUrl}`);
+    textSections.push(`NEXT LUNCHEON: ${name}\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}${storyText ? `\n\n${storyText}\n` : ''}\nRegister: ${regUrl}`);
   }
 
   if (event) {
