@@ -88,7 +88,7 @@ Three Apps Script projects belong to the chapter account (**APWANN.Chair@gmail.c
 
 | Project in My Projects | Attached to | Gets this file (open the Raw link, Ctrl+A, Ctrl+C) | Its code starts with | After pasting |
 | --- | --- | --- | --- | --- |
-| **APWA Check-In** | nothing (standalone, deployed as the check-in web app) | `build/checkin.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/checkin.gs) | `// APWA Northern Branch - shared check-in for the cards app` | Save, pick **setup** and click **Run**, then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy** |
+| **APWA Check-In** | nothing (standalone, deployed as the check-in web app) | `build/checkin.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/checkin.gs), in `Code.gs`. It also holds a second file, `Certificates`: a copy of `build/certificates.gs`, for the board page's Certificates tab | `// APWA Northern Branch - shared check-in for the cards app` | Save, pick **setup** and click **Run**, then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy** |
 | **PDH Certificate** | the **Luncheon Registration** Sheet (the check-in Sheet) | `build/certificates.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/certificates.gs) | `// APWA Northern Branch - PDH certificates of attendance` | Save, then reload the Luncheon Registration Sheet (the **APWA PDH** menu is still there) |
 | **Newsletter** | the **APWA Members** Sheet | `build/newsletter.gs`: [Raw](https://raw.githubusercontent.com/APWANN-Chair/northern-cards/main/build/newsletter.gs), in its file named `newsletter` | `// APWA Northern Nevada Branch: monthly newsletter` | Save, then reload the APWA Members Sheet (the **APWA Newsletter** menu now only points to the board page) |
 
@@ -185,7 +185,8 @@ The two scripts live in **different places**, and that matters:
 | File | Where it goes | Why |
 | --- | --- | --- |
 | `checkin.gs` | the **APWA Check-In** project at [script.google.com](https://script.google.com/home), in its file **`Code.gs`** (a standalone project, deployed as the check-in web app) | the phones talk to its web app address |
-| `certificates.gs` | the **PDH Certificate** project, which is attached to the **Luncheon Registration** Sheet (open it from My Projects, or from the Sheet with **Extensions > Apps Script**) | only a script attached to the Sheet can add the **APWA PDH** menu and pop-ups. Pasted into APWA Check-In, it does nothing. |
+| `certificates.gs` | the **PDH Certificate** project, which is attached to the **Luncheon Registration** Sheet (open it from My Projects, or from the Sheet with **Extensions > Apps Script**) | only a script attached to the Sheet can add the **APWA PDH** menu and pop-ups |
+| `certificates.gs`, a second copy | the **APWA Check-In** project, in a file named **`Certificates`** next to `Code.gs` | the board page's **Certificates** tab uses it through the web app. The automatic deploy puts it there |
 
 1. **Update `checkin.gs`** (keeps past luncheons' attendee emails in the Sheet). At script.google.com, open the **APWA Check-In** project, replace everything in its **`Code.gs`** file with [build/checkin.gs](build/checkin.gs) (the file name in Apps Script does not matter), and save. Then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy**. The web app address stays the same, so `checkin_url` in `officers.yml` and the phones keep working.
 2. **Add `certificates.gs` to the Sheet.** At script.google.com, open the **PDH Certificate** project (or open the Luncheon Registration Sheet, then **Extensions > Apps Script**: the same project; not APWA Check-In). Replace everything in `Code.gs` with all of [build/certificates.gs](build/certificates.gs) and save. Reload the Sheet. An **APWA PDH** menu appears next to Help. No menu? In that editor pick **onOpen** in the function list and click **Run**: an error saying `getUi()` can't be called means the code is in the wrong project. If you use several Google accounts at once, work in a private window signed in only as the chapter account.
@@ -211,7 +212,17 @@ PDH: 1.5                           (optional; otherwise the PDH Settings default
 
 "TBD" counts as blank. The cards build reads these every hour into [event-details.json](https://apwann.org/event-details.json), past events included, so a change on Square reaches the Sheet within about an hour.
 
-**After each luncheon:**
+**After each luncheon, on the board page** (https://apwann.org/board/#certificates):
+
+1. At the luncheon, check people in on the **Attendees** tab as usual. Only people ticked as checked in are listed.
+2. On the **Certificates** tab, pick the luncheon and check the topic, speaker, PDH hours, date and place, which are filled in from Square. Press **List ... people checked in**.
+3. Look at **Check these first**: people with no email, and extra attendees on someone else's registration. **Edit** changes one person's name, email, topic or hours; **Leave out** gives them no certificate (**Put back** undoes it). Walk-ins and the presenter are added at the bottom.
+4. Press **Make certificates** and keep the page open. They are made three at a time, with a progress bar. Each is a PDF in Drive and a draft in the chapter Gmail; someone without a usable email gets the PDF only. If it stops, press it again: finished ones are not repeated.
+5. **Open Gmail drafts**, look them over, and send.
+
+**Make again** on a finished one lets you correct it and make it again with the same number; delete the earlier draft. The tab works on the same **Certificates** tab of the Sheet as the menu below, so either one can finish what the other started; do not run both at the same moment. It needs **Set up certificates** (install step 3) once, and one approval in the **APWA Check-In** project: open it at script.google.com, pick **setup**, click **Run**, and allow access to Google Docs. The log should say "Certificates: ready for the board page."
+
+**The same from the Sheet (backup):**
 
 0. At the luncheon, check people in on the board page's **Attendees** tab as usual. Only people ticked as checked in get certificates.
 1. **APWA PDH > Make certificates + Gmail drafts.** That is usually all. Make adds any event from the last 45 days that has people checked in and is not on the Certificates tab yet, using the topic, speaker, date and place from Square and the default PDH hours, and its confirmation lists what it will add. An event already on the tab is never added again, so people you delete there stay deleted. An event with no `Topic:` on Square is not added; the pop-up says to use Prepare for it.
@@ -221,7 +232,7 @@ PDH: 1.5                           (optional; otherwise the PDH Settings default
 Good to know:
 
 - **Where emails come from:** the hourly update looks, in order, for an "Email" question on the Square event form, the order's recipient, the Square customer, then the buyer email on the payment. Running **Prepare** again for the same event fills in any blank emails found since, on rows not yet issued (typed emails are kept). When one person registers others, an "Attendee email" question on the Square event form gives each attendee their own address.
-- Finished rows (any **Status**) are never redone. To redo one, delete its Gmail draft and clear its Status cell, then run Make again.
+- Finished rows (any **Status**, including **Skipped**, which is what **Leave out** on the board page writes) are never redone. To redo one, delete its Gmail draft and clear its Status cell, then run Make again.
 - A big event may stop at the 6-minute Apps Script limit; choose Make again and it carries on where it stopped.
 - The **APWA PDH Certificates** folder can be moved or renamed in Drive at any time: the script finds it by the link on the PDH Settings tab.
 - **Make certificates only (no email)** makes the PDFs without drafts, for example to print them.

@@ -378,3 +378,18 @@ test('sample certificate', () => {
   assert.match(w.log.files[0].data, /Alex Sample/);
   assert.match(w.log.dialog.html, /Open the sample PDF/);
 });
+
+test('make: a row finished meanwhile (from the board, or a second run) is not made twice; moved rows are left', () => {
+  const w = world();
+  w.gs.certPrepare(form);
+  const make = w.gs.certIssue_;
+  w.gs.certIssue_ = (sh, i, was, ctx) => {
+    if (i === 1) w.certs()[1][C.Status] = 'Gmail draft saved';
+    if (i === 2) { const r = w.certs(); [r[2], r[3]] = [r[3], r[2]]; }
+    return make(sh, i, was, ctx);
+  };
+  w.gs.certMake_(true);
+  assert.equal(w.certs()[1][C['Cert ID']], '');
+  assert.match(w.log.alerts.at(-1), /Row 3 \(Pat Ray\): the rows have moved/);
+  assert.equal(new Set(w.log.drafts.map((d) => d.o.attachments[0].name)).size, w.log.drafts.length);
+});
