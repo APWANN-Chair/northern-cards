@@ -72,6 +72,7 @@ test('looks right: one press approves one person or the whole group; a row that 
   assert.deepEqual([...check.matchAll(/data-do="approve"[^>]*>([^<]+)/g)].map((m) => m[1]), ['Looks right', 'OK without email']);
   assert.match(b.html().split('<h2>')[2], /^Ready[\s\S]*>Seen</);
   assert.match(check, /All 2 look right/);
+  assert.match(b.html(), />Seen<span class="ct-tag"> \(walk-in, checked\)<\/span><\/div><div class="mt ct-mail"><span class="badge-warn">No email<\/span><\/div><div class="b">/, 'beside the name, no extra line');
   await b.t.certDo(b.t.state(), 'approve', 0);
   assert.deepEqual([b.asked.at(-1).do, b.asked.at(-1).rows], ['approve', [{ row: 3, rowKey: 'EV2|Seat' }]]);
   await b.t.certDo(b.t.state(), 'approve-all');

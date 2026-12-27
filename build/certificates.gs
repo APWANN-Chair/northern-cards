@@ -496,11 +496,12 @@ function certPrepare(f) {
   const v = sh.getDataRange().getValues();
   const have = {}, byId = {};
   people.forEach(function (p) { byId[p.attendeeId] = p; });
-  let updated = 0, issued = 0, emails = 0;
+  let updated = 0, issued = 0, skipped = 0, emails = 0;
   for (let i = 1; i < v.length; i++) {
     if (String(v[i][CERT_C['Event ID']]) !== String(f.eventId)) continue;
     have[String(v[i][CERT_C['Attendee ID']])] = true;
-    if (String(v[i][CERT_C['Status']] || '').trim()) { issued++; continue; }
+    const status = String(v[i][CERT_C['Status']] || '').trim();
+    if (status) { if (status === CERT_SKIPPED) skipped++; else issued++; continue; }
     // A blank email is filled from the latest Attendees tab (for example once the registration's email is found).
     const p = byId[String(v[i][CERT_C['Attendee ID']])];
     if (!String(v[i][CERT_C['Email']] || '').trim() && p && p.email) {
@@ -522,7 +523,7 @@ function certPrepare(f) {
   if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, CERT_HEAD.length).setValues(add);
   const flagged = add.filter(function (r) { return r[CERT_C['Note']]; }).length;
   return 'Added ' + add.length + ' ' + (add.length === 1 ? 'person' : 'people') + ' to the Certificates tab' +
-    (updated ? '; updated ' + updated + ' already listed' : '') + (issued ? '; ' + issued + ' already issued (left as is)' : '') + '.' +
+    (updated ? '; updated ' + updated + ' already listed' : '') + (issued ? '; ' + issued + ' already issued (left as is)' : '') + (skipped ? '; ' + skipped + ' left out' : '') + '.' +
     (emails ? '\nFilled in ' + emails + ' missing email' + (emails === 1 ? '' : 's') + ' from the Attendees tab.' : '') +
     (flagged ? '\n' + flagged + ' have a note to check (missing email or additional attendee).' : '') +
     '\n\nCheck the names and emails on the Certificates tab. Add walk-ins as new rows (copy the event columns). ' +
