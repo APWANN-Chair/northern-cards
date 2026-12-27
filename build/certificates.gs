@@ -900,6 +900,44 @@ function certTodo_(v) {
   return todo;
 }
 
+// Makes one certificate (Sheet row i + 1): number, PDF, Gmail draft, Status. The APWA PDH menu and the board page both use it,
+// and they cannot lock each other out, so the row is read again first. Returns its Status, or '' when it was finished meanwhile.
+function certIssue_(sh, i, was, ctx) {
+  const now = sh.getRange(i + 1, 1, 1, CERT_HEAD.length).getValues()[0];
+  if (['Event ID', 'Attendee ID', 'Name'].some(function (c) { return String(now[CERT_C[c]]) !== String(was[CERT_C[c]]); })) throw new Error('the rows have moved. Run it again');
+  if (String(now[CERT_C['Status']] || '').trim()) return '';
+  const row = certRowObj_(now);
+  if (!row.id) { row.id = certNextId_(row.date, certUsedIds_()); sh.getRange(i + 1, CERT_C['Cert ID'] + 1).setValue(row.id); }
+  const map = certMap_(row, ctx.s);
+  const pdf = certPdf_(ctx.tplId, certEventFolder_(ctx.root, row), row, map);
+  let status = 'PDF only';
+  if (ctx.drafts) {
+    if (certEmailOk_(row.email)) {
+      const fbUrl = /^\s*(no|n|false|off)\s*$/i.test(String(ctx.s['Feedback link in email'])) ? '' : CERT_FEEDBACK_URL + '?e=' + encodeURIComponent(row.eventId || '');
+      const text = certFill_(ctx.s['Email message'], map) + (fbUrl ? '\n\nHow was the luncheon? 1-minute feedback: ' + fbUrl : '');
+      const html = fbUrl ? certHtml_(certFill_(ctx.s['Email message'], map)) + '<br><br>How was the luncheon? <a href="' + fbUrl + '">1-minute feedback</a>' : certHtml_(text);
+      const opts = { attachments: [pdf.getBlob()], name: ctx.s['Provider'] || 'APWA Northern Branch', htmlBody: html + (ctx.gsig ? '<br><br>' + ctx.gsig : '') };
+      if (certEmailOk_(ctx.s['Reply-to email'])) opts.replyTo = String(ctx.s['Reply-to email']).trim();
+      GmailApp.createDraft(row.email, certFill_(ctx.s['Email subject'], map), text + (ctx.gsig ? '\n\n' + certPlain_(ctx.gsig) : ''), opts);
+      status = 'Gmail draft saved';
+    } else status = row.email ? 'PDF only (email looks wrong)' : 'PDF only (no email)';
+  }
+  const issuedAt = new Date();
+  sh.getRange(i + 1, CERT_C['Status'] + 1, 1, 3).setValues([[status, pdf.getUrl(), issuedAt]]);
+  certSyncPdhIndex_([{
+    certId: row.id,
+    email: row.email,
+    name: row.name,
+    event: row.event,
+    date: row.date,
+    topic: row.topic,
+    pdh: row.pdh,
+    driveFileId: pdf.getId(),
+    issuedAt: issuedAt,
+  }]);
+  return status;
+}
+
 function certMake_(drafts) {
   const ui = SpreadsheetApp.getUi();
   const s = certSettings_();
@@ -932,9 +970,9 @@ function certMake_(drafts) {
   if (auto.ready.length) { v = sh.getDataRange().getValues(); todo = certTodo_(v); }
   const refreshed = certRefreshBlanks_(sh, v, todo);
   const root = DriveApp.getFolderById(rootId);
-  const ids = certUsedIds_();
   // The default Gmail signature of this account, added to each draft (Gmail only adds it in its own compose window).
   const gsig = drafts ? certGmailSignature_() : '';
+  const ctx = { s: s, tplId: tplId, root: root, gsig: gsig, drafts: drafts };
   const t0 = Date.now();
   let made = 0, drafted = 0, left = 0;
   const problems = [];
@@ -945,35 +983,9 @@ function certMake_(drafts) {
     const bad = certRowProblem_(row);
     if (bad) { problems.push('Row ' + (i + 1) + ' (' + (row.name || '?') + '): ' + bad); continue; }
     try {
-      if (!row.id) { row.id = certNextId_(row.date, ids); ids.push(row.id); sh.getRange(i + 1, CERT_C['Cert ID'] + 1).setValue(row.id); }
-      const map = certMap_(row, s);
-      const pdf = certPdf_(tplId, certEventFolder_(root, row), row, map);
-      let status = 'PDF only';
-      if (drafts) {
-        if (certEmailOk_(row.email)) {
-          const fbUrl = /^\s*(no|n|false|off)\s*$/i.test(String(s['Feedback link in email'])) ? '' : CERT_FEEDBACK_URL + '?e=' + encodeURIComponent(row.eventId || '');
-          const text = certFill_(s['Email message'], map) + (fbUrl ? '\n\nHow was the luncheon? 1-minute feedback: ' + fbUrl : '');
-          const html = fbUrl ? certHtml_(certFill_(s['Email message'], map)) + '<br><br>How was the luncheon? <a href="' + fbUrl + '">1-minute feedback</a>' : certHtml_(text);
-          const opts = { attachments: [pdf.getBlob()], name: s['Provider'] || 'APWA Northern Branch', htmlBody: html + (gsig ? '<br><br>' + gsig : '') };
-          if (certEmailOk_(s['Reply-to email'])) opts.replyTo = String(s['Reply-to email']).trim();
-          GmailApp.createDraft(row.email, certFill_(s['Email subject'], map), text + (gsig ? '\n\n' + certPlain_(gsig) : ''), opts);
-          status = 'Gmail draft saved';
-          drafted++;
-        } else status = row.email ? 'PDF only (email looks wrong)' : 'PDF only (no email)';
-      }
-      const issuedAt = new Date();
-      sh.getRange(i + 1, CERT_C['Status'] + 1, 1, 3).setValues([[status, pdf.getUrl(), issuedAt]]);
-      certSyncPdhIndex_([{
-        certId: row.id,
-        email: row.email,
-        name: row.name,
-        event: row.event,
-        date: row.date,
-        topic: row.topic,
-        pdh: row.pdh,
-        driveFileId: pdf.getId(),
-        issuedAt: issuedAt,
-      }]);
+      const status = certIssue_(sh, i, v[i], ctx);
+      if (!status) continue;
+      if (status === 'Gmail draft saved') drafted++;
       made++;
     } catch (e) { problems.push('Row ' + (i + 1) + ' (' + row.name + '): ' + (e && e.message || e)); }
     SpreadsheetApp.flush();
