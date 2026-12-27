@@ -265,7 +265,7 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   await b.call('li-post', { id: 'luncheon', caption: 'Join us!' });
   await b.call('email-preview', { mode: 'newsletter', audience: 'all', subject: 'News' });
   await b.call('email-test', { mode: 'newsletter', audience: 'all', subject: 'News' });
-  await b.call('email-send', { mode: 'newsletter', audience: 'all', subject: 'News', confirmed: true, expectedCount: 12 });
+  await b.call('email-draft', { mode: 'newsletter', audience: 'all', subject: 'News', expectedCount: 12 });
 
   assert.equal(calls[0].url, '/api/board/headcount?eventId=EV1');
   assert.equal(calls[0].init, undefined);
@@ -281,13 +281,12 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   assert.equal(calls[5].init.method, 'POST');
   assert.equal(calls[6].url, '/api/board/email/test');
   assert.equal(calls[6].init.method, 'POST');
-  assert.equal(calls[7].url, '/api/board/email/send');
+  assert.equal(calls[7].url, '/api/board/email/draft');
   assert.equal(calls[7].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[7].init.body), {
     mode: 'newsletter',
     audience: 'all',
     subject: 'News',
-    confirmed: true,
     expectedCount: 12,
   });
 
@@ -618,7 +617,7 @@ test('board.html: Headcount lists past luncheons after the upcoming ones without
   assert.equal(b.hcSplitEvents(meta, Date.parse('2099-01-22T00:00:00Z'))[0].past, true);
 });
 
-test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-change reset, and legacy notice', async () => {
+test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed iframe, input-change reset, and legacy notice', async () => {
   const mkEl = () => ({
     innerHTML: '',
     textContent: '',
@@ -672,12 +671,12 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
     const html = gEl('#v').innerHTML;
     assert.match(html, /\/api\/board/);
     assert.match(html, /APWA Newsletter/);
-    assert.doesNotMatch(html, /id="em-send"/);
+    assert.doesNotMatch(html, /id="em-draft"/);
   }
   assert.equal(legacy.ACCESS_MODE, false);
 
   // Worker ACCESS_MODE full flow
-  let bulkEnabled = true;
+  let audienceCount = 42, draftFails = false;
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
@@ -703,13 +702,13 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
         return { ok: true, status: 200, async json() { return [{ id: 'EV9', name: 'March Luncheon', when: 'Thu, Mar 18 · 11:30 AM' }]; } };
       }
       if (url === '/api/board/email/preview') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, audienceCount: 42, bulkEnabled, html: '<p>Hello <script>evil()</script> Members</p>' }; } };
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, audienceCount, notes: ['No signature found.'], html: '<p>Hello <script>evil()</script> Members</p>' }; } };
       }
       if (url === '/api/board/email/test') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, to: 'chair@apwa.org' }; } };
       }
-      if (url === '/api/board/email/send') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, sent: 42 }; } };
+      if (url === '/api/board/email/draft') {
+        return { ok: true, status: 200, redirected: false, async json() { return draftFails ? { ok: false, error: 'busy' } : { ok: true, count: 42, threadId: 'abc123', gmailAccount: 'chair@gmail.com' }; } };
       }
       return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
     },
@@ -729,8 +728,8 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
   const pageHtml = getEl('#v').innerHTML;
   assert.match(pageHtml, /<iframe id="em-frame"[^>]*sandbox=""[^>]*srcdoc=""/);
   assert.equal(getEl('#em-test').disabled, true, 'Send Test disabled before preview');
-  assert.equal(getEl('#em-confirm').disabled, true, 'Confirmation checkbox disabled before preview');
-  assert.equal(getEl('#em-send').disabled, true, 'Send Batch disabled before preview');
+  assert.equal(getEl('#em-draft').disabled, true, 'Save Draft disabled before preview');
+  assert.doesNotMatch(pageHtml, /Send Batch/);
 
   const formHtml = getEl('#em-form').innerHTML;
   assert.match(formHtml, /APWA Northern Nevada Branch news:/);
@@ -757,59 +756,48 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
   assert.match(getEl('#em-count-wrap').innerHTML, /42 recipients/);
   assert.equal(getEl('#em-frame').srcdoc, '<p>Hello <script>evil()</script> Members</p>');
   assert.equal(getEl('#em-test').disabled, false, 'Send Test enabled after preview');
-  assert.equal(getEl('#em-confirm').disabled, false, 'Confirmation checkbox enabled after preview');
-  assert.equal(getEl('#em-confirm').checked, false, 'Confirmation checkbox stays unticked initially');
-  assert.equal(getEl('#em-send').disabled, true, 'Send Batch still disabled until confirmed');
-  assert.match(getEl('#em-confirm-lbl').textContent, /I reviewed the preview and confirm sending to 42 recipients/);
+  assert.equal(getEl('#em-draft').disabled, false, 'Save Draft enabled after preview');
+  assert.match(getEl('#em-prev-msg').textContent, /Preview ready\. No signature found\./);
+  assert.equal(getEl('#em-limit').style.display, 'none');
 
   // Send Test to Myself
   await getEl('#em-test').onclick();
   assert.ok(calls.some(c => c.url === '/api/board/email/test'));
   assert.match(getEl('#em-test-msg').textContent, /chair@apwa\.org/);
 
-  // Confirm checkbox gates Send Batch
-  getEl('#em-confirm').checked = true;
-  getEl('#em-confirm').onchange();
-  assert.equal(getEl('#em-send').disabled, false, 'Send Batch enabled once confirmed');
-
-  // Changing an input resets confirmation checkbox and disables Send Batch
+  // Changing an input needs a new preview before a draft can be saved
   getEl('#em-note').value = 'Updated note';
   getEl('#em-note').oninput();
-  assert.equal(getEl('#em-confirm').checked, false, 'input change resets confirmation checkbox');
-  assert.equal(getEl('#em-confirm').disabled, true, 'input change disables confirmation until re-previewed');
-  assert.equal(getEl('#em-send').disabled, true, 'input change disables Send Batch');
-
-  // No bulk sender (Gmail only): the preview and test still work, sending to the list points to List Sender
-  bulkEnabled = false;
-  await getEl('#em-preview').onclick();
-  assert.equal(getEl('#em-test').disabled, false);
-  assert.equal(getEl('#em-confirm').disabled, true);
-  assert.equal(getEl('#em-send').disabled, true);
-  assert.match(getEl('#em-confirm-lbl').textContent, /List Sender/);
-  bulkEnabled = true;
-
+  assert.equal(getEl('#em-draft').disabled, true, 'input change disables Save Draft');
   getEl('#em-jobs').checked = false;
   getEl('#em-jobs').onchange();
 
-  // Re-preview, confirm, and Send Batch
+  // A list near Gmail's daily limit is pointed out
+  audienceCount = 460;
   await getEl('#em-preview').onclick();
-  getEl('#em-confirm').checked = true;
-  getEl('#em-confirm').onchange();
-  await getEl('#em-send').onclick();
+  assert.equal(getEl('#em-limit').style.display, 'block');
+  assert.match(getEl('#em-limit').textContent, /460 recipients is close to Gmail's limit of about 500/);
+  audienceCount = 42;
+  await getEl('#em-preview').onclick();
 
-  const sendCall = calls.find(c => c.url === '/api/board/email/send');
-  assert.ok(sendCall);
-  assert.deepEqual(JSON.parse(sendCall.init.body), {
+  // A failed save can be tried again; a saved one cannot be saved twice by accident
+  draftFails = true;
+  await getEl('#em-draft').onclick();
+  assert.match(getEl('#em-draft-msg').textContent, /Could not save the draft: busy/);
+  assert.equal(getEl('#em-draft').disabled, false);
+  draftFails = false;
+  await getEl('#em-draft').onclick();
+  const draftCall = calls.filter(c => c.url === '/api/board/email/draft').pop();
+  assert.deepEqual(JSON.parse(draftCall.init.body), {
     mode: 'newsletter',
     audience: 'all',
     subject: 'APWA Northern Nevada Branch news: March 2027',
     chairNote: 'Updated note',
     includeJobs: false,
-    confirmed: true,
     expectedCount: 42,
   });
-  assert.equal(getEl('#em-confirm').checked, false, 'successful send resets confirmation');
-  assert.equal(getEl('#em-send').disabled, true, 'successful send prevents accidental double-send');
+  assert.match(getEl('#em-draft-msg').innerHTML, /42 recipients in Bcc.*authuser=chair%40gmail\.com#drafts\/abc123/);
+  assert.equal(getEl('#em-draft').disabled, true, 'saved: disabled until something changes');
 
   // Switch to Ad-Hoc Announcement + Unregistered audience + Event selector
   getEl('#em-mode-ann').onclick();
@@ -841,7 +829,7 @@ test('board.html: Email tab enforces 3-step safety UI, sandboxed iframe, input-c
   // Checking HTML mode resets preview and explicitly sends bodyHtml
   getEl('#em-html-mode').checked = true;
   getEl('#em-html-mode').onchange();
-  assert.equal(getEl('#em-confirm').disabled, true, 'toggling HTML mode resets preview gate');
+  assert.equal(getEl('#em-draft').disabled, true, 'toggling HTML mode resets preview gate');
   await getEl('#em-preview').onclick();
   const annHtmlPrev = calls.filter(c => c.url === '/api/board/email/preview').pop();
   assert.deepEqual(JSON.parse(annHtmlPrev.init.body), {

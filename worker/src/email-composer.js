@@ -124,6 +124,7 @@ function stripHtmlTags(html) {
   return String(html || '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n\n')
+    .replace(/<\/(?:div|li|tr|h\d)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -304,15 +305,63 @@ function buildR2AssetUrl(rawOrKey, r2Base) {
 }
 
 function parseEventDateMs(ev) {
-  const raw = String(ev?.date || ev?.start || '').trim();
+  const raw = String(ev?.start || ev?.date || '').trim();
   if (!raw) return NaN;
   return Date.parse(raw);
+}
+
+/** A luncheon is over once it starts; one with only a date, at the end of that day in Reno. */
+function eventIsPast(ev, nowMs) {
+  const ms = parseEventDateMs(ev);
+  if (!Number.isFinite(ms)) return false;
+  return (ev?.start ? ms : ms + 32 * 3600_000) <= nowMs;
+}
+
+const JOBS_KEY = 'newsletter:jobs';
+const JOBS_REBUILD_MS = 14 * 86400_000;
+const MAX_JOBS = 12;
+const jobId = (j) => String(j?.id || j?.url || '');
+
+/**
+ * Which jobs earlier newsletters already listed. Within 14 days of the last one this is a rebuild, which compares with
+ * the newsletter before it, so saving the draft again keeps the same jobs.
+ */
+async function announcedJobs(env, nowMs) {
+  const state = (await env?.APWA_KV?.get?.(JOBS_KEY, 'json').catch(() => null)) || {};
+  const rebuild = Boolean(state.built) && nowMs - state.built < JOBS_REBUILD_MS;
+  return { state, rebuild, seen: new Set((rebuild ? state.prev : state.seen) || []) };
+}
+
+/** Remembers the jobs in a newsletter once its draft to all members is saved. */
+export async function markJobsAnnounced(env, ids, nowMs) {
+  if (!env?.APWA_KV?.put) return;
+  const { state, rebuild } = await announcedJobs(env, nowMs);
+  await env.APWA_KV.put(JOBS_KEY, JSON.stringify({
+    built: rebuild ? state.built : nowMs,
+    prev: (rebuild ? state.prev : state.seen) || [],
+    seen: ids,
+  }));
+}
+
+/** Asks for the signature and pictures; a message without them is still usable, so a failure is only noted. */
+async function loadKit(deps, ask, notes) {
+  if (typeof deps.newsletterKit !== 'function') return {};
+  try {
+    const kit = (await deps.newsletterKit(ask)) || {};
+    if (!kit.signature) notes.push('No signature found in the chapter Gmail.');
+    if (kit.skipped?.length) notes.push(`Left out (too large or unreadable): ${kit.skipped.join(', ')}.`);
+    return kit;
+  } catch {
+    notes.push('Could not load the Gmail signature and pictures. Preview again to retry.');
+    return {};
+  }
 }
 
 /**
  * Assembles an APWA Northern Nevada newsletter (clean HTML + plain text with `{{unsubUrl}}`
  * placeholder and zero tracking pixels) from events.json, event-details.json, jobs.json,
- * paid/thanked Sponsors, and optional R2 chair headshot/signature assets.
+ * the last luncheon's paid/thanked Sponsors, and the chapter's Gmail signature and pictures (`deps.newsletterKit`).
+ * Pictures are `cid:` images listed in `inline`.
  */
 export async function assembleNewsletter(
   env = {},
@@ -356,16 +405,8 @@ export async function assembleNewsletter(
   }
   mergedEvents.sort((a, b) => (parseEventDateMs(a) || 0) - (parseEventDateMs(b) || 0));
 
-  const upcomingEvent = mergedEvents.find((ev) => {
-    const ms = parseEventDateMs(ev);
-    return Number.isFinite(ms) ? ms >= nowMs - 86400_000 : true;
-  }) || mergedEvents[0] || null;
-
-  const pastEvents = mergedEvents.filter((ev) => {
-    const ms = parseEventDateMs(ev);
-    return Number.isFinite(ms) && ms < nowMs - 86400_000;
-  });
-  const lastEvent = pastEvents[pastEvents.length - 1] || null;
+  const upcomingEvent = mergedEvents.find((ev) => !eventIsPast(ev, nowMs)) || null;
+  const lastEvent = mergedEvents.filter((ev) => eventIsPast(ev, nowMs)).pop() || null;
 
   const sheets = deps.sheets || defaultSheets;
   const opts = { fetchImpl };
@@ -387,24 +428,33 @@ export async function assembleNewsletter(
     });
   }
 
-  let lastLuncheonSponsors = [];
-  if (lastEvent) {
-    lastLuncheonSponsors = paidSponsors.filter((s) => s.eventId === lastEvent.id);
-  }
-  if (lastLuncheonSponsors.length === 0 && paidSponsors.length > 0) {
-    const targetEventId = paidSponsors[paidSponsors.length - 1].eventId;
-    lastLuncheonSponsors = targetEventId
-      ? paidSponsors.filter((s) => s.eventId === targetEventId)
-      : [paidSponsors[paidSponsors.length - 1]];
-  }
+  // Only the last luncheon's sponsors: nobody is thanked for a luncheon still to come.
+  const lastMonth = /^(\d{4})-(\d{2})/.exec(String(lastEvent?.date || lastEvent?.start || ''));
+  const lastIds = lastEvent ? [lastEvent.id, lastMonth ? `m${lastMonth[1]}${lastMonth[2]}` : ''].filter(Boolean) : [];
+  const lastLuncheonSponsors = paidSponsors.filter((s) => lastIds.includes(s.eventId));
 
-  const jobsList = includeJobs === false
-    ? []
-    : (Array.isArray(rawJobs) ? rawJobs : (Array.isArray(rawJobs?.jobs) ? rawJobs.jobs : []));
+  const notes = [];
+  const allJobs = Array.isArray(rawJobs) ? rawJobs : (Array.isArray(rawJobs?.jobs) ? rawJobs.jobs : null);
+  if (includeJobs !== false && !allJobs) notes.push('The jobs list could not be loaded, so jobs are left out.');
+  const { seen } = allJobs ? await announcedJobs(env, nowMs) : { seen: new Set() };
+  const jobsList = (allJobs || []).filter((j) => !seen.has(jobId(j)));
 
-  const r2Base = String(env?.R2_PUBLIC_BASE || '').trim();
-  const headshotUrl = buildR2AssetUrl(env?.CHAIR_HEADSHOT_KEY || (r2Base ? 'chair-headshot.jpg' : ''), r2Base);
-  const signatureUrl = buildR2AssetUrl(env?.CHAIR_SIGNATURE_KEY || (r2Base ? 'chair-signature.png' : ''), r2Base);
+  const hasNote = Boolean(String(chairNote || '').trim());
+  const kit = await loadKit(deps, {
+    pictures: true,
+    logos: lastLuncheonSponsors.filter((s) => !s.logoUrl).map((s) => s.company),
+  }, notes);
+  const inline = [];
+  const addPicture = (cid, pic) => {
+    if (!pic?.data) return '';
+    inline.push({ cid, type: pic.type, data: pic.data });
+    return `cid:${cid}`;
+  };
+  const headshotUrl = hasNote ? addPicture('headshot', kit.headshot) : '';
+  const signatureUrl = hasNote ? addPicture('penned', kit.penned) : '';
+  lastLuncheonSponsors.forEach((s, i) => {
+    if (!s.logoUrl) s.logoUrl = addPicture(`logo${i}`, kit.logos?.[s.company]);
+  });
 
   const resolvedSubject = String(subject || '').trim()
     || (upcomingEvent?.name
@@ -414,16 +464,17 @@ export async function assembleNewsletter(
   const htmlSections = [];
   const textSections = [];
 
-  if (String(chairNote || '').trim()) {
+  if (hasNote) {
     htmlSections.push(`
       <div style="margin-bottom:24px;">
         <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 10px;">Chair's Note</h2>
-        ${headshotUrl ? `<img src="${escapeHtml(headshotUrl)}" alt="Branch Chair" style="width:72px;height:72px;border-radius:50%;object-fit:cover;float:right;margin:0 0 10px 14px;">` : ''}
+        ${headshotUrl ? `<img src="${escapeHtml(headshotUrl)}" alt="Branch Chair" width="96" style="width:96px;border-radius:8px;float:right;margin:0 0 10px 14px;">` : ''}
         ${textToHtmlParagraphs(chairNote)}
-        ${signatureUrl ? `<p style="margin:10px 0 0;"><img src="${escapeHtml(signatureUrl)}" alt="Chair signature" style="max-height:44px;width:auto;"></p>` : ''}
+        ${signatureUrl ? `<p style="margin:10px 0 0;"><img src="${escapeHtml(signatureUrl)}" alt="Chair signature" width="180" style="width:180px;"></p>` : ''}
+        ${kit.signature || ''}
       </div>
     `);
-    textSections.push(`CHAIR'S NOTE\n${String(chairNote).trim()}`);
+    textSections.push(`CHAIR'S NOTE\n${String(chairNote).trim()}${kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : ''}`);
   }
 
   if (upcomingEvent) {
@@ -469,26 +520,41 @@ export async function assembleNewsletter(
   }
 
   if (jobsList.length > 0) {
-    const shownJobs = jobsList.slice(0, 8);
+    const shownJobs = jobsList.slice(0, MAX_JOBS);
+    const more = jobsList.length - shownJobs.length;
+    const jobInfo = (j) => {
+      const closes = String(j.closes || '').trim();
+      return [j.agency || j.company || j.organization, j.location, closes && !/^(closes|open)/i.test(closes) ? `Closes: ${closes}` : closes]
+        .map((x) => String(x || '').trim()).filter(Boolean).join(' · ');
+    };
     htmlSections.push(`
       <div style="margin-bottom:24px;">
         <h2 style="font-size:17px;color:#1b2a4a;margin:0 0 10px;">Regional Public Works Job Postings</h2>
         <ul style="margin:0;padding-left:20px;">
           ${shownJobs.map((j) => {
             const title = j.title || j.position || 'Open Position';
-            const org = j.agency || j.company || j.organization || '';
+            const info = jobInfo(j);
             const href = j.url || 'https://apwann.org/jobs/';
-            return `<li style="margin:0 0 6px;"><a href="${escapeHtml(href)}" style="color:#1b2a4a;">${escapeHtml(title)}</a>${org ? ` — ${escapeHtml(org)}` : ''}</li>`;
+            return `<li style="margin:0 0 6px;"><a href="${escapeHtml(href)}" style="color:#1b2a4a;">${escapeHtml(title)}</a>${info ? `<br><span style="font-size:13px;color:#64748b;">${escapeHtml(info)}</span>` : ''}</li>`;
           }).join('')}
         </ul>
-        <p style="margin:10px 0 0;font-size:13px;"><a href="https://apwann.org/jobs/" style="color:#1b2a4a;">View all job postings</a></p>
+        <p style="margin:10px 0 0;font-size:13px;"><a href="https://apwann.org/jobs/" style="color:#1b2a4a;">${more > 0 ? `${more} more new postings on the jobs board` : 'View all job postings'}</a></p>
       </div>
     `);
     textSections.push(
-      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${j.agency || j.company ? ` (${j.agency || j.company})` : ''}: ${j.url || 'https://apwann.org/jobs/'}`).join('\n')}`,
+      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${jobInfo(j) ? ` (${jobInfo(j)})` : ''}: ${j.url || 'https://apwann.org/jobs/'}`).join('\n')}\n${more > 0 ? `${more} more new postings` : 'All postings'}: https://apwann.org/jobs/`,
     );
+  } else if (allJobs?.length) {
+    htmlSections.push(`
+      <p style="margin:0 0 24px;">No new job postings since the last newsletter. <a href="https://apwann.org/jobs/" style="color:#1b2a4a;">See all current openings</a></p>
+    `);
+    textSections.push('No new job postings since the last newsletter. All current openings: https://apwann.org/jobs/');
   }
 
+  if (!hasNote && kit.signature) {
+    htmlSections.push(kit.signature);
+    textSections.push(stripHtmlTags(kit.signature));
+  }
   const html = wrapEmailHtml(resolvedSubject, htmlSections.join('\n'));
   const text = wrapEmailText(resolvedSubject, textSections.join('\n\n'));
 
@@ -497,6 +563,9 @@ export async function assembleNewsletter(
     subject: resolvedSubject,
     html,
     text,
+    inline,
+    notes,
+    jobIds: (allJobs || []).map(jobId).filter(Boolean),
     meta: {
       upcomingEventId: upcomingEvent?.id || null,
       lastSponsorCount: lastLuncheonSponsors.length,
@@ -506,15 +575,22 @@ export async function assembleNewsletter(
 }
 
 /**
- * Wraps an ad-hoc announcement cleanly with the APWA Northern Nevada header and `{{unsubUrl}}` footer.
+ * Wraps an ad-hoc announcement with the APWA Northern Nevada header, the chapter's Gmail signature and the
+ * `{{unsubUrl}}` footer.
  */
-export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '' } = {}) {
+export async function composeAdHocEmail(message, deps = {}) {
+  const notes = [];
+  const kit = await loadKit(deps, {}, notes);
+  return { ...buildAdHocEmail({ ...message, signature: kit.signature }), notes };
+}
+
+export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '' } = {}) {
   const cleanSubject = String(subject || '').trim() || 'APWA Northern Nevada Announcement';
   const rawHtml = sanitizeEmailHtml(String(bodyHtml || '').trim());
   const rawText = String(bodyText || '').trim();
 
-  const innerHtml = rawHtml || textToHtmlParagraphs(rawText);
-  const innerText = rawText || stripHtmlTags(rawHtml);
+  const innerHtml = (rawHtml || textToHtmlParagraphs(rawText)) + (signature ? `<br>${signature}` : '');
+  const innerText = (rawText || stripHtmlTags(rawHtml)) + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
 
   return {
     ok: true,
