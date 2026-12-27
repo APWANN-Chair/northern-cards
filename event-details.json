@@ -6,7 +6,19 @@
     "where": "3800 South Virginia Street, Reno, NV 89502",
     "topic": "Critical Infrastructure in the Face of Water Scarcity",
     "speaker": "Doa Ross, PE",
-    "pdh": null
+    "pdh": null,
+    "abstract": [
+      "Join us for an inside look at LVVWD's focus on water challenges in southern Nevada and the many different projects that keep access to safe and secure water strong, reduce water loss and stay on top of water quality challenges."
+    ],
+    "bios": [
+      {
+        "name": "Doa Ross, PE",
+        "role": "DEPUTY GENERAL MANAGER, ENGINEERING AND OPERATIONS, LAS VEGAS VALLEY WATER DISTRICT (LVVWD) AND SOUTHERN NEVADA WATER AUTHORITY (SNWA)",
+        "text": [
+          "Doa is the Deputy General Manager of Engineering and Operations for the Las Vegas Valley Water District and the Southern Nevada Water Authority. Doa has been with the organization since 2000 and manages four departments with more than 750 employees within the Engineering, Infrastructure Management, Operations, and Water Quality and Treatment departments. In this role, she oversees the planning, design, construction, asset management, treatment and distribution of hundreds of millions of gallons of safe drinking water within Southern Nevada to 2.4 million residents and visitors every day. In recognition of her leadership and expertise in the field of public works, the American Public Works Association named Doa one of the Top 10 Public Works Leaders of the Year for 2025."
+        ]
+      }
+    ]
   },
   {
     "id": "TDRMU5EBTIOQDOIV3ZW6X2IE",
@@ -15,7 +27,24 @@
     "where": "3800 S. Virginia St., Reno, NV 89502",
     "topic": "Wildlife Conservation at Animal Ark",
     "speaker": "Annie Kyte, Operations Manager",
-    "pdh": null
+    "pdh": null,
+    "abstract": [],
+    "bios": [
+      {
+        "name": "Annie Kyte, Operations Manager",
+        "role": "",
+        "text": [
+          "Annie is the Operations Manager at Animal Ark, where she helps ensure visitors have a memorable experience while supporting the sanctuary’s mission. A Nevada native, Annie grew up visiting Animal Ark and was especially captivated by the raptors. She earned her bachelor’s in English Literature and master’s in Education from UNR before joining the team in 2023. Annie loves seeing children’s excitement when meeting the animals, with a special fondness for Katniss, the North American kestrel. Outside of work, she enjoys crafting and relaxing at home, and she is inspired by Animal Ark’s mission to provide a safe home for animals in need while educating the public about wildlife conservation."
+        ]
+      },
+      {
+        "name": "",
+        "role": "",
+        "text": [
+          "Animal Ark Wildlife Sanctuary is a nonprofit wildlife sanctuary located just outside of Reno, Nevada. Their mission is to provide a safe, lifelong home for animals that, for a variety of reasons, are unable to return to the wild. They care for a diverse collection of animals, including bears, big cats, wolves, coyotes, birds of prey, reptiles, and many other species; their work goes far beyond providing food and shelter. The Animal Ark team is dedicated to daily animal care, veterinary needs, enrichment, habitat maintenance, education, and helping our community better understand and appreciate wildlife. They are also open to the public during our season, giving visitors the opportunity to see these incredible animals while learning about conservation, responsible stewardship, and the importance of protecting wildlife and wild places."
+        ]
+      }
+    ]
   },
   {
     "id": "VKKVMTJOZZD3KPSTTT6LYL4Q",
@@ -24,6 +53,26 @@
     "where": "3800 South Virginia Street, Reno, NV 89502",
     "topic": "From Crash Data to Safer Streets - How Reno Prioritizes Safety Improvements",
     "speaker": "David Hutchinson, PE, PTOE, PTP, RSP2i and Tara Smaltz, PE",
-    "pdh": null
+    "pdh": null,
+    "abstract": [
+      "The City of Reno analyzes crash data to determine where serious and fatal crashes occur, who is most at risk, and which patterns contribute to these incidents. By reviewing crash severity, location, road-user type, and contributing factors, we identify high-risk intersections, corridors, and broader safety concerns across the city.",
+      "This analysis guides limited funding toward improvements with the greatest safety impact, such as safer crossings, pedestrian zones, signal upgrades, and other targeted measures. The presentation will explain how the City prioritizes projects based on crash patterns, incorporates roadway conditions and community needs, and monitors whether improvements address identified risks."
+    ],
+    "bios": [
+      {
+        "name": "David Hutchinson, PE, PTOE, PTP, RSP2i",
+        "role": "",
+        "text": [
+          "David has worked for the City of Reno since 2018 and currently serves as the City Traffic Engineer. He oversees the City’s traffic engineering program, including traffic signal operations, roadway safety, traffic studies, and implementing traffic-control improvements. David led the development of Reno’s data-driven transportation safety program and works closely with regional partners to advance pedestrian safety, speed management, adaptive signal control, and other operational initiatives. Before joining the City, he spent 17 years with the Nevada Department of Transportation, working in traffic safety, traffic signals, roadway lighting, intelligent transportation systems, signing, striping, and temporary traffic control. He also represented Nevada in FHWA’s EDC-3 Smarter Work Zones initiative, through which he secured grant funding for work-zone ITS deployments."
+        ]
+      },
+      {
+        "name": "Tara Smaltz, PE",
+        "role": "",
+        "text": [
+          "Tara has been an Associate Engineer with the City of Reno since 2023 supporting regional roadway project coordination as well as providing traffic operations and safety support. Tara began her professional career with the Nevada Department of Transportation in the Traffic Safety Division. Over the course of 12 years with the State, she served in several other divisions, including Roadway Design, the District Office, and Traffic Operations. In each of these roles, crash and asset data were critical to the engineering decision-making, alignment of Department initiatives, and the management of fiscal goals."
+        ]
+      }
+    ]
   }
 ]
