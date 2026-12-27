@@ -326,3 +326,25 @@ test('the newsletter has a Young Professionals section, what happened and what i
   const saved = await post('saved', { name: 'YP', data: { mode: 'newsletter', fields: { ypPastHtml: yp.past, ypNextHtml: yp.next } } });
   assert.doesNotMatch(JSON.stringify(saved.messages), /evil|onerror/);
 });
+
+test('Branch News: text and photos, checked, inside the message, and kept with a saved message', async () => {
+  const { post, asked } = await setup();
+  const jpg = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8));
+  const photo = { type: 'text/html', data: jpg, caption: 'Raffle "table" <b>' };
+  assert.doesNotMatch((await post('preview', { ...NEWS, newsHtml: '<p><br></p>', photos: [] })).html, /Branch News/);
+  const body = { ...NEWS, newsHtml: '<p>We <b>raised</b> a lot</p><script>evil()</script>', photos: [photo, photo, photo] };
+  const p = await post('preview', body);
+  assert.match(p.html, /Next Luncheon<\/h2>[\s\S]*Branch News<\/h2>[\s\S]*colspan="2"[\s\S]*src="data:image\/jpeg;base64,[\s\S]*Raffle &quot;table&quot; &lt;b&gt;[\s\S]*raised[\s\S]*Thank You, Sponsors/);
+  assert.equal(p.html.match(/data:image\/jpeg;base64,/g).length, 3);
+  assert.doesNotMatch(p.html, /cid:|evil\(|text\/html;base64/);
+  assert.match(p.text, /BRANCH NEWS\nWe raised a lot\nPhoto: Raffle/);
+  await post('test', body);
+  assert.deepEqual(asked.at(-1).inline.filter((x) => x.cid.startsWith('photo')).map((x) => [x.cid, x.type]), [['photo0', 'image/jpeg'], ['photo1', 'image/jpeg'], ['photo2', 'image/jpeg']]);
+  for (const photos of [Array(5).fill(photo), [{ data: btoa('<svg onload=x>') }], [{ data: 'x"onerror="y' }], 'x']) {
+    assert.equal((await post('preview', { ...NEWS, photos })).status, 400);
+    assert.equal((await post('saved', { name: 'Bad', data: { mode: 'newsletter', fields: { photos } } })).status, 400);
+  }
+  const { messages } = await post('saved', { name: 'News', data: { mode: 'newsletter', fields: { newsHtml: body.newsHtml, photos: [photo] } } });
+  assert.deepEqual(messages[0].data.fields.photos, [{ type: 'image/jpeg', data: jpg, caption: 'Raffle "table" <b>' }]);
+  assert.doesNotMatch(messages[0].data.fields.newsHtml, /evil/);
+});

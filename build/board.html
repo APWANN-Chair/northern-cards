@@ -1300,7 +1300,8 @@ const EMAIL_AUDIENCES=[
 const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep private: may use To and RSVP
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
-const emailYpBlank=()=>({ypPastHtml:'',ypNextHtml:''});   // the newsletter's Young Professionals section
+const emailExtras=()=>({newsHtml:'',photos:[],ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
+const EMAIL_MAX_PHOTOS=4;
 const EMAIL_MAX_MB=10;
 const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
 const emailBlankText=h=>!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim();
@@ -1316,7 +1317,7 @@ function initEmailState(){
   if(EM)return EM;
   EM={
     mode:'newsletter',
-    nl:Object.assign({subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},emailYpBlank()),
+    nl:Object.assign({subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},emailExtras()),
     ann:{subject:'',html:'',audience:'all',eventId:''},
     cal:emailCalBlank(),
     files:[],
@@ -1361,22 +1362,26 @@ function emailPayload(em){
     if(cur.includeSpeaker===false)payload.includeSpeaker=false;
     const yp={past:emailBlankText(cur.ypPastHtml)?'':cur.ypPastHtml,next:emailBlankText(cur.ypNextHtml)?'':cur.ypNextHtml};
     if(yp.past||yp.next)payload.yp=yp;
+    if(!emailBlankText(cur.newsHtml))payload.newsHtml=cur.newsHtml;
+    if(cur.photos.length)payload.photos=cur.photos;
   }else{
     payload.bodyHtml=String(cur.html||'');
   }
   return payload;
 }
-// A picture small enough to go out with every newsletter: a PNG under 200 KB, at most maxW wide.
-async function smallPng(file,maxW){
+// A picture small enough to go out with every newsletter: at most maxW wide and under max bytes.
+async function smallPicture(file,maxW,type='image/png',max=200*1024){
   const src=URL.createObjectURL(file);
   try{
     const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
     let w=Math.min(maxW,img.naturalWidth);
     for(;;){
       const c=document.createElement('canvas');c.width=w;c.height=Math.max(1,Math.round(img.naturalHeight*w/img.naturalWidth));
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      const data=c.toDataURL('image/png').split(',')[1];
-      if(data.length*3/4<=200*1024)return {type:'image/png',data};
+      const g=c.getContext('2d');
+      if(type==='image/jpeg'){g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height)}
+      g.drawImage(img,0,0,c.width,c.height);
+      const data=c.toDataURL(type,.82).split(',')[1];
+      if(data.length*3/4<=max)return {type,data};
       if(w<100)throw new Error('too big');
       w=Math.floor(w*.85);
     }
@@ -1501,6 +1506,9 @@ function renderEmail(em){
       +'<input type="text" id="em-subj" value="'+esc(c.subject)+'" placeholder="'+(isNl?'APWA Northern Nevada Branch news: '+esc(defaultNewsletterMonth()):'Announcement subject')+'">'
       +(isNl
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
+          +'<details id="em-news" class="af"'+(c.newsHtml||c.photos.length?' open':'')+'><summary>Branch news and photos (optional)</summary>'
+          +editorHtml('em-newsText','News',c.newsHtml,'How the last luncheon went, results, announcements...')
+          +'<label class="small" for="em-photo">Photos (up to '+EMAIL_MAX_PHOTOS+', shown above the news)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p></details>'
           +'<details id="em-yp" class="af"'+(c.ypPastHtml||c.ypNextHtml?' open':'')+'><summary>Young Professionals (optional)</summary><p class="small">Gets its own section in the newsletter. A part left empty is skipped.</p>'
           +editorHtml('em-ypPast','What happened',c.ypPastHtml,'Events since the last newsletter...')
           +editorHtml('em-ypNext','Coming up',c.ypNextHtml,'Next events: what, when, where, and a link...')+'</details>'
@@ -1516,6 +1524,23 @@ function renderEmail(em){
     $('#em-subj').oninput=()=>{cur().subject=$('#em-subj').value;resetPreview()};
     if(isNl){
       wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()});
+      wireEditor('em-newsText',h=>{cur().newsHtml=h;resetPreview()});
+      const drawPhotos=msg=>{
+        $('#em-photos').innerHTML=cur().photos.map((p,i)=>'<div class="b" style="align-items:center;margin:6px 0"><img src="data:'+esc(p.type)+';base64,'+esc(p.data)+'" alt="" style="height:64px;width:86px;object-fit:cover;border-radius:8px"><input type="text" data-cap="'+i+'" value="'+esc(p.caption)+'" maxlength="200" aria-label="Caption for photo '+(i+1)+'" placeholder="Caption (optional)" style="flex:1;min-width:0"><button type="button" class="act" data-photo-rm="'+i+'">Remove</button></div>').join('');
+        $('#em-photo-msg').textContent=msg||'';
+      };
+      drawPhotos();
+      $('#em-photos').oninput=e=>{const i=e.target.dataset.cap;if(i==null)return;cur().photos=cur().photos.map((p,j)=>j===Number(i)?Object.assign({},p,{caption:e.target.value}):p);resetPreview()};
+      $('#em-photos').onclick=e=>{const i=e.target.dataset.photoRm;if(i==null)return;cur().photos=cur().photos.filter((_,j)=>j!==Number(i));drawPhotos();resetPreview()};
+      $('#em-photo').onchange=async()=>{
+        const el=$('#em-photo'),nl=em.nl,left=[];
+        for(const f of Array.from(el.files||[])){
+          if(nl.photos.length>=EMAIL_MAX_PHOTOS){left.push(f.name+' was left out: '+EMAIL_MAX_PHOTOS+' photos at most');continue}
+          try{nl.photos=nl.photos.concat(Object.assign({caption:''},await smallPicture(f,900,'image/jpeg',150*1024)))}catch(_){left.push(f.name+' could not be used. Choose a PNG or JPG')}
+        }
+        el.value='';
+        if(em.mode==='newsletter'){drawPhotos(left.length?left.join('. ')+'.':'');resetPreview()}
+      };
       wireEditor('em-ypPast',h=>{cur().ypPastHtml=h;resetPreview()});
       wireEditor('em-ypNext',h=>{cur().ypNextHtml=h;resetPreview()});
       $('#em-spk').onchange=()=>{cur().includeSpeaker=Boolean($('#em-spk').checked);resetPreview()};
@@ -1624,7 +1649,7 @@ function renderEmail(em){
     wireEditor('em-look-sig',h=>{k.signature=h;lookNote('Not saved yet.')});
     LOOK_PICS.forEach(p=>{$('#em-look-'+p[0]).onchange=async()=>{
       const f=($('#em-look-'+p[0]).files||[])[0];if(!f)return;
-      try{k[p[0]]=await smallPng(f,p[2]);renderLook();lookNote('Not saved yet.')}
+      try{k[p[0]]=await smallPicture(f,p[2]);renderLook();lookNote('Not saved yet.')}
       catch(_){lookNote('Could not use that picture. Choose a PNG or JPG.',true)}
     }});
     $('#em-look-save').onclick=async()=>{
@@ -1675,7 +1700,7 @@ function renderEmail(em){
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
   function loadMsg(d,notes){
     em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
-    if(em.mode==='newsletter')Object.assign(em.nl,emailYpBlank());   // not kept from the message before
+    if(em.mode==='newsletter')Object.assign(em.nl,emailExtras());   // not kept from the message before
     Object.assign(cur(),d.fields||{});
     if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
     Object.assign(em.cal,emailCalBlank(),d.cal||{});

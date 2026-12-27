@@ -739,12 +739,15 @@ async function composeMessage(body, env, deps) {
       subject: body?.subject || '',
       includeJobs: body?.includeJobs !== false,
       includeSpeaker: body?.includeSpeaker !== false,
+      newsHtml: body?.newsHtml || '',
+      photos: usesSes(env) ? [] : body?.photos,
       yp: body?.yp || null,
       now: deps?.now ?? deps?.nowMs,
       event: body?.event,
     },
     deps,
   );
+  if (usesSes(env) && body?.photos?.length) res.notes.push('Photos are left out of email sent through Amazon SES.');
   return { mode: 'newsletter', ...res };
 }
 

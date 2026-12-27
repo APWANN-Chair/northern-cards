@@ -755,7 +755,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   assert.match(formHtml, /Board Only/);
   assert.match(formHtml, /Unregistered for Next Luncheon/);
 
-  for (const id of ['#em-note', '#em-msg-body', '#em-ypPast', '#em-ypNext']) { const el = getEl(id); el.cloneNode = () => ({ innerHTML: el.innerHTML, querySelectorAll: () => [] }); }
+  for (const id of ['#em-note', '#em-msg-body', '#em-ypPast', '#em-ypNext', '#em-newsText']) { const el = getEl(id); el.cloneNode = () => ({ innerHTML: el.innerHTML, querySelectorAll: () => [] }); }
 
   // Preview in Newsletter mode
   getEl('#em-subj').value = 'APWA Northern Nevada Branch news: March 2027';
@@ -774,6 +774,14 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
     includeJobs: true,
   });
 
+  // Branch news is sent only once something is typed in it
+  assert.match(getEl('#em-form').innerHTML, /<details id="em-news" class="af"><summary>Branch news and photos \(optional\)[\s\S]*id="em-photo"/);
+  getEl('#em-newsText').innerHTML = '<p>We raised a lot</p>';
+  getEl('#em-newsText').oninput();
+  await getEl('#em-preview').onclick();
+  assert.equal(JSON.parse(calls.filter(c => c.url === '/api/board/email/preview').pop().init.body).newsHtml, '<p>We raised a lot</p>');
+  getEl('#em-newsText').innerHTML = '';
+  getEl('#em-newsText').oninput();
   // The Young Professionals section is sent only once something is typed in it
   assert.match(getEl('#em-form').innerHTML, /<details id="em-yp" class="af"><summary>Young Professionals \(optional\)[\s\S]*What happened[\s\S]*Coming up/);
   getEl('#em-ypNext').innerHTML = '<p>Trivia Night</p>';
