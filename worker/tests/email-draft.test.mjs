@@ -238,3 +238,13 @@ test('saved messages are shared, replaced by name, and deleted', async () => {
   assert.deepEqual([r.messages[0].data.mode, r.messages[0].by], ['newsletter', 'chapter@gmail.com']);
   assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });
+
+test('test audience drafts go only to the chapter address and leave the jobs unannounced; List Sender messages are listed', async () => {
+  const { post, asked, env } = await setup();
+  const r = await post('draft', { ...NEWS, audience: 'test', sendTo: 'to', expectedCount: 1 });
+  assert.deepEqual([r.status, r.count], [200, 1]);
+  assert.deepEqual(asked.at(-1).bcc, ['chapter@gmail.com']);
+  assert.equal(await env.APWA_KV.get('newsletter:jobs'), null);
+  assert.deepEqual((await post('lstmpl')).files, []);
+  assert.deepEqual([asked.at(-1).op, asked.at(-1).key], ['lstmpl-list', 'k1']);
+});
