@@ -595,7 +595,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   const frame = () => Object.assign(mkEl(), { cloneNode: frame, replaceWith: (n) => elements.set('#em-frame', n) });
   elements.set('#em-frame', frame());
 
-  let audienceCount = 42, draftFails = false, savedMsgs = [];
+  let audienceCount = 42, draftFails = false, savedMsgs = [], olderMsg = null;
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
@@ -627,15 +627,12 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, to: 'chair@apwa.org' }; } };
       }
       if (url === '/api/board/email/saved') {
-        if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
+        if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data: olderMsg || data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
       }
       if (url === '/api/board/email/look') {
         const look = init.body ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, ...look }; } };
-      }
-      if (url === '/api/board/email/lstmpl') {
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, files: [{ name: 'Old <One>', data: { mode: 'adhoc', fields: { subject: 'Imported', html: '<p>Hi</p>' }, cal: { on: true, title: 'T', date: '2027-03-01', reminder: '30' } }, notes: ['Attach again: a.pdf.'] }] }; } };
       }
       if (url === '/api/board/email/draft') {
         return { ok: true, status: 200, redirected: false, async json() { return draftFails ? { ok: false, error: 'busy' } : { ok: true, count: 42, threadId: 'abc123', gmailAccount: 'chair@gmail.com' }; } };
@@ -876,21 +873,22 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   await getEl('#em-msg-del').onclick();
   assert.match(getEl('#em-msgs').innerHTML, /None saved yet/);
 
-  // A List Sender message opens as a new one; the test audience may use To like the board
-  await getEl('#em-lst').onclick();
-  assert.match(getEl('#em-lst-pick').innerHTML, /Old &lt;One&gt;/);
-  getEl('#em-lst-pick').value = '0';
-  getEl('#em-lst-pick').onchange();
-  assert.match(getEl('#em-msg-note').textContent, /^Loaded\..*Attach again: a\.pdf\./);
+  assert.equal(getEl('#em-msg-save').disabled, true);
+
+  // A message saved when only one reminder could be chosen; the test audience may use To like the board
+  olderMsg = { mode: 'adhoc', fields: { subject: 'Older', html: '<p>Hi</p>' }, cal: { on: true, title: 'T', date: '2027-03-01', reminder: '30' } };
+  await getEl('#em-msg-as').onclick();
+  getEl('#em-msgs').value = 'Room change';
+  getEl('#em-msgs').onchange();
+  assert.match(getEl('#em-msg-note').textContent, /^Loaded\..*Check the calendar event's date\./);
   assert.deepEqual((await lastPreview()).event.reminders, ['30'], 'a message saved with one reminder keeps it');
   getEl('#em-cal-on').checked = false;
   getEl('#em-cal-on').onchange();
-  assert.equal(getEl('#em-msg-save').disabled, true);
   getEl('#em-aud').value = 'test';
   getEl('#em-aud').onchange();
   assert.equal(getEl('#em-to-wrap').style.display, 'block');
   sent = await lastPreview();
-  assert.deepEqual([sent.subject, sent.bodyHtml, sent.audience, sent.event], ['Imported', '<p>Hi</p>', 'test', undefined]);
+  assert.deepEqual([sent.subject, sent.bodyHtml, sent.audience, sent.event], ['Older', '<p>Hi</p>', 'test', undefined]);
 });
 
 test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor confirmation', async () => {

@@ -187,6 +187,8 @@ test('calendar event: Reno time in winter and summer, valid .ics, and plain erro
   assert.match(flat, /DTSTART:20270121T193000Z\r\nDTEND:20270121T211500Z\r\nSUMMARY:Board\\; Meeting\\, é\r\n/);
   assert.match(flat, /URL:https:\/\/zoom\.us\/j\/1/);
   assert.match(flat, /TRIGGER:-PT1440M/);
+  const two = icsOf(buildEmailEvent({ ...EVENT, reminders: ['60', '1440'] }, { nowMs: NOW }).attachment);
+  assert.deepEqual(two.match(/TRIGGER:\S+/g), ['TRIGGER:-PT60M', 'TRIGGER:-PT1440M']);
   assert.doesNotMatch(flat, /ATTENDEE|ORGANIZER/);
   assert.match(ev.text, /Thursday, January 21, 2027, 11:30 AM – 1:15 PM Pacific Time/);
   assert.equal(ev.attachment.filename, 'Board Meeting.ics');
@@ -293,14 +295,14 @@ test('saved messages are shared, replaced by name, and deleted', async () => {
   assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });
 
-test('test audience drafts go only to the chapter address and leave the jobs unannounced; List Sender messages are listed', async () => {
+test('test audience drafts go only to the chapter address and leave the jobs unannounced; with no address set there is no audience', async () => {
   const { post, asked, env } = await setup();
   const r = await post('draft', { ...NEWS, audience: 'test', sendTo: 'to', expectedCount: 1 });
   assert.deepEqual([r.status, r.count], [200, 1]);
   assert.deepEqual(asked.at(-1).bcc, ['chapter@gmail.com']);
   assert.equal(await env.APWA_KV.get('newsletter:jobs'), null);
-  assert.deepEqual((await post('lstmpl')).files, []);
-  assert.deepEqual([asked.at(-1).op, asked.at(-1).key], ['lstmpl-list', 'k1']);
+  assert.deepEqual((await resolveAudience('test', '', { CHAIR_EMAIL: 'Chapter@gmail.com' })).map((x) => x.email), ['chapter@gmail.com']);
+  assert.deepEqual(await resolveAudience('test', '', {}), []);
 });
 
 test('the newsletter carries the next talk\'s description and speaker bio unless they are turned off', async () => {

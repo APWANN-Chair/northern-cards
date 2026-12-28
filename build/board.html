@@ -231,7 +231,6 @@ function boardFetch(op,payload){
   if(op==='get')return send(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
   if(op==='hc-get')return send(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='email-saved-list')return send(base+'/email/saved');
-  if(op==='email-lstmpl')return send(base+'/email/lstmpl');
   if(op==='email-look')return send(base+'/email/look');
   if(op==='promo-get')return send(base+'/promo');
   if(op==='li-status')return send(base+'/linkedin');
@@ -1581,8 +1580,7 @@ function renderEmail(em){
     +'<button type="button" id="em-mode-ann" data-emode="adhoc" aria-pressed="'+(em.mode==='adhoc'?'true':'false')+'">Ad-Hoc Announcement</button>'
     +'</div>'
     +'<div class="af"><label class="small" for="em-msgs">Saved messages</label><select id="em-msgs"></select></div>'
-    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button><button type="button" class="act" id="em-lst">Import from List Sender</button></div>'
-    +'<div id="em-lst-wrap" class="af" style="display:none"><label class="small" for="em-lst-pick">List Sender messages in the chapter Drive</label><select id="em-lst-pick"></select></div>'
+    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button></div>'
     +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
     +'<details id="em-look" class="af"><summary>Signature and pictures</summary><div id="em-look-box"></div><p id="em-look-msg" class="small" style="min-height:1.2em"></p></details>'
@@ -1933,7 +1931,7 @@ function renderEmail(em){
     return changeMsg(name,{data:msgData()},'Saved.');
   };
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
-  function loadMsg(d,notes){
+  function loadMsg(d){
     em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
     if(em.mode==='newsletter')Object.assign(em.nl,emailExtras());else em.ann.photos=[];   // not kept from the message before
     Object.assign(cur(),d.fields||{});
@@ -1944,7 +1942,7 @@ function renderEmail(em){
     if(d.cal&&!d.cal.reminders&&d.cal.reminder!=null)em.cal.reminders=d.cal.reminder===''?[]:[d.cal.reminder];   // saved when only one could be chosen
     em.sendTo=d.sendTo==='to'?'to':'bcc';
     renderEmailFields();renderCal();resetPreview(false);
-    msgNote(['Loaded.'].concat(gone?['Choose the luncheon: the one it was saved for is over.']:[],cur().audience==='custom'?['Choose the people again: they are not saved with a message.']:[],em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));
+    msgNote(['Loaded.'].concat(gone?['Choose the luncheon: the one it was saved for is over.']:[],cur().audience==='custom'?['Choose the people again: they are not saved with a message.']:[],em.cal.on?['Check the calendar event\'s date.']:[]).join(' '));
   }
   // Loading a message replaces the text on the page.
   const mayReplace=()=>!em.typed||confirm('Replace the message you are writing? What you typed is not saved.');
@@ -1953,27 +1951,6 @@ function renderEmail(em){
     const m=em.msgs.find(x=>x.name===$('#em-msgs').value);
     em.msgName=m?m.name:'';
     if(m)loadMsg(m.data||{});else msgNote('');
-    renderMsgs();
-  };
-  // List Sender's messages: opened here as a new message; Save as… keeps one on the board.
-  let lst=[];
-  $('#em-lst').onclick=async()=>{
-    const b=$('#em-lst');b.disabled=true;msgNote('Reading the List Sender messages…');
-    try{
-      const r=await call('email-lstmpl');
-      if(!r.ok)throw new Error(r.error||'not read');
-      lst=r.files||[];
-      $('#em-lst-pick').innerHTML='<option value="">'+(lst.length?'Choose a message to import…':'No messages in the folder')+'</option>'+lst.map((f,i)=>'<option value="'+i+'">'+esc(f.name)+'</option>').join('');
-      $('#em-lst-wrap').style.display='block';msgNote('');
-    }catch(e){msgNote('Could not read the List Sender messages: '+plain(e),true)}
-    b.disabled=false;
-  };
-  $('#em-lst-pick').onchange=()=>{
-    const v=$('#em-lst-pick').value,f=v===''?null:lst[Number(v)];
-    if(!f)return;
-    if(!mayReplace()){$('#em-lst-pick').value='';return}
-    em.msgName='';
-    loadMsg(f.data,(f.notes||[]).concat('Choose Save as… to keep it here.'));
     renderMsgs();
   };
   if(!em.msgsLoaded){

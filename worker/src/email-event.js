@@ -1,4 +1,4 @@
-// A calendar event for a message from the board's Email tab, worked the way List Sender does it: an .ics file plus "add to
+// A calendar event for a message from the board's Email tab: an .ics file plus "add to
 // calendar" links. It is a published event, so recipients never see each other's addresses, unless RSVP is on.
 const ZONE = 'America/Los_Angeles';
 const REMINDERS = new Set([0, 15, 30, 60, 120, 1440, 2880, 10080]);

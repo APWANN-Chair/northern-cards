@@ -91,14 +91,6 @@ export function createNewsletterKit(env, deps = {}) {
   return ({ pictures = false, logos = [] } = {}) => post(url, JSON.stringify({ op: 'newsletter-kit', key, pictures, logos }), deps, 'signature');
 }
 
-/** Reads List Sender's saved messages from the chapter's Drive (`op: 'lstmpl-list'`); `null` when it is not set up. */
-export function createTemplateReader(env, deps = {}) {
-  const url = String(env?.CHECKIN_URL || '').trim();
-  const key = String(env?.DRAFT_API_KEY || '').trim();
-  if (!url || !key) return null;
-  return () => post(url, JSON.stringify({ op: 'lstmpl-list', key }), deps, 'templates');
-}
-
 /** Asks the certificate code in the same script (`op: 'cert-*'` in build/certificates.gs); `null` when it is not set up. */
 export function createCertificateDesk(env, deps = {}) {
   const url = String(env?.CHECKIN_URL || '').trim();

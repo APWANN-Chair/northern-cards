@@ -74,7 +74,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
   const gs = loadGs(['checkin.gs'], s.g);
   assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
   assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
-  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'lstmpl-list', 'file-invoice', 'file-logo', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'file-logo', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
@@ -558,17 +558,6 @@ test('newsletter-kit op: signature and pictures from the Newsletter Images folde
   assert.equal(ask({ pictures: true }).headshot.type, 'image/png');
   s.folders[folderId].getFiles = () => { throw new Error('no access'); };
   assert.deepEqual([ask({ pictures: true }).ok, ask({ pictures: true }).signature], [true, '<b>Pat</b>']);
-});
-
-test('lstmpl-list op: Worker key only, reads just the List Sender messages in the templates folder', () => {
-  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'k1', TEMPLATES_FOLDER_ID: 'T1' } });
-  const f = (name, size = 10) => ({ getName: () => name, getSize: () => size, getBlob: () => ({ getDataAsString: () => 'Subject: ' + name }) });
-  const list = [f('Update.lstmpl'), f('notes.pdf'), f('Huge.lstmpl', 300 * 1024)];
-  let i = 0;
-  s.folders.T1 = { getFiles: () => ({ hasNext: () => i < list.length, next: () => list[i++] }) };
-  const gs = loadGs(['checkin.gs'], s.g);
-  assert.deepEqual(post(gs, { op: 'lstmpl-list', key: 'no' }), { ok: false, error: 'key' });
-  assert.deepEqual(post(gs, { op: 'lstmpl-list', key: 'k1' }), { ok: true, files: [{ name: 'Update.lstmpl', text: 'Subject: Update.lstmpl' }] });
 });
 
 test('checkin.gs and certificates.gs share the APWA Check-In project: no name is used twice, and setup() asks for Google Docs', () => {
