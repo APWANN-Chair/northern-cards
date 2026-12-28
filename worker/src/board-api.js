@@ -14,8 +14,9 @@ import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, MEMBER_LINE, 
 import { buildEmailEvent } from './email-event.js';
 import { agendaRequest } from './agenda.js';
 import { certificateRequest } from './certificates.js';
+import { copyEmails, countUncopied, inlinePictures, noteDraft } from './email-copies.js';
 import { emailFiles } from './email-files.js';
-import { changeSavedMessage, listSavedMessages } from './email-saved.js';
+import { changeSavedMessage, listSavedMessages, readMessageCopy } from './email-saved.js';
 import {
   buildVenueEmail,
   getHeadcount,
@@ -666,7 +667,7 @@ async function handlePostEmailPreview(request, env, deps) {
     listId: await listId(recipients),
     subject: composed.subject,
     // The preview frame cannot load cid: pictures, so they are written into the page.
-    html: (composed.inline || []).reduce((h, p) => h.replaceAll(`"cid:${p.cid}"`, () => `"data:${p.type};base64,${p.data}"`), composed.html),
+    html: inlinePictures(composed.html, composed.inline),
     text: composed.text,
     notes: composed.notes || [],
     ...(composed.meta ? { meta: composed.meta } : {}),
@@ -691,8 +692,14 @@ async function handlePostEmailPeople(request, env, deps) {
   }
 }
 
+/** Copies what was just saved to Drive after the answer has gone out; the hourly job picks up anything missed. */
+function copySoon(env, ctx, deps) {
+  if (typeof ctx?.waitUntil !== 'function') return;
+  ctx.waitUntil(copyEmails(env, deps, 3).catch((err) => console.error('Copying an email to Drive failed:', err?.message || err)));
+}
+
 /** Saves the message as one draft in the chapter Gmail with the audience in Bcc. Nothing is sent. */
-async function handlePostEmailDraft(request, env, deps) {
+async function handlePostEmailDraft(request, env, ctx, deps) {
   const body = await request.json().catch(() => null);
   if (!body) return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
   if (!Number.isInteger(body.expectedCount)) return boardJson({ ok: false, error: 'expected_count_required' }, 400);
@@ -742,6 +749,10 @@ async function handlePostEmailDraft(request, env, deps) {
   // Only a newsletter to everyone counts as having announced its jobs. The draft exists either way.
   if (m.mode === 'newsletter' && audience === 'all' && m.jobIds?.length) {
     await markJobsAnnounced(env, m.jobIds, deps.nowMs ?? Date.now()).catch(() => {});
+  }
+  if (audience !== 'test') {
+    await noteDraft(env, m, deps.nowMs ?? Date.now()).catch((err) => console.error('The draft was not noted for Drive:', err?.message || err));
+    copySoon(env, ctx, deps);
   }
   const account = String(env?.CHAIR_EMAIL || '').trim();
   return boardJson({
@@ -935,10 +946,15 @@ async function routeBoardApi(request, env, ctx, deps) {
     return handlePostEmailTest(request, auth, env, deps);
   }
   if (path === '/api/board/email/saved' && request.method === 'GET') {
-    return boardJson(await listSavedMessages(env));
+    return boardJson({ ...(await listSavedMessages(env)), uncopied: await countUncopied(env, deps.nowMs ?? Date.now()) });
   }
   if (path === '/api/board/email/saved' && request.method === 'POST') {
     const res = await changeSavedMessage(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
+    if (res.ok) copySoon(env, ctx, deps);
+    return boardJson(res, res.ok ? 200 : 400);
+  }
+  if (path === '/api/board/email/import' && request.method === 'POST') {
+    const res = readMessageCopy(await request.json().catch(() => null));   // opened in the editor, not saved
     return boardJson(res, res.ok ? 200 : 400);
   }
   if (path === '/api/board/email/look' && request.method === 'GET') {
@@ -956,7 +972,7 @@ async function routeBoardApi(request, env, ctx, deps) {
     return handlePostEmailPeople(request, env, deps);
   }
   if (path === '/api/board/email/draft' && request.method === 'POST') {
-    return handlePostEmailDraft(request, env, deps);
+    return handlePostEmailDraft(request, env, ctx, deps);
   }
   if ((path === '/api/board/stats' || path === '/api/board/stats/export') && request.method === 'GET') {
     return handleStats(request, url, env, deps);

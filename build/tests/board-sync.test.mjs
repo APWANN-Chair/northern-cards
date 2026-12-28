@@ -202,6 +202,13 @@ test('a message being written comes back after the page was closed; an old one d
   b.saved.set('apwa-board-email', JSON.stringify({ at: b.now.t - 1000, mode: 'adhoc', nl: {}, ann: { html: '<p>Hi</p>' }, cal: {}, sendTo: 'bcc' }));
   const em = b.initEmailState();
   assert.deepEqual([em.mode, em.ann.html, em.typed], ['adhoc', '<p>Hi</p>', true]);
+  // Both kinds, each with its own event; the newsletter is still there when the page opens on the announcement
+  const two = load(async () => answer({ ok: true }));
+  two.saved.set('apwa-board-email', JSON.stringify({ at: two.now.t - 1000, mode: 'adhoc', nl: { noteHtml: '<p>News</p>' }, ann: {}, sides: { newsletter: { cal: { on: true, title: 'N' }, sendTo: 'to', msgName: 'Jan' }, adhoc: null } }));
+  const both = two.initEmailState();
+  assert.deepEqual([both.mode, both.typed, both.cal.on, both.sendTo, both.msgName], ['adhoc', false, false, 'bcc', '']);
+  both.mode = 'newsletter';
+  assert.deepEqual([both.nl.noteHtml, both.typed, both.cal.title, both.sendTo, both.msgName], ['<p>News</p>', true, 'N', 'to', 'Jan']);
   const old = load(async () => answer({ ok: true }));
   old.saved.set('apwa-board-email', JSON.stringify({ at: old.now.t - 15 * 86400000, mode: 'adhoc', ann: { html: 'x' } }));
   assert.equal(old.initEmailState().mode, 'newsletter');

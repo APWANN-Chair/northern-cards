@@ -236,7 +236,7 @@ function boardFetch(op,payload){
   if(op==='li-status')return send(base+'/linkedin');
   if(op==='speakers-list')return send(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return send(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-import':'/email/import','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return send(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -315,7 +315,7 @@ function wireNav(){
     e.preventDefault();
     const n=pend().length;
     if(n&&!confirm('You have '+n+' offline check-in'+(n===1?'':'s')+' waiting to sync. Sign out anyway? (Your unsent check-ins will stay queued on this device until you sign back in.)'))return;
-    if((HC_DRAFT||Object.keys(SPK_TYPED).length||(EM&&EM.typed))&&!confirm('Something you typed on the board is not saved. Sign out and lose it?'))return;
+    if((HC_DRAFT||Object.keys(SPK_TYPED).length||(EM&&emailUnsaved(EM)))&&!confirm('Something you typed on the board is not saved. Sign out and lose it?'))return;
     lock();
   };
   document.querySelectorAll('nav a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.t;history.replaceState(null,'','#'+TAB);show()});
@@ -1347,33 +1347,50 @@ function emailRepeats(date){
   return [['','Does not repeat'],['daily','Daily'],['weekdays','Every weekday (Mon-Fri)'],['weekly','Weekly'+(ok?' on '+day:'')],['biweekly','Every 2 weeks'+(ok?' on '+day:'')],
     ['monthnth','Monthly'+(ok?' on the '+(['first','second','third','fourth'][n-1]||'last')+' '+day:' (same weekday)')],['monthday','Monthly'+(ok?' on day '+d.getUTCDate():' (same day number)')],['yearly','Yearly'+(ok?' on '+f({month:'long',day:'numeric'}):'')]];
 }
+const emailSide=()=>({
+  cal:emailCalBlank(),
+  files:[],
+  sendTo:'bcc',   // or 'to', for the board only
+  split:0,   // at most this many on each draft (0 = one draft)
+  people:null,find:'',membersIn:false,membersBusy:false,   // for People I Choose: [{email,name,on,member}]. Kept only while this page is open
+  msgName:'',   // the saved message being changed
+  wasName:'',   // the name an imported message had
+  typed:false   // something is written that is not saved anywhere
+});
+const emailHasText=(em,mode)=>(mode==='newsletter'?[em.nl.noteHtml,em.nl.newsHtml,em.nl.ypPastHtml,em.nl.ypNextHtml]:[em.ann.html]).some(h=>!emailBlankText(h));
+const emailUnsaved=em=>em.sides.newsletter.typed||em.sides.adhoc.typed;
+// Keeps what is not saved on this device, in case the page closes (not pictures or attachments).
+function emailKeep(em){
+  const bit=k=>{const s=em.sides[k];return s.typed?{cal:s.cal,sendTo:s.sendTo,msgName:s.msgName}:null},n=bit('newsletter'),a=bit('adhoc');
+  store(EM_DRAFT,n||a?JSON.stringify({at:Date.now(),mode:em.mode,nl:n?Object.assign({},em.nl,{photos:[]}):{},ann:a?Object.assign({},em.ann,{photos:[]}):{},sides:{newsletter:n,adhoc:a}}):null);
+}
 function initEmailState(){
   if(EM)return EM;
   EM={
     mode:'newsletter',
     nl:Object.assign({subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},emailExtras()),
     ann:{subject:'',html:'',photos:[],audience:'all',eventId:''},
-    people:null,   // for People I Choose: [{email,name,on,member}]. Kept only while this page is open
-    find:'',
     made:{key:'',n:0},   // drafts saved so far for one subject and audience, to warn before making them again
     turn:0,   // goes up with every change, so a slow preview of older text is not used
-    split:0,parts:[],   // at most this many on each draft (0 = one draft); the drafts already saved
-    cal:emailCalBlank(),
-    files:[],
-    sendTo:'bcc',   // or 'to', for the board only
-    msgs:[],msgName:'',
+    parts:[],   // the drafts already saved
+    msgs:[],
     preview:null,
     saved:false,
-    typed:false,   // something is written that is not saved anywhere
     busy:false,
     eventsLoaded:false,
-    events:[]
+    events:[],
+    // The newsletter and the announcement share nothing: em.cal, em.files and the rest are those of the one being shown.
+    sides:{newsletter:emailSide(),adhoc:emailSide()}
   };
+  Object.keys(EM.sides.adhoc).forEach(k=>Object.defineProperty(EM,k,{get(){return this.sides[this.mode][k]},set(v){this.sides[this.mode][k]=v}}));
   try{
     const d=JSON.parse(stored(EM_DRAFT)||'null');
     if(d&&Date.now()-d.at<14*86400000){
-      Object.assign(EM.nl,d.nl);Object.assign(EM.ann,d.ann);Object.assign(EM.cal,d.cal);
-      Object.assign(EM,{mode:d.mode,sendTo:d.sendTo,typed:true,restored:true});
+      Object.assign(EM.nl,d.nl);Object.assign(EM.ann,d.ann);
+      if(d.sides)for(const k of ['newsletter','adhoc']){const s=d.sides[k];if(s){Object.assign(EM.sides[k].cal,s.cal);Object.assign(EM.sides[k],{sendTo:s.sendTo,msgName:s.msgName||'',typed:true})}}
+      EM.mode=d.mode;
+      if(!d.sides){Object.assign(EM.cal,d.cal);EM.sendTo=d.sendTo;['newsletter','adhoc'].forEach(k=>{EM.sides[k].typed=emailHasText(EM,k)})}   // kept before the two were separate
+      EM.restored=true;
     }else if(d)store(EM_DRAFT,null);
   }catch(_){}
   return EM;
@@ -1579,8 +1596,8 @@ function renderEmail(em){
     +'<button type="button" id="em-mode-nl" data-emode="newsletter" aria-pressed="'+(em.mode==='newsletter'?'true':'false')+'">Monthly Newsletter</button>'
     +'<button type="button" id="em-mode-ann" data-emode="adhoc" aria-pressed="'+(em.mode==='adhoc'?'true':'false')+'">Ad-Hoc Announcement</button>'
     +'</div>'
-    +'<div class="af"><label class="small" for="em-msgs">Saved messages</label><select id="em-msgs"></select></div>'
-    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button></div>'
+    +'<div class="af"><label class="small" for="em-msgs" id="em-msgs-l">Saved messages</label><select id="em-msgs"></select></div>'
+    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button><button type="button" class="act" id="em-imp">Import</button><input type="file" id="em-imp-file" accept=".html,.htm" aria-label="Message file to import" style="display:none"></div>'
     +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
     +'<details id="em-look" class="af"><summary>Signature and pictures</summary><div id="em-look-box"></div><p id="em-look-msg" class="small" style="min-height:1.2em"></p></details>'
@@ -1606,7 +1623,6 @@ function renderEmail(em){
   );
 
   const cur=()=>em.mode==='newsletter'?em.nl:em.ann;
-  const hasText=()=>[em.nl.noteHtml,em.nl.newsHtml,em.nl.ypPastHtml,em.nl.ypNextHtml,em.ann.html].some(h=>!emailBlankText(h));
   function updateEmailGates(){
     const hasPrev=Boolean(em.preview);
     const cnt=hasPrev?em.preview.count:0;
@@ -1635,10 +1651,10 @@ function renderEmail(em){
     const f=fr.cloneNode(false);f.srcdoc=em.preview.html;fr.replaceWith(f);
     const pm=$('#em-prev-msg');pm.className='small';pm.textContent=em.preview.note;
   }
-  // Every change comes through here. What was typed is kept on this device in case the page closes (not pictures or attachments).
+  // Every change comes through here.
   function resetPreview(typed){
-    em.typed=typed!==false&&hasText();
-    store(EM_DRAFT,em.typed?JSON.stringify({at:Date.now(),mode:em.mode,nl:Object.assign({},em.nl,{photos:[]}),ann:Object.assign({},em.ann,{photos:[]}),cal:em.cal,sendTo:em.sendTo}):null);
+    em.typed=typed!==false&&emailHasText(em,em.mode);
+    emailKeep(em);
     em.preview=null;em.turn++;
     em.saved=false;em.parts=[];
     const fr=$('#em-frame');if(fr)fr.srcdoc='';
@@ -1674,27 +1690,29 @@ function renderEmail(em){
     $('#em-pick-count').textContent=on.length+' of '+all.length+' chosen'+(hidden?' ('+hidden+' hidden by the search)':'')+(others&&em.membersIn?'. '+others+(others===1?' is':' are')+' not on the listserv: check that they did not ask to leave it':'')+'.';
     $('#em-pick-list').innerHTML=shown.slice(0,300).map(p=>'<label class="chk" style="padding:4px 0"><input type="checkbox" data-mail="'+esc(p.email)+'"'+(p.on?' checked':'')+'> <span style="overflow-wrap:anywhere">'+(p.name?'<b>'+esc(p.name)+'</b> ':'')+esc(p.email)+'</span></label>').join('')+(shown.length>300?'<p class="small">'+(shown.length-300)+' more: search to see them.</p>':'');
   }
-  function addPeople(list,on,member){
-    em.people=em.people||[];
-    const have=new Map(em.people.map(p=>[p.email,p]));let added=0;
+  function addPeople(list,on,member,s){
+    s=s||em.sides[em.mode];
+    s.people=s.people||[];
+    const have=new Map(s.people.map(p=>[p.email,p]));let added=0;
     for(const p of list){
       const old=have.get(p.email);
       if(old){if(on)old.on=true;if(member)old.member=true;old.name=old.name||p.name;continue}
-      const x={email:p.email,name:p.name||'',on,member};have.set(p.email,x);em.people.push(x);added++;
+      const x={email:p.email,name:p.name||'',on,member};have.set(p.email,x);s.people.push(x);added++;
     }
-    em.people.sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email));
+    s.people.sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email));
     return added;
   }
   async function loadMembers(){
-    if(em.membersIn||em.membersBusy)return;
-    em.membersBusy=true;pickNote('Loading the members list…');
+    const s=em.sides[em.mode],here=()=>em.sides[em.mode]===s&&cur().audience==='custom';
+    if(s.membersIn||s.membersBusy)return;
+    s.membersBusy=true;pickNote('Loading the members list…');
     try{
       const r=await call('email-people',{audience:'all'});
       if(!r.ok)throw new Error(r.error||'not read');
-      addPeople(r.people||[],false,true);em.membersIn=true;
-      if(cur().audience==='custom'){drawPeople();pickNote('')}
-    }catch(e){if(cur().audience==='custom')pickNote('Could not load the members list: '+plain(e)+' Choose the audience again to retry.',true)}
-    em.membersBusy=false;
+      addPeople(r.people||[],false,true,s);s.membersIn=true;
+      if(here()){drawPeople();pickNote('')}
+    }catch(e){if(here())pickNote('Could not load the members list: '+plain(e)+' Choose the audience again to retry.',true)}
+    s.membersBusy=false;
   }
   function takeRows(sheets,from,hidden){
     const best={people:[],same:0,bad:[]},used=[],have=new Set();
@@ -1724,15 +1742,15 @@ function renderEmail(em){
     $('#em-pick-all').onclick=tick(true);$('#em-pick-none').onclick=tick(false);
     $('#em-pick-add').onclick=()=>{const t=$('#em-pick-text');takeRows([{name:'',rows:t.value.split(/\n+/).map(l=>[l])}],'the pasted text');if(!/\berr\b/.test($('#em-pick-msg').className))t.value=''};
     $('#em-pick-file').onchange=async()=>{
-      const el=$('#em-pick-file'),f=(el.files||[])[0];if(!f)return;
+      const el=$('#em-pick-file'),f=(el.files||[])[0],s=em.sides[em.mode];if(!f)return;
       pickNote('Reading '+f.name+'…');
       try{
         if(f.size>10*1048576)throw new Error('the file is over 10 MB');
         const buf=await f.arrayBuffer();let sheets,hidden=0;
         if(/\.xlsx$/i.test(f.name))({sheets,hidden}=await xlsxSheets(buf));
         else{let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(_){t=new TextDecoder('windows-1252').decode(buf)}sheets=[{name:'',rows:textRows(t)}]}
-        if(cur().audience==='custom')takeRows(sheets,f.name,hidden);
-      }catch(e){pickNote('Could not read '+f.name+': '+plain(e),true)}
+        if(em.sides[em.mode]===s&&cur().audience==='custom')takeRows(sheets,f.name,hidden);
+      }catch(e){if(em.sides[em.mode]===s&&cur().audience==='custom')pickNote('Could not read '+f.name+': '+plain(e),true)}
       el.value='';
     };
     drawPeople();loadMembers();
@@ -1851,17 +1869,18 @@ function renderEmail(em){
   }
   $('#em-files').onclick=e=>{const i=e.target.dataset.file;if(i==null)return;em.files.splice(Number(i),1);em.saved=false;renderFiles();updateEmailGates()};
   $('#em-file').onchange=async()=>{
-    const el=$('#em-file'),left=[];
+    const el=$('#em-file'),left=[],s=em.sides[em.mode];
     for(const f of Array.from(el.files||[])){
       if(!/\.(pdf|docx|xlsx|pptx|png|jpe?g|gif|csv|txt)$/i.test(f.name)){left.push(f.name+' is not a type that can be attached');continue}
-      if(em.files.length>=10){left.push(f.name+' was left out: 10 files at most');continue}
-      if(em.files.reduce((n,x)=>n+x.size,0)+f.size>EMAIL_MAX_MB*1048576){left.push(f.name+' goes over '+EMAIL_MAX_MB+' MB. Link to it instead');continue}
+      if(s.files.length>=10){left.push(f.name+' was left out: 10 files at most');continue}
+      if(s.files.reduce((n,x)=>n+x.size,0)+f.size>EMAIL_MAX_MB*1048576){left.push(f.name+' goes over '+EMAIL_MAX_MB+' MB. Link to it instead');continue}
       try{
         const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result));r.onerror=no;r.readAsDataURL(f)});
-        em.files.push({name:f.name,size:f.size,data:url.slice(url.indexOf(',')+1)});
+        s.files.push({name:f.name,size:f.size,data:url.slice(url.indexOf(',')+1)});
       }catch(_){left.push(f.name+' could not be read')}
     }
-    el.value='';em.saved=false;
+    el.value='';if(em.sides[em.mode]!==s)return;
+    em.saved=false;
     renderFiles(left.length?left.join('. ')+'.':'');updateEmailGates();
   };
   const withFiles=()=>em.files.length?{files:em.files.map(f=>({name:f.name,data:f.data}))}:{};
@@ -1908,26 +1927,31 @@ function renderEmail(em){
 
   // Saved messages, shared by the officers
   function msgNote(t,bad){const n=$('#em-msg-note');n.className='small'+(bad?' err':'');n.textContent=t}
+  const isMine=m=>((m.data||{}).mode==='adhoc'?'adhoc':'newsletter')===em.mode;   // each type has its own list
   function renderMsgs(){
-    $('#em-msgs').innerHTML='<option value="">'+(em.msgs.length?'Choose a saved message…':'None saved yet')+'</option>'+em.msgs.map(m=>'<option value="'+esc(m.name)+'"'+(m.name===em.msgName?' selected':'')+'>'+esc(m.name)+'</option>').join('');
+    const mine=em.msgs.filter(isMine),what=em.mode==='adhoc'?'announcement':'newsletter';
+    $('#em-msgs-l').textContent='Saved '+what+'s';
+    $('#em-msgs').innerHTML='<option value="">'+(mine.length?'Choose a saved '+what+'…':'None saved yet')+'</option>'+mine.map(m=>'<option value="'+esc(m.name)+'"'+(m.name===em.msgName?' selected':'')+'>'+esc(m.name)+'</option>').join('');
     $('#em-msg-save').disabled=$('#em-msg-del').disabled=!em.msgName;
   }
   async function changeMsg(name,body,done){
+    const s=em.sides[em.mode],turn=em.turn;
     msgNote('Saving…');
     try{
       const res=await call('email-saved',Object.assign({name},body));
       if(!res.ok)throw new Error(res.error||'not saved');
-      em.msgs=res.messages||[];em.msgName=body.remove?'':res.name;
-      if(!body.remove){em.typed=false;store(EM_DRAFT,null)}
+      em.msgs=res.messages||[];s.msgName=body.remove?'':res.name;s.wasName='';
+      if(!body.remove&&em.turn===turn)s.typed=false;   // something typed meanwhile is still unsaved
+      emailKeep(em);
       renderMsgs();msgNote(done);
     }catch(e){msgNote('Could not save the change: '+plain(e),true)}
   }
   const msgData=()=>({mode:em.mode,fields:Object.assign({},cur()),cal:Object.assign({},em.cal),sendTo:em.sendTo});
   $('#em-msg-save').onclick=()=>em.msgName&&changeMsg(em.msgName,{data:msgData()},'Saved.');
   $('#em-msg-as').onclick=()=>{
-    const name=String(prompt('Save this message as:',em.msgName||cur().subject||'')||'').trim();
+    const name=String(prompt('Save this message as:',em.msgName||em.wasName||cur().subject||'')||'').trim();
     if(!name)return;
-    if(em.msgs.some(m=>m.name===name)&&!confirm('Replace the saved message "'+name+'"?'))return;
+    if(em.msgs.some(m=>m.name===name&&isMine(m))&&!confirm('Replace the saved message "'+name+'"?'))return;
     return changeMsg(name,{data:msgData()},'Saved.');
   };
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
@@ -1948,18 +1972,44 @@ function renderEmail(em){
   const mayReplace=()=>!em.typed||confirm('Replace the message you are writing? What you typed is not saved.');
   $('#em-msgs').onchange=()=>{
     if($('#em-msgs').value&&!mayReplace()){renderMsgs();return}
-    const m=em.msgs.find(x=>x.name===$('#em-msgs').value);
-    em.msgName=m?m.name:'';
+    const m=em.msgs.find(x=>x.name===$('#em-msgs').value&&isMine(x));
+    em.msgName=m?m.name:'';em.wasName='';
     if(m)loadMsg(m.data||{});else msgNote('');
     renderMsgs();
   };
+  // A saved message's web page from the chapter Drive opens as a new message; Save as… keeps it on the board.
+  $('#em-imp').onclick=()=>$('#em-imp-file').click();
+  $('#em-imp-file').onchange=async()=>{
+    const el=$('#em-imp-file'),f=(el.files||[])[0];if(!f)return;
+    msgNote('Reading '+f.name+'…');
+    try{
+      const kept=/<script type="application\/json" id="board-message">([\s\S]*?)<\/script>\s*$/.exec(await f.text());
+      if(!kept)throw new Error('it is not a saved message. Choose a web page (.html) from Newsletters or Ad-Hoc Templates in Drive. PDFs, and pages whose name starts with a date, are only for reading.');
+      const r=await call('email-import',JSON.parse(kept[1]));
+      if(!r.ok)throw new Error(r.error||'not read');
+      showMode(r.data.mode);
+      if(mayReplace()){
+        em.msgName='';em.wasName=r.name;
+        loadMsg(r.data);renderMsgs();resetPreview();   // not saved yet
+        const n=$('#em-msg-note');n.textContent+=' Choose Save as… to keep it here. Add any attachments again.';
+      }else msgNote('');
+    }catch(e){msgNote('Could not import '+f.name+': '+plain(e),true)}
+    el.value='';
+  };
   if(!em.msgsLoaded){
     em.msgsLoaded=true;
-    call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs()}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
+    call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs();if(r.uncopied)msgNote((r.uncopied===1?'1 saved message has':r.uncopied+' saved messages have')+' no copy in Google Drive yet. If this stays, tell the branch chair.')}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
   }
 
-  $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();renderBoardOnly();resetPreview(em.typed)};
-  $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();renderBoardOnly();resetPreview(em.typed)};
+  const showMode=mode=>{
+    if(em.mode===mode)return;
+    em.mode=mode;
+    renderEmailFields();renderCal();renderFiles();renderMsgs();msgNote('');
+    $('#em-split').value=em.split||'';
+    resetPreview(em.typed);
+  };
+  $('#em-mode-nl').onclick=()=>showMode('newsletter');
+  $('#em-mode-ann').onclick=()=>showMode('adhoc');
   $('#em-preview').onclick=async()=>{
     const c=cur(),pm=$('#em-prev-msg');
     if(!String(c.subject||'').trim()){pm.className='small err';pm.textContent='Enter a subject before previewing.';return}
@@ -2022,7 +2072,7 @@ function renderEmail(em){
         if(!res.ok)throw new Error(res.error||'Draft not saved');
         parts.push(res);em.made.n++;
       }
-      if(em.parts===parts){em.typed=false;store(EM_DRAFT,null);em.saved=true}   // a change or a new preview allows another one
+      if(em.parts===parts){em.typed=false;emailKeep(em);em.saved=true}   // a change or a new preview allows another one
       const res=parts[0],notes=res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'';
       sm.className='small';
       sm.innerHTML=n>1
