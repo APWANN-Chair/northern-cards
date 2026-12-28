@@ -1,0 +1,23 @@
+name: Watch the site
+
+# Once a day, from outside: does the site answer, and is the hourly update from Square still running? A failure makes
+# GitHub email whoever last changed the schedule line below.
+on:
+  schedule:
+    - cron: "40 15 * * *"   # 7:40 or 8:40 AM in Reno
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The site answers
+        run: curl -fsS --retry 4 --retry-delay 30 --retry-all-errors -o /dev/null https://apwann.org/
+      - name: Registrations are up to date
+        run: |
+          if ! curl -fsS --retry 4 --retry-delay 30 --retry-all-errors https://apwann.org/api/health; then
+            echo "::error::The hourly update from Square is not running. See Things that stop quietly in HANDOFF.md."
+            exit 1
+          fi

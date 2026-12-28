@@ -1,0 +1,21 @@
+name: Tests
+
+# Shows a green or red check on every pull request, before anything is merged. Merging to main publishes the site.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: build/package-lock.json
+      - run: bash build/check.sh

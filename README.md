@@ -4,7 +4,7 @@ A digital business card for each Northern Branch officer (APWA Nevada Chapter, 2
 
 ## What is in the package
 
-- **Card web page:** the cards as one web page, with a tab for each officer, hosted on GitHub Pages. Officers open it on their phone and add it to the home screen. The source file is `index.html`.
+- **Card web page:** the cards as one web page, with a tab for each officer, hosted on Cloudflare. Officers open it on their phone and add it to the home screen. The source file is `index.html`.
 - **Card images (PNG):** one per officer, named `APWA_Card_First_Last.png`. These are a backup for anyone who cannot open the link.
 
 **Card web address:** https://apwann.org/
@@ -46,17 +46,17 @@ Names to add: `#randall-rice`, `#kelly-dustin`, `#rachel-cave`, `#mike-wilhelm`,
 
 ## Next branch event
 
-Below the card is a box with the next branch event, with a countdown ("In 8 days", "Tomorrow", "Happening now") from the Square Online site (https://apwa-northern-nevada.square.site), with **Register** and **Add to calendar** buttons. It updates by itself once a day. When an event is over, the box moves on to the next one, and it hides when nothing is scheduled. To add an event, create it in Square Online as usual.
+Below the card is a box with the next branch event, with a countdown ("In 8 days", "Tomorrow", "Happening now") from the Square Online site (https://apwa-northern-nevada.square.site), with **Register** and **Add to calendar** buttons. It updates by itself every hour. When an event is over, the box moves on to the next one, and it hides when nothing is scheduled. To add an event, create it in Square Online as usual.
 
 ## Register QR code
 
-Under the event box is a green **Register for the next luncheon** QR code. The same image is `Register_QR_NorthernBranch.png`, which can go on slides, flyers, or table tents. It opens https://apwann.org/register/, and that page forwards to the registration page of the next upcoming event on Square Online. The daily rebuild keeps it pointing at the right event, so the QR code never needs to change or be reprinted. Scans are counted in GoatCounter as `event/register-qr`.
+Under the event box is a green **Register for the next luncheon** QR code. The same image is `Register_QR_NorthernBranch.png`, which can go on slides, flyers, or table tents. It opens https://apwann.org/register/, and that page forwards to the registration page of the next upcoming event on Square Online. The hourly rebuild keeps it pointing at the right event, so the QR code never needs to change or be reprinted. Scans are counted in GoatCounter as `event/register-qr`.
 
 To recreate the image (only if the design should change): `cd build && node make-register-qr.mjs`.
 
 ## Luncheon table tents
 
-For every upcoming event, a printable table tent is made automatically at https://apwann.org/table-tents/. Each one is a single letter page that folds in half along the dashed line, with the event name, date, and place on both sides, plus four QR codes: **Register for next month** (green), **Join the listserv** (navy), **Sponsor a luncheon** (red) and **How was lunch?** (teal, the feedback page). Confirmed and paid sponsors of that luncheon are listed along the bottom as "Thank you to our sponsors" (from the Sponsors List Sheet). Print at actual size. New tents appear within a day of adding an event in Square Online, and past ones are removed. Every QR code is checked before a tent is published.
+For every upcoming event, a printable table tent is made automatically at https://apwann.org/table-tents/. Each one is a single letter page that folds in half along the dashed line, with the event name, date, and place on both sides, plus four QR codes: **Register for next month** (green), **Join the listserv** (navy), **Sponsor a luncheon** (red) and **How was lunch?** (teal, the feedback page). Confirmed and paid sponsors of that luncheon are listed along the bottom as "Thank you to our sponsors" (from the Sponsors List Sheet). Print at actual size. New tents appear within about an hour of adding an event in Square Online, and past ones are removed. Every QR code is checked before a tent is published.
 
 The green code skips any event that has already started. So at a luncheon, scanning it opens registration for the following one.
 
@@ -130,7 +130,7 @@ The **Join the listserv** QR code and https://apwann.org/join/ let people join o
 
 The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apwann.org/sponsor/. People give their name, company, email, phone (optional), the luncheon they are interested in, and a message.
 
-- **Each inquiry** becomes a row on the **Sponsors** tab of the **Sponsors List** Google Sheet (Status **Inquiry**) and an email to the sponsor contact, who replies to the sponsor directly (Reply goes to the sponsor). The sponsor contact is the script property `SPONSOR_EMAIL` in the **APWA Check-In** project (Project Settings > Script properties); without it, Frankie Vigil's address is used. The Sponsors List Sheet is separate from Luncheon Registration so it can be shared with the sponsor contact (as an editor) without sharing registrations or feedback. Its ID is `SPONSORS_SHEET_ID` in `checkin.gs` and `CERT_SPONSORS_SHEET_ID` in `certificates.gs`; a test checks they match.
+- **Each inquiry** becomes a row on the **Sponsors** tab of the **Sponsors List** Google Sheet (Status **Inquiry**) and an email to the sponsor contact, who replies to the sponsor directly (Reply goes to the sponsor). The sponsor contact is the script property `SPONSOR_EMAIL` in the **APWA Check-In** project (Project Settings > Script properties); without it, Frankie Vigil's address is used. The Sponsors List Sheet is separate from Luncheon Registration so it can be shared with the sponsor contact (as an editor) without sharing registrations or feedback. Its ID is `SPONSORS_SHEET_ID` in `checkin.gs` and in `worker/wrangler.toml`; a test checks they match.
 - **Corrections:** a second inquiry from the same address within 10 minutes updates the row for the same luncheon (while its Status is Inquiry) and adds a row for any other; the sponsor contact is told. If the email to the contact fails, the row's Notes say **Sponsor contact was not emailed**.
 - **Months:** the form offers every luncheon month through `fiscal_year_end` in `officers.yml`, skipping `no_luncheon_months` (April, August, September), even before the event is on Square, and always at least the next 6 luncheons. A luncheon leaves the form once it is over. A sponsor can choose up to 2. Each month is its own row. Rows for a month without an event use the Event ID `m` + year + month (for example `m202705`); once the Square event for that month exists, table tents and the newsletter match those sponsors to it by themselves. Change `fiscal_year_end` each year.
 - **Move Status along by hand:** Inquiry > Confirmed > Paid > Thanked (or Declined). On the board's Sponsors tab, set the Amount and pick the **Luncheon** to move a sponsor or place a blank inquiry; both save by themselves. (In the Sheet itself, change both Luncheon and **Event ID**.)

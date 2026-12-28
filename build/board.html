@@ -767,6 +767,7 @@ function showAttendees(){
   const types=[...new Set(evs.flatMap(function(e){return e.rows.map(function(r){return r.type})}).filter(Boolean))].sort();
   const upd=new Date(ATT.squareAt||ATT.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   page('<article class="card att'+(ATT.sample?' sample':'')+'"><div class="role">Board only · '+(ATT.squareAt?'Square last updated ':'List updated ')+esc(upd)+'</div><h1>Attendees</h1>'
+    +(ATT.squareAt&&Date.now()-Date.parse(ATT.squareAt)>3*3600e3&&navigator.onLine!==false?'<div class="notice">Registrations have not updated from Square since '+esc(upd)+'. Newer ones may be missing.</div>':'')
     +(evs.length?'':'<p class="addr">No upcoming events.</p>')
     +'<div class="af"><select id="ae" aria-label="Event">'+evs.map(function(e){return '<option value="'+esc(e.id)+'"'+(e.id===sel?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>'}).join('')+'</select>'
     +'<input type="search" id="aq" placeholder="Search names, email, dietary" aria-label="Search">'

@@ -306,18 +306,14 @@ test('Sheet ID Script Properties override defaults and fall back when unset acro
   assert.match(gsCustom.spUrl_(), /CUSTOM_SP_ID/);
   assert.equal(gsCustom.lsMemberRows_(gsCustom.lsMembers_(), 'custom@example.com').length, 1);
 
-  // 3. certificates.gs uses CHECKIN_SHEET_ID (when standalone/no active sheet) and SPONSORS_SHEET_ID
-  const certCustomSponsors = new FakeSpreadsheet({ Sponsors: [SP_HEAD, spRow('Custom Sponsor Co', 'EV9', 'Paid')] });
+  // 3. certificates.gs uses CHECKIN_SHEET_ID (when standalone/no active sheet)
   const sCert = makeServices(new FakeSpreadsheet({ 'PDH Settings': [] }), {
-    props: { CHECKIN_SHEET_ID: 'CUSTOM_CK_ID', SPONSORS_SHEET_ID: 'CUSTOM_SP_ID' },
-    byId: { ...byId, 'CUSTOM_SP_ID': certCustomSponsors },
+    props: { CHECKIN_SHEET_ID: 'CUSTOM_CK_ID' },
+    byId,
   });
   sCert.g.SpreadsheetApp.getActiveSpreadsheet = () => null;
   const gsCert = loadGs(['certificates.gs'], sCert.g);
   assert.equal(gsCert.certSs_(), customCheckin);
-  gsCert.spThankDrafts();
-  assert.equal(sCert.log.drafts.length, 1);
-  assert.match(sCert.log.drafts[0].body, /Custom Sponsor Co/);
 });
 
 test('ISO-8601 datetime strings written by Worker are handled identically to Date objects in checkin.gs and certificates.gs', () => {

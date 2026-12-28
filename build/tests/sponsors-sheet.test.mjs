@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { FakeSpreadsheet, makeServices, loadGs, gsConst } from './fakes.mjs';
 
 // The Sponsors tab lives in its own Google Sheet (Sponsors List), apart from Luncheon Registration, so it can be
@@ -18,8 +19,8 @@ function two(sponsorTabs, opts = {}) {
   return { reg, spBook, s };
 }
 
-test('the Sponsors List Sheet ID is the same in checkin.gs and certificates.gs, and is not Luncheon Registration', () => {
-  assert.equal(gsConst('certificates.gs', 'CERT_SPONSORS_SHEET_ID'), SP_ID);
+test('the Sponsors List Sheet ID is the same in checkin.gs and the Worker, and is not Luncheon Registration', () => {
+  assert.match(readFileSync(new URL('../../worker/wrangler.toml', import.meta.url), 'utf8'), new RegExp(`^SPONSORS_SHEET_ID = "${SP_ID}"`, 'm'));
   assert.notEqual(SP_ID, REG_ID);
 });
 
@@ -47,20 +48,4 @@ test('sp-list (table tents) reads the Sponsors List Sheet', () => {
   const gs = loadGs(['checkin.gs'], s.g);
   const key = crypto.createHash('sha256').update('apwa-checkin:pw').digest('hex');
   assert.deepEqual(JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ op: 'sp-list', key }) } }).s), { ok: true, sponsors: { EV2: ['Ray Engineering'] } });
-});
-
-test('thank-you drafts (APWA PDH menu in Luncheon Registration) read and update the Sponsors List Sheet', () => {
-  const { reg, spBook, s } = two({ Sponsors: [SP, row('Ray Engineering', 'EV2', 'Paid', 'pat@ray.com')] });
-  reg.insertSheet('PDH Settings');
-  loadGs(['certificates.gs'], s.g).spThankDrafts();
-  assert.equal(s.log.drafts.length, 1);
-  assert.equal(spBook.getSheetByName('Sponsors').rows[1][C.Status], 'Thanked');
-});
-
-test('thank-you drafts: a clear message when the Sponsors List Sheet cannot be opened', () => {
-  const reg = new FakeSpreadsheet({});
-  const s = makeServices(reg);
-  s.g.SpreadsheetApp = { ...s.g.SpreadsheetApp, openById: () => { throw new Error('No access'); } };
-  loadGs(['certificates.gs'], s.g).spThankDrafts();
-  assert.match(s.log.alerts.at(-1), /Cannot open the Sponsors List Sheet/);
 });

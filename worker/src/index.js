@@ -21,6 +21,17 @@ function withDefaultDeps(env, deps = {}) {
   return { ...deps, sendEmail: createEmailer(env, deps) };
 }
 
+const LATE_MS = 3 * 3600e3;   // the update from Square runs hourly; one missed hour mends itself
+
+/** Answers 503 when the hourly update from Square has not finished lately, so the daily check (.github/workflows/watch.yml) notices. */
+async function health(env, deps = {}) {
+  const base = { service: 'apwa-nn-api', env: env?.SQUARE_ENV || 'production' };
+  if (!env?.APWA_KV) return jsonResponse({ ok: true, ...base });
+  const last = await env.APWA_KV.get('reconcile:last', 'json').catch(() => null);
+  const ok = (deps.nowMs ?? Date.now()) - Date.parse(last?.at || '') < LATE_MS;   // false when there is no date
+  return jsonResponse({ ok, ...base, squareAt: last?.at || '' }, ok ? 200 : 503);
+}
+
 async function proxyJobs(request, env, deps = {}) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
@@ -65,11 +76,7 @@ export function createHandler(deps = {}) {
       const effectiveDeps = withDefaultDeps(env, deps);
 
       if (path === '/api/health' && request.method === 'GET') {
-        return jsonResponse({
-          ok: true,
-          service: 'apwa-nn-api',
-          env: env?.SQUARE_ENV || 'production',
-        });
+        return health(env, deps);
       }
 
       if (path === '/api/webhooks/square') {

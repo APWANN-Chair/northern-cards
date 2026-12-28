@@ -483,6 +483,18 @@ officers:
   assert.equal(realEmails.length >= 9, true);
 });
 
+test('/api/health says when the hourly update from Square has stopped, and nothing private', async () => {
+  const env = { APWA_KV: createMemoryKV() };
+  const ask = async (at) => {
+    if (at) await env.APWA_KV.put('reconcile:last', JSON.stringify({ ok: true, at, admittedOrders: 31 }));
+    const res = await createHandler({ nowMs: Date.parse('2027-01-20T18:00:00Z') }).fetch(new Request('https://apwann.org/api/health'), env);
+    return [res.status, await res.json()];
+  };
+  assert.equal((await ask())[0], 503, 'never updated');
+  assert.deepEqual(await ask('2027-01-20T16:15:00Z'), [200, { ok: true, service: 'apwa-nn-api', env: 'production', squareAt: '2027-01-20T16:15:00Z' }]);
+  assert.deepEqual((await ask('2027-01-20T14:15:00Z')).map((x) => x.ok ?? x), [503, false]);
+});
+
 test('/api/health and /jobs proxy work as expected', async () => {
   const proxiedUrls = [];
   const handler = createHandler({
