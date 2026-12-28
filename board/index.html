@@ -89,7 +89,9 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 .seg button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
 button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ed-bar{display:flex;flex-wrap:wrap;gap:6px}.ed-bar button{font:inherit;font-size:14px;min-width:36px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--chipfg);cursor:pointer}
-.ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:var(--muted)}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:var(--navy);border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
+dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
+.ed-cols{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}.ed-cols[hidden]{display:none}.ed-bar .ed-cols button:not(.ed-sw){background:#fff;color:#14233F}.ed-bar .ed-cols .ed-sw{width:36px;height:32px;padding:0}
+.ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#14233F;font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:#5A6882}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:#1B3A6B;border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
 #em-look-sig-bar button:not([data-ed="link"]){display:none}#em-look-sig{min-height:110px}
 .mos{display:flex;flex-wrap:wrap;gap:6px 14px}
 .email-frame{width:100%;height:75vh;min-height:360px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:8px}
@@ -1334,7 +1336,7 @@ const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep pri
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
 const EM_DRAFT='apwa-board-email';   // removed on Sign out with the other board copies
-const emailExtras=()=>({newsHtml:'',photos:[],ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
+const emailExtras=()=>({newsHtml:'',photos:[],banner:null,ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
 const EMAIL_MAX_PHOTOS=4;
 const EMAIL_MAX_MB=10;
 const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
@@ -1357,19 +1359,22 @@ const emailSide=()=>({
   wasName:'',   // the name an imported message had
   typed:false   // something is written that is not saved anywhere
 });
-const emailHasText=(em,mode)=>(mode==='newsletter'?[em.nl.noteHtml,em.nl.newsHtml,em.nl.ypPastHtml,em.nl.ypNextHtml]:[em.ann.html]).some(h=>!emailBlankText(h));
+const emailHasText=(em,mode)=>(mode==='newsletter'?[em.nl.noteHtml,em.nl.newsHtml,em.nl.ypPastHtml,em.nl.ypNextHtml,esc((em.nl.banner||{}).text||'')]:[em.ann.html,esc((em.ann.banner||{}).text||'')]).some(h=>!emailBlankText(h));
 const emailUnsaved=em=>em.sides.newsletter.typed||em.sides.adhoc.typed;
 // Keeps what is not saved on this device, in case the page closes (not pictures or attachments).
 function emailKeep(em){
   const bit=k=>{const s=em.sides[k];return s.typed?{cal:s.cal,sendTo:s.sendTo,msgName:s.msgName}:null},n=bit('newsletter'),a=bit('adhoc');
-  store(EM_DRAFT,n||a?JSON.stringify({at:Date.now(),mode:em.mode,nl:n?Object.assign({},em.nl,{photos:[]}):{},ann:a?Object.assign({},em.ann,{photos:[]}):{},sides:{newsletter:n,adhoc:a}}):null);
+  if(!n&&!a){store(EM_DRAFT,null);return}
+  const text=gif=>{const f=x=>Object.assign({},x,{photos:[]},x.banner&&!gif?{banner:Object.assign({},x.banner,{data:''})}:{});return JSON.stringify({at:Date.now(),mode:em.mode,nl:n?f(em.nl):{},ann:a?f(em.ann):{},sides:{newsletter:n,adhoc:a}})};
+  const all=text(true);store(EM_DRAFT,all);
+  if((em.nl.banner||em.ann.banner)&&stored(EM_DRAFT)!==all)store(EM_DRAFT,text(false));   // no room for the headline picture: the words matter more
 }
 function initEmailState(){
   if(EM)return EM;
   EM={
     mode:'newsletter',
     nl:Object.assign({subject:'APWA Northern Nevada Branch news: '+defaultNewsletterMonth(),noteHtml:'',includeJobs:true,includeSpeaker:true,audience:'all',eventId:''},emailExtras()),
-    ann:{subject:'',html:'',photos:[],audience:'all',eventId:''},
+    ann:{subject:'',html:'',photos:[],banner:null,audience:'all',eventId:''},
     made:{key:'',n:0},   // drafts saved so far for one subject and audience, to warn before making them again
     turn:0,   // goes up with every change, so a slow preview of older text is not used
     parts:[],   // the drafts already saved
@@ -1421,6 +1426,7 @@ function emailPayload(em){
     }
   }
   if(board&&em.sendTo==='to')payload.sendTo='to';
+  if(cur.banner&&cur.banner.data)payload.banner={text:cur.banner.text,data:cur.banner.data};
   if(em.mode==='newsletter'){
     payload.chairNoteHtml=emailBlankText(cur.noteHtml)?'':cur.noteHtml;
     payload.includeJobs=Boolean(cur.includeJobs);
@@ -1547,11 +1553,47 @@ function peopleFrom(rows){
   }
   return {people:[...people.values()],same,bad};
 }
-// A small formatting editor. The Worker keeps only plain formatting tags.
-const ED_BTNS=[['bold','<b>B</b>','Bold'],['italic','<i>I</i>','Italic'],['underline','<u>U</u>','Underline'],['h2','Heading','Heading'],['p','Text','Normal text'],['insertUnorderedList','• List','Bullets'],['insertOrderedList','1. List','Numbers'],['blockquote','Quote','Quote'],['insertHorizontalRule','Line','Dividing line'],['link','Link','Link']];
+const letters=s=>typeof Intl!=='undefined'&&Intl.Segmenter?[...new Intl.Segmenter('en',{granularity:'grapheme'}).segment(s)].map(x=>x.segment):[...s];
+// A small formatting editor. The Worker keeps only plain formatting tags and text colors.
+// Dark enough to read on the email's white.
+const ED_COLORS=[['#1B3A6B','Navy'],['#0A6F8A','Teal'],['#C23A12','Orange'],['#1B7A46','Green'],['#B3261E','Red'],['#6B3FA0','Purple']];
+const ED_MIXES={rainbow:['#C62828','#B34700','#8A6100','#1B7A46','#1565C0','#6B3FA0'],chapter:['#1B3A6B','#0A6F8A','#C23A12']};
+const ED_MIX_MAX=150;   // every letter carries its own color, and Gmail cuts off very long messages
+// Letter-by-letter colors for the selected words, or (no colors given) their colors taken off. False when nothing is selected or it is too long.
+function edPaint(ed,cols){
+  const sel=window.getSelection();if(!sel.rangeCount)return false;
+  const r=sel.getRangeAt(0),picked=[],tw=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);
+  for(let n;(n=tw.nextNode());)if(r.intersectsNode(n)){const a=n===r.startContainer?r.startOffset:0,z=n===r.endContainer?r.endOffset:n.length;if(z>a||!cols)picked.push({n,a,z})}
+  const total=picked.reduce((s,p)=>s+letters(p.n.data.slice(p.a,p.z)).filter(c=>c.trim()).length,0);
+  if(cols&&(!total||total>ED_MIX_MAX))return false;
+  const whole=new Set(picked.filter(p=>p.a===0&&p.z===p.n.length).map(p=>p.n));
+  const inside=x=>{const w=document.createTreeWalker(x,NodeFilter.SHOW_TEXT);for(let n;(n=w.nextNode());)if(!whole.has(n))return false;return true};
+  const old=new Set();
+  for(const p of picked)for(let x=p.n.parentElement;x&&x!==ed;x=x.parentElement)if(/^(FONT|SPAN)$/.test(x.tagName)&&(!cols||inside(x)))old.add(x);
+  old.forEach(x=>x.replaceWith(...x.childNodes));
+  if(!cols){ed.normalize();return true}
+  let i=0,first=null,last=null;
+  for(const {n,a,z} of picked){
+    const f=document.createDocumentFragment();
+    if(a)f.append(n.data.slice(0,a));
+    for(const c of letters(n.data.slice(a,z))){
+      if(!c.trim()){f.append(c);continue}
+      const s=document.createElement('span');s.style.color=cols[i++%cols.length];s.textContent=c;f.append(s);first=first||s;last=s;
+    }
+    if(z<n.length)f.append(n.data.slice(z));
+    n.replaceWith(f);
+  }
+  const back=document.createRange();back.setStartBefore(first);back.setEndAfter(last);sel.removeAllRanges();sel.addRange(back);
+  return true;
+}
+const ED_BTNS=[['bold','<b>B</b>','Bold'],['italic','<i>I</i>','Italic'],['underline','<u>U</u>','Underline'],['h2','Heading','Heading'],['p','Text','Normal text'],['insertUnorderedList','• List','Bullets'],['insertOrderedList','1. List','Numbers'],['blockquote','Quote','Quote'],['insertHorizontalRule','Line','Dividing line'],['link','Link','Link'],['button','Button','A link that looks like a button']];
 function editorHtml(id,label,html,ph){
   return '<span class="small" id="'+id+'-l">'+label+'</span><div class="ed-bar" id="'+id+'-bar" role="toolbar" aria-label="Formatting">'
     +ED_BTNS.map(b=>'<button type="button" data-ed="'+b[0]+'" title="'+b[2]+'" aria-label="'+b[2]+'">'+b[1]+'</button>').join('')
+    +(id==='em-look-sig'?'':'<button type="button" data-ed="color" aria-expanded="false" title="Text color">Color</button><span class="ed-cols" hidden>'   // a signature keeps the email\'s own colors
+      +ED_COLORS.map(c=>'<button type="button" class="ed-sw" data-ed="paint" data-c="'+c[0]+'" style="background:'+c[0]+'" title="'+c[1]+'" aria-label="'+c[1]+' text"></button>').join('')
+      +Object.keys(ED_MIXES).map(m=>'<button type="button" data-ed="mix" data-c="'+m+'" title="Colors the selected words letter by letter">'+letters(m==='rainbow'?'Rainbow':'Chapter').map((c,i)=>'<b style="color:'+ED_MIXES[m][i%ED_MIXES[m].length]+'">'+c+'</b>').join('')+'</button>').join('')
+      +'<button type="button" data-ed="mark" title="Yellow behind the words"><span style="background:#FFF3A3">Highlight</span></button><button type="button" data-ed="nocolor">No color</button></span>')
     +'</div><div class="ed" id="'+id+'" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="'+id+'-l" data-ph="'+esc(ph)+'">'+html+'</div>';
 }
 function wireEditor(id,changed){
@@ -1576,16 +1618,25 @@ function wireEditor(id,changed){
   bar.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
     const c=b.dataset.ed;
+    if(c==='color'){const box=bar.querySelector('.ed-cols');box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden));return}
     if(document.activeElement!==ed)ed.focus();
-    if(c==='link'){
+    if(c==='link'||c==='button'){
       const sel=window.getSelection(),range=sel.rangeCount?sel.getRangeAt(0).cloneRange():null;
       let u=String(prompt('Link address:','https://')||'').trim();
       if(!u||u==='https://')return;
       if(!/^(https?:\/\/|mailto:)/i.test(u))u=u.includes('@')?'mailto:'+u:'https://'+u;
       ed.focus();if(range){sel.removeAllRanges();sel.addRange(range)}
-      if(range&&!range.collapsed)document.execCommand('createLink',false,u);
+      if(c==='button'){
+        const words=(range&&range.toString().trim())||String(prompt('Words on the button:','Register Now')||'').trim();if(!words)return;
+        ed.focus();if(range){sel.removeAllRanges();sel.addRange(range)}
+        document.execCommand('insertHTML',false,'<a data-button href="'+esc(u)+'">'+esc(words)+'</a>&nbsp;');
+      }else if(range&&!range.collapsed)document.execCommand('createLink',false,u);
       else document.execCommand('insertHTML',false,'<a href="'+esc(u)+'">'+esc(u)+'</a>');
-    }else if(c==='h2'||c==='p'||c==='blockquote')document.execCommand('formatBlock',false,c);
+    }else if(c==='paint')document.execCommand('foreColor',false,b.dataset.c);
+    else if(c==='mix'){if(!edPaint(ed,ED_MIXES[b.dataset.c])){alert('Select the words to color first, up to '+ED_MIX_MAX+' letters.');return}}
+    else if(c==='mark')document.execCommand('hiliteColor',false,'#FFF3A3');
+    else if(c==='nocolor')edPaint(ed,null);
+    else if(c==='h2'||c==='p'||c==='blockquote')document.execCommand('formatBlock',false,c);
     else document.execCommand(c,false,null);
     save();
   };
@@ -1682,6 +1733,33 @@ function renderEmail(em){
       if(cur()===to){drawPhotos(left.length?left.join('. ')+'.':'');resetPreview()}
     };
   }
+  // The headline: a moving picture made on the page at fancy/ (build/fancy.html), which hands it over with the settings to change it later.
+  function wireBanner(){
+    const to=cur();
+    const show=()=>{
+      const b=to.banner,i=$('#em-ban-img'),n=$('#em-ban-msg');
+      i.style.display=b&&b.data?'block':'none';if(b&&b.data){i.src='data:image/gif;base64,'+b.data;i.alt=b.text}
+      $('#em-ban-open').textContent=b?'Change Headline':'Make a Headline';$('#em-ban-rm').style.display=b?'':'none';
+      n.className='small'+(b&&!b.data?' err':'');
+      n.textContent=!b?'':b.data?'In the email ('+Math.round(b.data.length*.75/1024)+' KB).':'Not in the email: the picture was too large to keep on this device. Choose Change Headline, then Use in email.';
+    };
+    $('#em-ban-open').onclick=()=>{
+      const d=document.createElement('dialog'),fr=document.createElement('iframe');
+      d.className='fancy';d.setAttribute('aria-label','Make a headline');fr.title='Headline maker';fr.src='fancy/'+(to.banner&&to.banner.code?'#'+to.banner.code:'');
+      const hear=e=>{
+        if(e.origin!==location.origin||e.source!==fr.contentWindow||!e.data)return;
+        if(e.data.type==='headline'){
+          to.banner={text:String(e.data.text),code:String(e.data.code),data:String(e.data.data)};
+          if(cur()===to){show();resetPreview()}
+        }else if(e.data.type!=='headline-close')return;
+        d.close();
+      };
+      d.onclose=()=>{removeEventListener('message',hear);d.remove()};
+      addEventListener('message',hear);d.append(fr);document.body.append(d);d.showModal();
+    };
+    $('#em-ban-rm').onclick=()=>{to.banner=null;show();resetPreview()};
+    show();
+  }
   // People I Choose: the members list, a file or pasted addresses, with a tick for each person.
   const pickNote=(t,bad)=>{const n=$('#em-pick-msg');n.className='small'+(bad?' err':'');n.textContent=t};
   function shownPeople(){const f=em.find.trim().toLowerCase();return (em.people||[]).filter(p=>!f||(p.name+' '+p.email).toLowerCase().includes(f))}
@@ -1767,6 +1845,9 @@ function renderEmail(em){
     $('#em-form').innerHTML=
       '<label class="small" for="em-subj">Subject</label>'
       +'<input type="text" id="em-subj" value="'+esc(c.subject)+'" placeholder="'+(isNl?'APWA Northern Nevada Branch news: '+esc(defaultNewsletterMonth()):'Announcement subject')+'">'
+      +'<details id="em-ban" class="af"'+(c.banner?' open':'')+'><summary>Fancy headline (optional)</summary><p class="small">Animated words at the top of the email.</p>'
+        +'<div class="b"><button type="button" class="act" id="em-ban-open"></button><button type="button" class="act" id="em-ban-rm">Remove</button></div>'
+        +'<img id="em-ban-img" alt="" style="display:none;max-width:min(100%,592px);border-radius:10px"><p id="em-ban-msg" class="small" style="min-height:1.2em"></p></details>'
       +(isNl
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
           +'<details id="em-news" class="af"'+(c.newsHtml||c.photos.length?' open':'')+'><summary>Branch news and photos (optional)</summary>'
@@ -1785,7 +1866,7 @@ function renderEmail(em){
       +'<label class="small" for="em-ev">Luncheon Event</label>'
       +'<select id="em-ev" aria-label="Event">'+evOpts+'</select>'
       +'</div><div id="em-pick" class="af"></div>';
-    renderPick();wirePhotos();
+    renderPick();wirePhotos();wireBanner();
     $('#em-subj').oninput=()=>{cur().subject=$('#em-subj').value;resetPreview()};
     if(isNl){
       wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()});
@@ -1957,7 +2038,7 @@ function renderEmail(em){
   $('#em-msg-del').onclick=()=>em.msgName&&confirm('Delete the saved message "'+em.msgName+'" for all officers?')&&changeMsg(em.msgName,{remove:true},'Deleted.');
   function loadMsg(d){
     em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
-    if(em.mode==='newsletter')Object.assign(em.nl,emailExtras());else em.ann.photos=[];   // not kept from the message before
+    if(em.mode==='newsletter')Object.assign(em.nl,emailExtras());else Object.assign(em.ann,{photos:[],banner:null});   // not kept from the message before
     Object.assign(cur(),d.fields||{});
     const byEvent=emailByEvent(cur().audience),gone=byEvent&&!(em.events||[]).some(e=>e.id===cur().eventId);
     cur().eventGone=gone;if(gone||!byEvent)cur().eventId='';   // saved for an earlier luncheon: never moved to the next one by itself
