@@ -182,7 +182,9 @@ export async function squareFetch(env, path, body, deps = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const code = data?.errors?.[0]?.code || '';
-    throw new Error(`Square ${path.split('?')[0]} returned ${res.status}${code ? ` ${code}` : ''}`);
+    const err = new Error(`Square ${path.split('?')[0]} returned ${res.status}${code ? ` ${code}` : ''}`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -219,40 +221,35 @@ export async function attachSquarePdf(env, invoiceId, { filename, data, descript
   if (!res.ok) throw new Error(`Square attachment returned ${res.status}`);
 }
 
+/** The luncheons listed on the site, or null when the list cannot be read. */
+async function fetchListedEvents(env, fetchImpl) {
+  if (typeof fetchImpl !== 'function') return null;
+  try {
+    const res = await fetchImpl(env?.EVENTS_JSON_URL || DEFAULT_EVENTS_JSON_URL, { headers: { Accept: 'application/json' } });
+    if (!res?.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data?.events;
+    if (!Array.isArray(list)) return null;
+    return list
+      .filter((e) => e && e.id)
+      .map((e) => ({ id: e.id, name: e.name || '', when: e.when || '', start: e.start || '', end: e.end || '' }));
+  } catch {
+    return null;
+  }
+}
+
+/** The luncheons to sync and their ticket types. The site's list leads, so a new luncheon is picked up; the KV copy is for when it cannot be read. */
 export async function resolveEventsAndVariations(env, deps = {}) {
   let events = deps.events;
-  if (events === undefined && env?.APWA_KV) {
-    const cached = await env.APWA_KV.get('roster:events', 'json').catch(() => null);
-    if (Array.isArray(cached) && cached.length) events = cached;
-  }
   if (events === undefined) {
-    const eventsUrl = env?.EVENTS_JSON_URL || DEFAULT_EVENTS_JSON_URL;
-    const fetchImpl = deps.fetchImpl || globalThis.fetch;
-    if (typeof fetchImpl === 'function') {
-      try {
-        const res = await fetchImpl(eventsUrl, { headers: { Accept: 'application/json' } });
-        if (res && res.ok) {
-          const data = await res.json().catch(() => null);
-          const list = Array.isArray(data) ? data : (Array.isArray(data?.events) ? data.events : []);
-          const seeded = list
-            .filter((e) => e && e.id)
-            .map((e) => ({
-              id: e.id,
-              name: e.name || '',
-              when: e.when || '',
-              start: e.start || '',
-              end: e.end || '',
-            }));
-          if (seeded.length > 0) {
-            events = seeded;
-            if (env?.APWA_KV) {
-              await env.APWA_KV.put('roster:events', JSON.stringify(seeded));
-            }
-          }
-        }
-      } catch {
-        // Fall back to empty events if events.json is unreachable.
-      }
+    events = await fetchListedEvents(env, deps.fetchImpl || globalThis.fetch);
+    if (events?.length && env?.APWA_KV) {
+      const text = JSON.stringify(events);
+      if (await env.APWA_KV.get('roster:events').catch(() => null) !== text) await env.APWA_KV.put('roster:events', text);
+    }
+    if (!events && env?.APWA_KV) {
+      const cached = await env.APWA_KV.get('roster:events', 'json').catch(() => null);
+      if (Array.isArray(cached)) events = cached;
     }
   }
   events = events || [];
@@ -262,20 +259,31 @@ export async function resolveEventsAndVariations(env, deps = {}) {
   }
 
   const map = new Map();
+  const listed = new Set(events.map((ev) => ev.id));
   if (env?.APWA_KV) {
     const cachedMap = await env.APWA_KV.get('square:variation_map', 'json').catch(() => null);
     if (cachedMap && typeof cachedMap === 'object') {
-      for (const [k, v] of Object.entries(cachedMap)) map.set(k, v);
+      for (const [k, v] of Object.entries(cachedMap)) if (listed.has(v)) map.set(k, v);
     }
   }
-  if (map.size === 0 && events.length && env?.SQUARE_TOKEN) {
-    for (const ev of events) {
-      const obj = (await squareFetch(env, `/catalog/object/${encodeURIComponent(ev.id)}`, null, deps)).object;
+  const known = new Set(map.values());
+  const unknown = events.filter((ev) => !known.has(ev.id));
+  if (unknown.length && env?.SQUARE_TOKEN) {
+    const cachedCount = map.size;
+    for (const ev of unknown) {
+      let obj;
+      try {
+        obj = (await squareFetch(env, `/catalog/object/${encodeURIComponent(ev.id)}`, null, deps)).object;
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        console.warn(`Luncheon ${ev.id} is not in Square any more; skipped`);
+        continue;
+      }
       for (const v of obj?.item_data?.variations || []) {
         map.set(v.id, ev.id);
       }
     }
-    if (env?.APWA_KV && map.size > 0) {
+    if (env?.APWA_KV && map.size > cachedCount) {
       await env.APWA_KV.put('square:variation_map', JSON.stringify(Object.fromEntries(map)), { expirationTtl: 3600 });
     }
   }

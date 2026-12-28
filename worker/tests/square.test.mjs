@@ -618,3 +618,45 @@ test('handleSquareWebhook scopes sq:ver by resource type so payment.updated v1 a
   assert.equal((await staleOrderRes.json()).stale, true);
   assert.equal(orderFetchCount, 2);
 });
+
+const JSON_OK = (data) => new Response(JSON.stringify(data), { status: 200 });
+const FEB = { id: 'EVENT_FEB', name: 'February 2027 Luncheon', when: 'Thu, Feb 18', start: '2027-02-18T19:30:00.000Z', end: '2027-02-18T21:15:00.000Z' };
+
+test('a luncheon newly listed on the site joins the sync, an item Square no longer has is skipped, and an ended one is left alone', async () => {
+  const kv = createMemoryKV();
+  await kv.put('roster:events', JSON.stringify([{ id: 'EVENT_DEC', name: 'December' }]));
+  await kv.put('square:variation_map', JSON.stringify({ VAR_DEC: 'EVENT_DEC', VAR_MEMBER: EVENT_ID }));
+  const sheets = createMockSheets({ 'checkin!Attendees': [['Reg #', 'Event']] });
+  const env = { APWA_KV: kv, EVENTS_JSON_URL: 'https://example.test/events.json', SQUARE_TOKEN: 'sq-tok', CHECKIN_SHEET_ID: 'checkin' };
+  const rosterLock = new RosterLock({}, env, { sheets });
+  const line = (v, n) => ({ uid: 'L1', catalog_object_id: v, quantity: '1', note: `Attendee Name: ${n}` });
+  const order = (id, v, n) => ({ id, state: 'COMPLETED', created_at: '2027-01-05T12:00:00Z', total_money: { amount: 3500 }, line_items: [line(v, n)] });
+  const fetchImpl = async (url) => {
+    if (url === 'https://example.test/events.json') return JSON_OK([...EVENTS, FEB, { id: 'EVENT_GONE', name: 'Deleted in Square' }]);
+    if (url.includes('/catalog/object/EVENT_FEB')) return JSON_OK({ object: { item_data: { variations: [{ id: 'VAR_FEB' }] } } });
+    if (url.endsWith('/locations')) return JSON_OK({ locations: [{ id: 'LOC_1' }] });
+    if (url.endsWith('/orders/search')) {
+      return JSON_OK({ orders: [order('ORDER_JAN1', 'VAR_MEMBER', 'Jan Guest'), order('ORDER_FEB1', 'VAR_FEB', 'Feb Guest'), order('ORDER_DEC1', 'VAR_DEC', 'Dec Guest')] });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const summary = await reconcileSquare(env, { fetchImpl, rosterLock });
+  assert.equal(summary.ok, true);
+  assert.deepEqual(sheets.sheets.get('checkin!Attendees').slice(1).map((r) => r[3]), ['Jan Guest', 'Feb Guest'], 'the archived December row does not come back');
+  assert.ok((await kv.get('roster:events', 'json')).some((e) => e.id === 'EVENT_FEB'));
+});
+
+test('the saved luncheon list is used only when the site cannot be read', async () => {
+  const kv = createMemoryKV();
+  await kv.put('roster:events', JSON.stringify(EVENTS));
+  const env = { APWA_KV: kv, EVENTS_JSON_URL: 'https://example.test/events.json' };
+  const down = await resolveEventsAndVariations(env, { eventVariationMap: VARIATION_MAP, fetchImpl: async () => new Response('', { status: 503 }) });
+  assert.deepEqual(down.events.map((e) => e.id), [EVENT_ID]);
+  const none = await resolveEventsAndVariations(env, { eventVariationMap: VARIATION_MAP, fetchImpl: async () => JSON_OK([]) });
+  assert.deepEqual(none.events, [], 'nothing listed means nothing to sync');
+});
+
+test('Square trouble other than a missing item still stops the sync', async () => {
+  const env = { APWA_KV: createMemoryKV(), SQUARE_TOKEN: 'sq-tok' };
+  await assert.rejects(resolveEventsAndVariations(env, { events: EVENTS, fetchImpl: async () => new Response('{}', { status: 500 }) }), /returned 500/);
+});

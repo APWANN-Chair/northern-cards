@@ -277,7 +277,7 @@ export class RosterLock {
       opts,
     );
 
-    if (this.env?.APWA_KV && events.length > 0) {
+    if (this.env?.APWA_KV && events.length > 0 && !orderPrefix) {
       await this.env.APWA_KV.put(
         'roster:events',
         JSON.stringify(events.map((e) => ({ id: e.id, name: e.name, when: e.when, start: e.start, end: e.end }))),
