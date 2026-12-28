@@ -95,11 +95,9 @@ test('feedback: board, website and other topics need a comment, take no rating, 
   }
 });
 
-test('feedback: the page, checkin.gs and the Worker offer the same topics', async () => {
-  const { FB_TOPICS } = await import('../../worker/src/constants.js');
+test('feedback: the page and checkin.gs offer the same topics', () => {
   const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
   const about = new Function('return ' + /const ABOUT=(\[.*\]);/.exec(read('feedback.html'))[1])();
   const gs = new Function('return ' + /const FB_TOPICS = (\{.*\});/.exec(read('checkin.gs'))[1])();
-  assert.deepEqual(gs, FB_TOPICS);
-  assert.deepEqual(about.map(a => a[0]), ['luncheon', ...Object.keys(FB_TOPICS)]);
+  assert.deepEqual(about.map(a => a[0]), ['luncheon', ...Object.keys(gs)]);
 });

@@ -39,15 +39,11 @@ SPONSOR_BENEFITS = "Publicity in luncheon announcements; Public acknowledgement 
 CHECK_PAYABLE_TO = "APWA Northern Nevada"
 # Copied (Cc) on every sponsor confirmation email, separated by commas (at most 4); the sponsor can see them. Empty = no copy.
 SPONSOR_CC_EMAIL = "apwann.admin@gmail.com, apwann.treasurer@gmail.com"
-# Copied (Cc) when luncheon feedback includes an email address; the main copy goes to CHAIR_EMAIL. Empty = no copy.
-# The live form posts to build/checkin.gs, which has its own FB_NOTIFY_CC: change both.
-FEEDBACK_CC_EMAIL = "apwann.admin@gmail.com"
 # Sponsor thank-yous, the morning after the luncheon: "draft" saves them in the chapter Gmail's Drafts; "send" emails them.
 SPONSOR_THANKS_MODE = "draft"
 CHECK_MAILING_ADDRESS = "Kelly Dustin, Branch Treasurer, 5301 Longley Lane, Bldg H, Suite 116, Reno, NV 89511"
 VENUE_NAME = ""
 VENUE_NOTES = ""
-CHAPTER_SOCIAL_EMAIL = ""
 # The last line of the luncheon description written on the board's Speakers tab.
 LUNCHEON_COST = "Member Cost - $35 Non-Member Cost - $45"
 # The board's Send to Square button. "" = off, "on" = updates the speaker's luncheon listing, or a Square item ID =

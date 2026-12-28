@@ -9,12 +9,10 @@ import { createMemoryKV, createMockSheets, generateRsaKeyPair } from './helpers.
 const ENV = { CHECKIN_SHEET_ID: 'checkin', MEMBERS_SHEET_ID: 'members', SPONSORS_SHEET_ID: 'sponsors', SPEAKERS_SHEET_ID: 'speakers' };
 
 test('a failed Sheets read stops the write, so no tab is cleared', async () => {
-  const token = 'a'.repeat(32);
   const ops = {
     'checkin-set': { event: 'E1', changes: [{ event: 'E1', id: 'a1', in: true, at: '2027-01-21T20:00:00Z' }] },
     'roster-upsert': { events: [{ id: 'E1', name: 'Lunch', rows: [{ id: 'a1', name: 'Ann' }] }] },
     'headcount-save': { eventId: 'E1', adjustments: [] },
-    'member-confirm': { token, kind: 'Leave' },
   };
   for (const [op, payload] of Object.entries(ops)) {
     const sheets = createMockSheets();

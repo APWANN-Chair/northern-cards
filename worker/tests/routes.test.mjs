@@ -8,7 +8,7 @@ import {
   extractAccessEmails,
 } from '../scripts/sync-access-policy.mjs';
 import { clearJwksCache } from '../src/auth.js';
-import { SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.js';
+import { SP_C, SP_HEAD, SPK_C, SPK_HEAD, sponsorRowKey } from '../src/constants.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
@@ -19,19 +19,8 @@ const AUD = 'board-aud-xyz';
 
 test('public forms enforce honeypot, minimum fill time, Turnstile (fail-closed/fail-open), rate limit, and formula guard', async () => {
   const kv = createMemoryKV();
-  const sheets = createMockSheets({
-    'members!Members': [['Name', 'E-mail Address']],
-    'members!Sign-ups': [['Email', 'Name', 'Organization', 'Request', 'Status', 'Requested', 'Done', 'Token']],
-    'sponsors!Sponsors': [['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID']],
-    'checkin!Feedback': [['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email']],
-  });
-  const env = {
-    APWA_KV: kv,
-    TURNSTILE_SECRET: 'ts-secret',
-    MEMBERS_SHEET_ID: 'members',
-    SPONSORS_SHEET_ID: 'sponsors',
-    CHECKIN_SHEET_ID: 'checkin',
-  };
+  const sheets = createMockSheets({ 'speakers!Speakers': [SPK_HEAD] });
+  const env = { APWA_KV: kv, TURNSTILE_SECRET: 'ts-secret', SPEAKERS_SHEET_ID: 'speakers' };
 
   let turnstileMode = 'ok';
   const fetchImpl = async (url) => {
@@ -43,150 +32,50 @@ test('public forms enforce honeypot, minimum fill time, Turnstile (fail-closed/f
     }
     return new Response('{}', { status: 404 });
   };
-
-  const sentEmails = [];
   const handler = createHandler({
-    sheets,
-    fetchImpl,
-    ipLimit: 3,
-    emailLimit: 2,
-    nowMs: 1_780_000_000_000,
-    sendEmail: async (msg) => { sentEmails.push(msg); },
+    sheets, fetchImpl, rosterLock: new RosterLock({}, env, { sheets }), ipLimit: 3, emailLimit: 2, nowMs: 1_780_000_000_000, sendEmail: async () => {},
   });
+  const rows = () => sheets.sheets.get('speakers!Speakers');
+  const post = (ip, body) => handler.fetch(new Request('https://apwann.org/api/public/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+    body: JSON.stringify({ name: 'Ann Lee', email: 'ann@nv.gov', title: 'Paving', abstract: 'A', bio: 'B', el: 4000, ts: 'tok', ...body }),
+  }), env);
 
   // 1. Honeypot triggered -> silent 200 without writing to Sheets
-  const honeypotRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-    body: JSON.stringify({ name: 'Bot', email: 'bot@spam.com', website: 'http://spam.example', el: 5000, ts: 'tok' }),
-  }), env);
-  assert.equal(honeypotRes.status, 200);
-  assert.equal(sheets.sheets.get('members!Sign-ups').length, 1);
+  assert.equal((await post('1.2.3.4', { website: 'http://spam.example' })).status, 200);
+  assert.equal(rows().length, 1);
 
   // 2. Too fast (el < 2000) -> silent 200 without writing
-  const fastRes = await handler.fetch(new Request('https://apwann.org/api/public/sponsor', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-    body: JSON.stringify({ name: 'Fast', company: 'Co', email: 'fast@co.com', el: 500, ts: 'tok' }),
-  }), env);
-  assert.equal(fastRes.status, 200);
-  assert.equal(sheets.sheets.get('sponsors!Sponsors').length, 1);
+  assert.equal((await post('1.2.3.4', { el: 500 })).status, 200);
+  assert.equal(rows().length, 1);
 
   // 3. Turnstile invalid token -> 403 fail closed
   turnstileMode = 'fail';
-  const badTsRes = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-    body: JSON.stringify({ overall: 5, el: 4000, ts: 'bad-token' }),
-  }), env);
+  const badTsRes = await post('1.2.3.4', { ts: 'bad-token' });
   assert.equal(badTsRes.status, 403);
   assert.equal((await badTsRes.json()).error, 'check');
+  assert.equal(rows().length, 1);
 
-  // 4. Turnstile 5xx/network error -> fails open and writes formula-guarded feedback
+  // 4. Turnstile 5xx/network error -> fails open and writes a formula-guarded row
   turnstileMode = '500';
-  const fbRes = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-    body: JSON.stringify({
-      eventId: 'EVT1',
-      eventName: 'Jan Luncheon',
-      overall: 5,
-      speaker: 4,
-      comment: '=cmd|calc',
-      topics: '+Pavement',
-      el: 4000,
-      ts: 'tok',
-    }),
-  }), env);
-  assert.equal(fbRes.status, 200);
-  const fbRows = sheets.sheets.get('checkin!Feedback');
-  assert.equal(fbRows.length, 2);
-  assert.equal(fbRows[1][5], "'=cmd|calc");
-  assert.equal(fbRows[1][6], "'+Pavement");
+  assert.equal((await post('1.2.3.4', { title: '=cmd|calc', avNeeds: '+Projector' })).status, 200);
+  assert.equal(rows().length, 2);
+  assert.equal(rows()[1][SPK_C.Title], "'=cmd|calc");
+  assert.equal(rows()[1][SPK_C['AV Needs']], "'+Projector");
+  turnstileMode = 'network';
+  assert.equal((await post('1.2.3.4', { email: 'net@nv.gov' })).status, 200);
+  assert.equal(rows().length, 3);
 
-  // 5. Join + confirm flow (with sendEmail configured)
+  // 5. Rate limiting per IP (ipLimit = 3) and per email address (emailLimit = 2)
   turnstileMode = 'ok';
-  const joinRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.8' },
-    body: JSON.stringify({ name: 'Alex Engineer', email: 'alex@nv.gov', org: 'NDOT', el: 5000, ts: 'tok' }),
-  }), env);
-  assert.equal(joinRes.status, 200);
-  const suRows = sheets.sheets.get('members!Sign-ups');
-  assert.equal(suRows.length, 2);
-  const token = suRows[1][7];
-  assert.match(token, /^[a-f0-9]{32}$/);
-  assert.deepEqual(sentEmails, [{ kind: 'Join', email: 'alex@nv.gov', name: 'Alex Engineer', token }]);
-
-  // 5b. Unconfigured sendEmail fails closed with 503 email_unconfigured and appends no Pending row
-  const unconfiguredHandler = createHandler({ sheets, fetchImpl, ipLimit: 5, emailLimit: 5, nowMs: 1_780_000_000_000 });
-  const unconfJoinRes = await unconfiguredHandler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.9' },
-    body: JSON.stringify({ name: 'No Mailer', email: 'nomail@nv.gov', org: 'NDOT', el: 5000, ts: 'tok' }),
-  }), env);
-  assert.equal(unconfJoinRes.status, 503);
-  assert.deepEqual(await unconfJoinRes.json(), { ok: false, error: 'email_unconfigured' });
-  assert.equal(sheets.sheets.get('members!Sign-ups').length, 2);
-
-  const confirmRes = await handler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ op: 'ls-confirm', token }),
-  }), env);
-  assert.equal(confirmRes.status, 200);
-  assert.equal((await confirmRes.json()).status, 'subscribed');
-  assert.equal(sheets.sheets.get('members!Members').length, 2);
-
-  // 5c. Confirm routes through RosterLock (member-confirm) when ROSTER_LOCK/rosterLock is supplied
-  const lockOps = [];
-  const spyRosterLock = new RosterLock({}, env, { sheets });
-  const origDispatch = spyRosterLock.dispatch.bind(spyRosterLock);
-  spyRosterLock.dispatch = async (op, payload) => {
-    lockOps.push({ op, payload });
-    return origDispatch(op, payload);
-  };
-  const lockHandler = createHandler({
-    sheets,
-    rosterLock: spyRosterLock,
-    fetchImpl,
-    ipLimit: 10,
-    emailLimit: 10,
-    nowMs: 1_780_000_000_000,
-    sendEmail: async (msg) => { sentEmails.push(msg); },
-  });
-  const join2 = await lockHandler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.10' },
-    body: JSON.stringify({ name: 'Sam Locked', email: 'sam@nv.gov', org: 'RTC', el: 5000, ts: 'tok' }),
-  }), env);
-  assert.equal(join2.status, 200);
-  const su2 = sheets.sheets.get('members!Sign-ups');
-  const token2 = su2[su2.length - 1][7];
-  const confirm2 = await lockHandler.fetch(new Request('https://apwann.org/api/public/join', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ op: 'ls-confirm', token: token2 }),
-  }), env);
-  assert.equal(confirm2.status, 200);
-  assert.equal(lockOps.some((x) => x.op === 'member-confirm' && x.payload.token === token2), true);
-
-  // 6. Rate limiting per IP (ipLimit = 3)
-  for (let i = 0; i < 3; i++) {
-    const r = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
-      body: JSON.stringify({ overall: 5, el: 3000, ts: 'tok' }),
-    }), env);
-    assert.equal(r.status, 200);
-  }
-  const limited = await handler.fetch(new Request('https://apwann.org/api/public/feedback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.9' },
-    body: JSON.stringify({ overall: 5, el: 3000, ts: 'tok' }),
-  }), env);
+  for (let i = 0; i < 3; i++) assert.equal((await post('9.9.9.9', { email: `u${i}@nv.gov` })).status, 200);
+  const limited = await post('9.9.9.9', { email: 'u4@nv.gov' });
   assert.equal(limited.status, 429);
   assert.equal((await limited.json()).error, 'busy');
+  for (const [ip, status] of [['7.7.7.1', 200], ['7.7.7.2', 200], ['7.7.7.3', 429]]) {
+    assert.equal((await post(ip, { email: 'same@nv.gov' })).status, status, ip);
+  }
 });
 
 test('/api/board/* enforces Access JWT auth, sets Cache-Control: private, no-store, and stamps verified JWT email on check-ins', async () => {

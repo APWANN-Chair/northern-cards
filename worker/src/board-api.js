@@ -41,7 +41,7 @@ import {
 import { cancelSquareInvoice, handleGetBoardSponsorInvoice, handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
-import { base64Encode, cleanText, jsonResponse, normalizeEmail } from './utils.js';
+import { cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
@@ -347,7 +347,7 @@ async function feedbackKey(r) {
   return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Feedback about the board, the website and so on, not a luncheon (FB_TOPICS). */
+/** Feedback about the board, the website and so on, not a luncheon (FB_TOPICS in build/checkin.gs). */
 const isTopicRow = (r) => String(r[1] || '').startsWith('topic-');
 
 /** The start of a reply to someone who left an email with their feedback. */
@@ -570,122 +570,6 @@ async function fetchSitePicture(key, env, deps) {
   const fetchImpl = deps?.fetchImpl || globalThis.fetch;
   const res = await fetchImpl(new URL(key, env?.PROMO_JSON_URL || DEFAULT_PROMO_JSON_URL).href).catch(() => null);
   return res?.ok ? res : null;
-}
-
-async function resolveDraftAttachments(body, env, deps) {
-  const attachments = [];
-  const rawList = [];
-  if (Array.isArray(body.r2Keys) && body.r2Keys.length > 0) {
-    rawList.push(...body.r2Keys);
-  } else {
-    const derived = [body.linkedinUrl, body.squareUrl]
-      .map((u) => extractR2KeyFromUrl(u, env?.R2_PUBLIC_BASE))
-      .filter(Boolean);
-    for (const k of new Set(derived)) rawList.push(k);
-  }
-  if (Array.isArray(body.attachmentKeys)) rawList.push(...body.attachmentKeys);
-  if (Array.isArray(body.attachments)) rawList.push(...body.attachments);
-
-  for (const item of rawList) {
-    if (typeof item === 'string') {
-      const key = extractR2KeyFromUrl(item, env?.R2_PUBLIC_BASE);
-      if (!key) continue;
-      const obj = env?.APWA_R2
-        ? await env.APWA_R2.get(key).catch(() => null)
-        : await fetchSitePicture(key, env, deps);
-      if (!obj) continue;
-      const buf = await obj.arrayBuffer();
-      const baseName = key.split('/').pop() || 'promo.png';
-      const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
-      attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
-      continue;
-    }
-
-    if (item && typeof item === 'object') {
-      const r2Key = String(item.r2Key || item.key || '').trim();
-      if (r2Key && env?.APWA_R2) {
-        const obj = await env.APWA_R2.get(r2Key).catch(() => null);
-        if (!obj) continue;
-        const buf = await obj.arrayBuffer();
-        const baseName = String(item.filename || r2Key.split('/').pop() || 'promo.png').trim();
-        const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
-        attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
-      } else if (item.data && item.filename) {
-        attachments.push({
-          filename: String(item.filename),
-          mimeType: String(item.mimeType || 'image/png'),
-          data: String(item.data),
-        });
-      }
-    }
-  }
-  return attachments;
-}
-
-async function handlePostPromoDraft(request, auth, env, deps) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
-  }
-
-  const checkinUrl = String(env?.CHECKIN_URL || env?.GAS_CHECKIN_URL || env?.checkin_url || '').trim();
-  if (!checkinUrl) {
-    return boardJson({ ok: false, error: 'checkin_url_unconfigured' }, 503);
-  }
-  const draftApiKey = String(env?.DRAFT_API_KEY || '').trim();
-  if (!draftApiKey) {
-    return boardJson({ ok: false, error: 'draft_key_unconfigured' }, 503);
-  }
-  const to = String(env?.CHAPTER_SOCIAL_EMAIL || body?.to || '').trim();
-  // With no address set, the draft is still made, with To left blank to fill in.
-
-  const subject = String(
-    body?.subject || (body?.eventName ? `APWA NN Social Promo: ${body.eventName}` : ''),
-  ).trim();
-  if (!subject) {
-    return boardJson({ ok: false, error: 'Missing subject' }, 400);
-  }
-
-  const textBody = String(body?.body ?? body?.text ?? body?.caption ?? '');
-  const htmlBody = body?.htmlBody != null ? String(body.htmlBody) : undefined;
-  const eventKey = String(body?.eventKey || body?.eventId || '').trim();
-  const attachments = await resolveDraftAttachments(body || {}, env, deps);
-
-  const gasPayload = {
-    op: 'draft-email',
-    key: draftApiKey,
-    to,
-    subject,
-    body: textBody,
-    ...(htmlBody ? { htmlBody } : {}),
-    ...(eventKey ? { eventKey } : {}),
-    ...(attachments.length ? { attachments } : {}),
-    replyTo: String(body?.replyTo || auth.email || '').trim(),
-  };
-
-  const fetchImpl = deps.fetchImpl || globalThis.fetch;
-  const upstream = await fetchImpl(checkinUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(gasPayload),
-  });
-  const data = await upstream.json().catch(() => ({}));
-  if (!upstream.ok || data?.ok === false) {
-    return boardJson(
-      { ok: false, error: data?.error || `GAS draft-email failed (${upstream.status})` },
-      upstream.ok ? 400 : 502,
-    );
-  }
-
-  return boardJson({
-    ok: true,
-    draftId: data.draftId || '',
-    updated: Boolean(data.updated),
-    ...(to ? {} : { needsTo: true }),
-    ...(data.eventKey ? { eventKey: data.eventKey } : {}),
-  });
 }
 
 const LEAVE_URL = 'https://apwann.org/join/?leave';
@@ -1098,9 +982,6 @@ async function routeBoardApi(request, env, ctx, deps) {
   }
   if (path === '/api/board/promo' && request.method === 'GET') {
     return handleGetPromo(env, deps);
-  }
-  if (path === '/api/board/promo/draft' && request.method === 'POST') {
-    return handlePostPromoDraft(request, auth, env, deps);
   }
 
   return boardJson({ ok: false, error: 'Not found' }, 404);

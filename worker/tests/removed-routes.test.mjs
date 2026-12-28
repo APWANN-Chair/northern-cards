@@ -29,16 +29,23 @@ test('removed addresses answer 404, for a signed-in officer too, and nothing is 
   const paths = [
     '/api/webhooks/ses',
     '/api/public/unsubscribe',
+    '/api/public/join',
+    '/api/public/leave',
+    '/api/public/sponsor',
+    '/api/public/feedback',
     '/api/board/email/send',
     '/api/board/headcount/send',
+    '/api/board/promo/draft',
   ];
   for (const path of paths) {
-    const res = await handler.fetch(new Request(`https://apwann.org${path}`, {
-      method: 'POST',
-      headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ eventId: 'EVT1', email: 'a@nv.gov', confirmed: true, expectedCount: 0 }),
-    }), env);
-    assert.equal(res.status, 404, path);
+    for (const method of ['POST', 'GET']) {
+      const res = await handler.fetch(new Request(`https://apwann.org${path}`, {
+        method,
+        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' },
+        ...(method === 'POST' ? { body: JSON.stringify({ eventId: 'EVT1', email: 'a@nv.gov', name: 'A', company: 'C', subject: 'S', overall: 5, el: 5000, confirmed: true, expectedCount: 0 }) } : {}),
+      }), env);
+      assert.equal(res.status, 404, `${method} ${path}`);
+    }
   }
   assert.deepEqual(asked.filter((url) => url.includes('script.test')), []);
 });

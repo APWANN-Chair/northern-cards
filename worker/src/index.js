@@ -1,6 +1,5 @@
 import { handleBoardApi } from './board-api.js';
 import { handlePdhLookup, handlePdhPdf, handlePdhRequest } from './pdh.js';
-import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
@@ -113,10 +112,6 @@ export function createHandler(deps = {}) {
           return handlePublicSponsorLogoPost(request, env, effectiveDeps);
         }
         return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
-      }
-
-      if (path.startsWith('/api/public/')) {
-        return handlePublicForm(request, env, ctx, effectiveDeps);
       }
 
       if (path.startsWith('/api/board/')) {

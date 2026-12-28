@@ -576,7 +576,7 @@ function spInquire_(b) {
 const SHEET_FEEDBACK = 'Feedback', SHEET_FB_SUMMARY = 'Feedback summary';
 const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
 // Feedback that is not about a luncheon: the key goes in Event ID as "topic-<key>" (a Square ID never has a hyphen), the label
-// in Luncheon, and Overall stays blank, which keeps it out of the averages. Keep the same as FB_TOPICS in worker/src/constants.js.
+// in Luncheon, and Overall stays blank, which keeps it out of the averages.
 const FB_TOPICS = { board: 'Branch board', website: 'Website', events: 'Other events and activities', other: 'Something else' };
 const FB_DAILY_MAX = 300;
 const FB_NOTIFY = 'apwann.chair@gmail.com', FB_NOTIFY_CC = 'apwann.admin@gmail.com', FB_NOTIFY_DAILY_MAX = 20;   // capped: Gmail's daily limit is shared with the sign-up emails

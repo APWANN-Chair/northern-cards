@@ -3,14 +3,11 @@ import {
   FY_SUMMARY_HEAD,
   HC_C,
   HC_HEAD,
-  MB_HEAD,
   RO_HEAD,
   SHEET_CHECKINS,
   SHEET_FY_SUMMARY,
   SHEET_HEADCOUNT,
-  SHEET_MEMBERS,
   SHEET_ROSTER,
-  SHEET_SIGNUPS,
   SHEET_SPEAKERS,
   SHEET_SPONSORS,
   SP_C,
@@ -19,16 +16,13 @@ import {
   SPK_C,
   SPK_HEAD,
   SPK_STATUSES,
-  SU_C,
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
 import { convertInvoicePdf, invoiceNumber } from './invoice.js';
 import { companyLogoUrl } from './logo-library.js';
 import * as defaultSheets from './sheets.js';
-import { cleanText, jsonResponse, normalizeEmail, sheetText } from './utils.js';
-
-const LINK_TTL_MS = 7 * 86400 * 1000;
+import { jsonResponse, normalizeEmail, sheetText } from './utils.js';
 
 function padRow(row, width) {
   const out = (row || []).slice(0, width);
@@ -128,9 +122,6 @@ export class RosterLock {
     }
     if (op === 'headcount-sent') {
       return this.handleHeadcountSent(payload, sheets, opts);
-    }
-    if (op === 'member-confirm') {
-      return this.handleMemberConfirm(payload, sheets, opts);
     }
     if (op === 'speaker-submit') {
       return this.handleSpeakerSubmit(payload, sheets, opts);
@@ -655,79 +646,6 @@ export class RosterLock {
       sentBy: sentBy || null,
       sentTotal: Number.isFinite(payload.sentTotal) ? payload.sentTotal : null,
     };
-  }
-
-  async handleMemberConfirm(payload, sheets, opts) {
-    const token = String(payload?.token || '').trim().toLowerCase();
-    const kind = String(payload?.kind || '').trim();
-    const nowMs = typeof payload?.nowMs === 'number' ? payload.nowMs : Date.now();
-    if (!/^[a-f0-9]{32}$/.test(token) || (kind !== 'Join' && kind !== 'Leave')) {
-      return { ok: false, status: 400, error: 'link' };
-    }
-
-    const ids = sheetIds(this.env);
-    const suRows = await sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts);
-    let matchIdx = -1;
-    for (let i = 1; i < suRows.length; i++) {
-      if (String(suRows[i][SU_C.Token] || '').trim().toLowerCase() === token) {
-        matchIdx = i;
-        break;
-      }
-    }
-    if (matchIdx < 1 || suRows[matchIdx][SU_C.Status] !== 'Pending' || suRows[matchIdx][SU_C.Request] !== kind) {
-      return { ok: false, status: 400, error: 'link' };
-    }
-
-    const reqMs = Date.parse(String(suRows[matchIdx][SU_C.Requested] || ''));
-    if (!Number.isFinite(reqMs) || nowMs - reqMs > LINK_TTL_MS) {
-      await sheets.updateValues(
-        this.env,
-        ids.members,
-        `${SHEET_SIGNUPS}!E${matchIdx + 1}`,
-        [['Expired']],
-        opts,
-      );
-      return { ok: false, status: 400, error: 'expired' };
-    }
-
-    const email = normalizeEmail(suRows[matchIdx][SU_C.Email]);
-    const mbRows = await sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts);
-    const matches = [];
-    for (let i = 1; i < mbRows.length; i++) {
-      if (normalizeEmail(mbRows[i][1]) === email) matches.push(i);
-    }
-
-    if (kind === 'Join') {
-      if (matches.length === 0) {
-        const cleanName = cleanText(suRows[matchIdx][SU_C.Name], 100) || email;
-        if (!mbRows.length) {
-          await sheets.updateValues(this.env, ids.members, `${SHEET_MEMBERS}!A1:B1`, [MB_HEAD], opts);
-        }
-        await sheets.appendValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, [[cleanName, email]], opts);
-      }
-    } else if (matches.length > 0) {
-      const remaining = mbRows.filter((_, idx) => idx === 0 || !matches.includes(idx));
-      if (remaining.length === 0) remaining.push(MB_HEAD);
-      await sheets.batchClearAndWrite(
-        this.env,
-        ids.members,
-        `${SHEET_MEMBERS}!A:B`,
-        `${SHEET_MEMBERS}!A1`,
-        remaining,
-        opts,
-      );
-    }
-
-    const doneIso = new Date(nowMs).toISOString();
-    await sheets.updateValues(
-      this.env,
-      ids.members,
-      `${SHEET_SIGNUPS}!E${matchIdx + 1}:H${matchIdx + 1}`,
-      [['Done', suRows[matchIdx][SU_C.Requested], doneIso, '']],
-      opts,
-    );
-
-    return { ok: true, status: kind === 'Join' ? 'subscribed' : 'left' };
   }
 
   async handleSpeakerSubmit(payload, sheets, opts) {
