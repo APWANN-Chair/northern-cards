@@ -89,7 +89,7 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 .seg button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
 button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ed-bar{display:flex;flex-wrap:wrap;gap:6px}.ed-bar button{font:inherit;font-size:14px;min-width:36px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--chipfg);cursor:pointer}
-.ed-more{width:100%;display:grid;gap:8px}.ed-more[hidden]{display:none}.ed-icons{display:flex;flex-wrap:wrap;gap:4px;max-height:190px;overflow:auto}.ed-bar .ed-icons button{font-size:20px;line-height:1.2;padding:4px 7px;background:var(--surface)}.ed-gifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.ed-bar .ed-gifs button{display:grid;gap:4px;justify-items:center;align-content:space-between;background:#fff;color:#14233F}.ed-gifs img{max-width:100%;max-height:60px}.ed img{max-width:100%;vertical-align:middle}dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
+.ed-bar button[aria-pressed="true"],.ed-bar button[aria-expanded="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.ed-more{width:100%;display:grid;gap:8px}.ed-more[hidden]{display:none}.ed-icons{display:flex;flex-wrap:wrap;gap:4px;max-height:190px;overflow:auto}.ed-bar .ed-icons button{font-size:20px;line-height:1.2;padding:4px 7px;background:var(--surface)}.ed-gifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.ed-bar .ed-gifs button{display:grid;gap:4px;justify-items:center;align-content:space-between;background:#fff;color:#14233F}.ed-gifs img{max-width:100%;max-height:60px}.ed img{max-width:100%;vertical-align:middle}dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
 .ed-cols{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}.ed-cols[hidden]{display:none}.ed-bar .ed-cols button:not(.ed-sw){background:#fff;color:#14233F}.ed-bar .ed-cols .ed-sw{width:36px;height:32px;padding:0}
 .ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#14233F;font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:#5A6882}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:#1B3A6B;border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
 #em-look-sig-bar button:not([data-ed="link"]){display:none}#em-look-sig{min-height:110px}
@@ -1612,14 +1612,27 @@ function wireEditor(id,changed){
     changed(c.innerHTML);
   };
   ed.oninput=save;
+  ed.onkeyup=ed.onmouseup=()=>setTimeout(marks);   // once the cursor has moved
   ed.onfocus=()=>{
+    setTimeout(marks);
     try{document.execCommand('defaultParagraphSeparator',false,'p')}catch(_){}
     if(ed.innerHTML)return;
     ed.innerHTML='<p><br></p>';   // so the first line is a paragraph too, and Heading works before typing
     const s=window.getSelection();s.removeAllRanges();const r=document.createRange();r.setStart(ed.firstChild,0);r.collapse(true);s.addRange(r);
   };
-  ed.onblur=()=>{if(blank())ed.innerHTML=''};
+  ed.onblur=()=>{if(blank())ed.innerHTML='';setTimeout(marks)};
   ed.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))};   // text only: no stray fonts or colors
+  // Navy for the formatting where the cursor is, as for the open panel.
+  const marks=()=>{
+    const at=document.activeElement===ed,s=window.getSelection(),n=at&&s.rangeCount?s.getRangeAt(0).startContainer:null,el=n&&(n.nodeType===1?n:n.parentElement);
+    const inside=sel=>{const x=el&&el.closest(sel);return Boolean(x&&x!==ed&&ed.contains(x))},state=c=>{try{return at&&document.queryCommandState(c)}catch(_){return false}};
+    const on={h2:inside('h2'),blockquote:inside('blockquote'),link:inside('a:not([data-button])'),button:inside('a[data-button]')};
+    on.p=Boolean(el)&&!on.h2&&!on.blockquote&&!inside('li');
+    ['bold','italic','underline','insertUnorderedList','insertOrderedList'].forEach(c=>{on[c]=state(c)});
+    if(on.h2)on.bold=on.italic=false;   // a heading is bold and slanted by itself
+    if(on.button)on.bold=false;
+    Object.keys(on).forEach(c=>{const b=bar.querySelector('[data-ed="'+c+'"]');if(b)b.setAttribute('aria-pressed',String(Boolean(on[c])))});
+  };
   let spot=null,more='';   // where the cursor was, for when the icon search box takes it
   const keep=()=>{const s=window.getSelection();if(s.rangeCount&&ed.contains(s.getRangeAt(0).startContainer))spot=s.getRangeAt(0).cloneRange()};
   bar.onmousedown=e=>{keep();if(e.target.tagName!=='INPUT')e.preventDefault()};   // keeps the selection
@@ -1664,7 +1677,7 @@ function wireEditor(id,changed){
     else if(c==='nocolor')edPaint(ed,null);
     else if(c==='h2'||c==='p'||c==='blockquote')document.execCommand('formatBlock',false,c);
     else document.execCommand(c,false,null);
-    save();
+    save();marks();
   };
 }
 function renderEmail(em){
