@@ -33,7 +33,7 @@ For each Google and GitHub account, before handing over:
 
 ## 3. Each new term (checklist)
 
-- [ ] **officers.yml:** set `term:` and update the officers (names, roles, companies, phones, emails). The cards rebuild on their own.
+- [ ] **officers.yml:** set `term:` and update the officers (names, roles, companies, phones, emails). The cards rebuild on their own. The board sign-in list follows `officers.yml`: someone removed loses the board within about 20 minutes, even if signed in. To cut someone off at once, also revoke their session (Cloudflare Zero Trust > My Team > Users > the person > Revoke).
 - [ ] **Join the listserv QR** (`APWA_Northern_Nevada_QR.png`): opens the sign-up page, so nothing to change. The list is the **APWA Members** Google Sheet in the chapter Drive (Members tab, Paste List, Sign-ups log; README: Listserv sign-up). The board list is the **APWA Board of Direction** Google Sheet: update it for the new board.
 - [ ] **New treasurer:** change the name and address in `CHECK_MAILING_ADDRESS` (`worker/wrangler.toml`), where sponsors mail checks, and pass on the `apwann.treasurer@gmail.com` account.
 - [ ] **Fiscal year:** in `officers.yml` set `fiscal_year_end` (the sponsor form offers luncheon months up to it, and always at least the next 6 luncheons) and check `no_luncheon_months`.

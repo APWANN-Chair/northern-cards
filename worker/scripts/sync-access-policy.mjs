@@ -1,75 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ALWAYS_INCLUDE_EMAIL, extractAccessEmails } from '../src/officers.js';
 
-export const ALWAYS_INCLUDE_EMAIL = 'apwann.chair@gmail.com';
-
-function unquoteYamlScalar(raw) {
-  let val = String(raw || '').trim();
-  if (!val) return '';
-  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-    return val.slice(1, -1).trim();
-  }
-  const commentIdx = val.indexOf(' #');
-  if (commentIdx >= 0) val = val.slice(0, commentIdx).trim();
-  return val;
-}
-
-/**
- * Zero-dependency extractor for officer Access emails from `officers.yml`.
- * Uses `(officer.access_email || officer.email)` per officer and always includes `apwann.chair@gmail.com`.
- */
-export function extractAccessEmails(yamlText) {
-  const lines = String(yamlText || '').split(/\r?\n/);
-  let inOfficers = false;
-  let current = null;
-  const officers = [];
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    if (!inOfficers) {
-      if (/^officers\s*:/.test(trimmed)) inOfficers = true;
-      continue;
-    }
-
-    // Stop if another top-level key appears after officers:
-    if (/^[a-zA-Z_][a-zA-Z0-9_]*\s*:/.test(rawLine)) {
-      break;
-    }
-
-    if (/^\s*-\s+/.test(rawLine)) {
-      if (current) officers.push(current);
-      current = {};
-      const rest = rawLine.replace(/^\s*-\s+/, '');
-      const kv = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rest);
-      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
-      continue;
-    }
-
-    if (current) {
-      const kv = /^\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rawLine);
-      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
-    }
-  }
-  if (current) officers.push(current);
-
-  const seen = new Set();
-  const emails = [];
-  const add = (raw) => {
-    const email = String(raw || '').trim().toLowerCase();
-    if (!email || !email.includes('@') || seen.has(email)) return;
-    seen.add(email);
-    emails.push(email);
-  };
-
-  for (const officer of officers) {
-    add(officer.access_email || officer.email);
-  }
-  add(ALWAYS_INCLUDE_EMAIL);
-  return emails;
-}
+// The board API checks sign-ins against the same list (worker/src/officers.js).
+export { ALWAYS_INCLUDE_EMAIL, extractAccessEmails };
 
 export function buildAccessPolicyPayload(emails, opts = {}) {
   const name = opts.name || 'APWA Northern Nevada Board Officers';

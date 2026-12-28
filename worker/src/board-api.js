@@ -29,6 +29,7 @@ import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
+import { isCurrentOfficer } from './officers.js';
 import { readTab } from './sheets.js';
 import {
   handleGetBoardSpeakerHeadshot,
@@ -1108,6 +1109,9 @@ async function routeBoardApi(request, env, ctx, deps) {
   });
   if (!auth.ok) {
     return boardJson({ ok: false, error: auth.error || 'Unauthorized' }, 401);
+  }
+  if (!(await isCurrentOfficer(auth.email, env, deps))) {
+    return boardJson({ ok: false, error: `${auth.email} is not on the officer list. Ask the branch chair to add it to officers.yml.`, code: 'not_an_officer' }, 403);
   }
 
   const url = new URL(request.url);

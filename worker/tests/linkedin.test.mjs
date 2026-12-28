@@ -22,6 +22,7 @@ async function setup({ secrets = true, postStatus = 201, pictureOk = true } = {}
   const fetchImpl = async (input, init = {}) => {
     const url = String(input?.url || input);
     if (url.includes('/cdn-cgi/access/certs')) return reply({ keys: [publicJwk] });
+    if (url.endsWith('/officers.yml')) return reply({}, 404);
     calls.push({ url, init });
     if (url.endsWith('/oauth/v2/accessToken')) return reply({ access_token: 'tok-secret', expires_in: 5184000 });
     if (url.endsWith('/v2/userinfo')) return reply({ sub: 'abc123', name: 'Pat Chair' });
