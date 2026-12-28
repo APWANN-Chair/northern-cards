@@ -327,6 +327,19 @@ test('sanitizeEmailHtml keeps a text color and nothing else from span and font',
   assert.equal(sanitizeEmailHtml(colored), colored, 'a saved message comes back the same');
 });
 
+test('moving emoji go inside the text, and every one the board offers is there and allowed', async () => {
+  const at = 'https://apwann.org/assets/emoji/';
+  assert.equal(sanitizeEmailHtml(`<p>Hi <img onload="x()" src="${at}1f69c.gif" alt="<b>" width="900"></p>`), `<p>Hi <img src="${at}1f69c.gif" alt="🚜" width="40"></p>`);
+  for (const name of ['zz', '../gifs/cone', '1F69C', '41', '3c', '22_3e', 'd800', 'ffffff', '1f69c.gif?x=']) assert.equal(sanitizeEmailHtml(`<img src="${at}${name}.gif">`), '', name);
+  assert.match(buildAdHocEmail({ bodyHtml: `<p>Plow <img src="${at}1f69c.gif"></p>` }).text, /Plow 🚜/, 'the plain text copy has the emoji itself');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../../assets/emoji/', import.meta.url);
+  const all = JSON.parse(readFileSync(new URL('list.json', dir), 'utf8')).flatMap((g) => g[1]), codes = all.filter((e) => e[3]).map((e) => e[3]);
+  assert.ok(all.length > 1500 && codes.length > 500);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.gif')).map((f) => f.slice(0, -4)).sort(), [...codes].sort());
+  for (const c of codes) assert.match(sanitizeEmailHtml(`<img src="${at}${c}.gif">`), /^<img src="[^"]+" alt="[^"]+" width="40">$/, c);
+});
+
 test('the only pictures inside the text are the chapter GIFs, and the board offers exactly those', async () => {
   const at = 'https://apwann.org/assets/gifs/';
   assert.equal(sanitizeEmailHtml(`<p><img onerror="x()" src="${at}cone.gif" alt="y"></p>`), `<p><img src="${at}cone.gif" alt="Traffic cone" width="120"></p>`);
