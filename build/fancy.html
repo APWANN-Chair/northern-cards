@@ -3355,14 +3355,21 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
 
   /* ---- Icons: into the words, and finding a sticker ---- */
   var ICONS = RT.registries.ICONS, has = function (words, find) { return find.trim().toLowerCase().split(/\s+/).every(function (w) { return words.toLowerCase().indexOf(w) >= 0; }); };
-  ICONS.forEach(function (i) {
+  var addIcon = function (i) {
     var b = btn(); b.textContent = i[0]; b.title = i[1]; b.setAttribute('aria-label', i[1]); $('icos').appendChild(b);
     b.addEventListener('click', function () {
       var t = $('txt'), a = t.selectionStart, z = t.selectionEnd;
       if (t.value.length - (z - a) + i[0].length > t.maxLength) { toast('The message is full.'); return; }
       t.setRangeText(i[0], a, z, 'end'); t.dispatchEvent(new Event('input', { bubbles: true }));
     });
-  });
+  };
+  ICONS.forEach(addIcon);
+  // Then every other emoji (build/make-emoji.mjs). Without the file there are still ICONS.
+  fetch('../../assets/emoji/list.json').then(function (r) { if (!r.ok) throw new Error('not read'); return r.json(); }).then(function (all) {
+    var have = new Set(ICONS.map(function (i) { return i[0]; }));
+    all.forEach(function (g) { g[1].forEach(function (i) { if (!have.has(i[0])) addIcon([i[0], i[2]]); }); });
+    if ($('icoFind').value) $('icoFind').dispatchEvent(new Event('input'));
+  }).catch(function () {});
   $('icoFind').addEventListener('input', function () { Array.from($('icos').children).forEach(function (b) { b.hidden = !has(b.title, $('icoFind').value); }); });
   $('stickFind').addEventListener('input', function () { Array.from($('stickSeg').children).forEach(function (b) { b.hidden = !has(b.title, $('stickFind').value); }); });
 

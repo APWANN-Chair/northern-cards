@@ -89,7 +89,7 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 .seg button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
 button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ed-bar{display:flex;flex-wrap:wrap;gap:6px}.ed-bar button{font:inherit;font-size:14px;min-width:36px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--chipfg);cursor:pointer}
-.ed-bar button[aria-pressed="true"],.ed-bar button[aria-expanded="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.ed-more{width:100%;display:grid;gap:8px}.ed-more[hidden]{display:none}.ed-icons{display:flex;flex-wrap:wrap;gap:4px;max-height:190px;overflow:auto}.ed-bar .ed-icons button{font-size:20px;line-height:1.2;padding:4px 7px;background:var(--surface)}.ed-gifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.ed-bar .ed-gifs button{display:grid;gap:4px;justify-items:center;align-content:space-between;background:#fff;color:#14233F}.ed-gifs img{max-width:100%;max-height:60px}.ed img{max-width:100%;vertical-align:middle}dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
+.ed-bar button[aria-pressed="true"],.ed-bar button[aria-expanded="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.ed-more{width:100%;display:grid;gap:8px}.ed-more[hidden]{display:none}.ed-icons{display:flex;flex-wrap:wrap;gap:4px;max-height:230px;overflow:auto}.ed-find{display:flex;gap:8px}.ed-find input{flex:2;min-width:0}.ed-find select{flex:1;min-width:0}.ed-bar .ed-icons button[data-ed=moving]{background:#fff;padding:4px;line-height:0}.ed-bar .ed-icons button{font-size:20px;line-height:1.2;padding:4px 7px;background:var(--surface)}.ed-gifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.ed-bar .ed-gifs button{display:grid;gap:4px;justify-items:center;align-content:space-between;background:#fff;color:#14233F}.ed-gifs img{max-width:100%;max-height:60px}.ed img{max-width:100%;vertical-align:middle}dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
 .ed-cols{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}.ed-cols[hidden]{display:none}.ed-bar .ed-cols button:not(.ed-sw){background:#fff;color:#14233F}.ed-bar .ed-cols .ed-sw{width:36px;height:32px;padding:0}
 .ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#14233F;font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:#5A6882}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:#1B3A6B;border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
 #em-look-sig-bar button:not([data-ed="link"]){display:none}#em-look-sig{min-height:110px}
@@ -1338,7 +1338,7 @@ const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per
 let EM=null;
 const EM_DRAFT='apwa-board-email';   // removed on Sign out with the other board copies
 const emailExtras=()=>({newsHtml:'',photos:[],banner:null,ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
-const EMAIL_MAX_PHOTOS=4,GIF_MAX=1.5*1048576;
+const EMAIL_MAX_PHOTOS=4,GIF_MAX=1.5*1048576,GIF_AIM=1048576,GIF_TAKES=25*1048576;   // a larger GIF is made over to fit GIF_AIM
 const EMAIL_MAX_MB=10;
 const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
 const emailBlankText=h=>!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim();
@@ -1443,6 +1443,88 @@ function emailPayload(em){
   return payload;
 }
 // A picture small enough to go out with every newsletter: at most maxW wide and under max bytes.
+// A moving picture (GIF or moving WebP) made over as a GIF of at most `max` bytes: narrower and with fewer frames until it fits.
+// Every frame shares one set of colors, and a dot that hardly changed is left as it was, which is what keeps it small.
+// Resolves null for a picture that doesn't move, or on a browser that can't take one apart.
+async function smallGif(bytes,type,max){
+  if(!window.ImageDecoder||!(await ImageDecoder.isTypeSupported(type)))return null;
+  const dec=new ImageDecoder({data:bytes,type}),shots=[];let every=0,again=0;
+  try{
+    await dec.tracks.ready;await dec.completed;
+    const n=dec.tracks.selectedTrack.frameCount,rep=dec.tracks.selectedTrack.repetitionCount;
+    if(n<2)return null;
+    again=Number.isFinite(rep)?rep:0;   // 0 plays for ever
+    const times=[],keepAt=[];let total=0,first=null;
+    for(let i=0;i<n;i++){
+      const {image}=await dec.decode({frameIndex:i}),ms=Math.max(20,(image.duration||100000)/1000);
+      first=first||[image.displayWidth,image.displayHeight];
+      times.push(total);total+=ms;
+      if(i===0||total-keepAt[keepAt.length-1]>=80){
+        const c=document.createElement('canvas');c.width=Math.min(592,first[0]);c.height=Math.max(1,Math.round(first[1]*c.width/first[0]));
+        const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(image,0,0,c.width,c.height);
+        shots.push(c);keepAt.push(times[i]);
+      }
+      image.close();
+      if(shots.length>=150)break;   // a clip longer than this ends early
+    }
+    every=Math.max(80,total/shots.length);
+  }finally{dec.close()}
+  for(const [w,skip] of [[592,1],[480,1],[480,2],[360,2],[288,2],[288,3],[220,3],[160,4]]){
+    const out=gifOf(shots.filter((_,i)=>i%skip===0),Math.min(w,shots[0].width),Math.round(every*skip/10),again);
+    if(out.length<=max)return out;
+    await new Promise(ok=>setTimeout(ok));   // lets the page breathe
+  }
+  return null;
+}
+function gifOf(shots,w,delay,again){
+  const h=Math.max(1,Math.round(shots[0].height*w/shots[0].width)),c=document.createElement('canvas');c.width=w;c.height=h;
+  const g=c.getContext('2d',{willReadFrequently:true}),frames=shots.map(s=>{g.drawImage(s,0,0,w,h);return g.getImageData(0,0,w,h).data});
+  // The colors: 255 that cover the ones in use, by cutting the fullest box in two; the last place means "as before".
+  const count=new Uint32Array(32768),bin=(d,i)=>(d[i]>>3)<<10|(d[i+1]>>3)<<5|d[i+2]>>3;
+  for(const d of frames)for(let i=0;i<d.length;i+=4)count[bin(d,i)]++;
+  const part=(v,k)=>v>>(10-5*k)&31,sized=list=>{let best=0,axis=0,n=0;for(let k=0;k<3;k++){let lo=31,hi=0;for(const v of list){const x=part(v,k);if(x<lo)lo=x;if(x>hi)hi=x}if(hi-lo>best){best=hi-lo;axis=k}}for(const v of list)n+=count[v];return {list,axis,score:best*Math.sqrt(n),n}};
+  const used=[];count.forEach((n,v)=>{if(n)used.push(v)});
+  const boxes=[sized(used)];
+  while(boxes.length<255){
+    let at=0;boxes.forEach((b,i)=>{if(b.score>boxes[at].score)at=i});
+    const b=boxes[at];if(!b.score)break;
+    b.list.sort((x,y)=>part(x,b.axis)-part(y,b.axis));
+    let run=0,cut=1;for(let i=0;i<b.list.length-1;i++){run+=count[b.list[i]];cut=i+1;if(run*2>=b.n)break}
+    boxes.splice(at,1,sized(b.list.slice(0,cut)),sized(b.list.slice(cut)));
+  }
+  const pal=new Uint8Array(768),near=new Uint8Array(32768);
+  boxes.forEach((b,i)=>{for(let k=0;k<3;k++){let s=0;for(const v of b.list)s+=(part(v,k)*8+4)*count[v];pal[i*3+k]=Math.round(s/b.n)}for(const v of b.list)near[v]=i});
+  const out=[];const put=(...b)=>{for(const x of b)out.push(x)},two=n=>put(n&255,n>>8&255);
+  put(71,73,70,56,57,97);two(w);two(h);put(0xF7,0,0);for(const x of pal)out.push(x);
+  if(shots.length>1){put(33,255,11);for(const ch of 'NETSCAPE2.0')out.push(ch.charCodeAt(0));put(3,1);two(again);put(0)}
+  const shown=new Uint8Array(w*h);
+  frames.forEach((d,f)=>{
+    const px=new Uint8Array(w*h);
+    for(let p=0,i=0;p<px.length;p++,i+=4){
+      const v=near[bin(d,i)],o=shown[p]*3;
+      if(f&&Math.abs(pal[o]-d[i])+Math.abs(pal[o+1]-d[i+1])+Math.abs(pal[o+2]-d[i+2])<30)px[p]=255;else px[p]=shown[p]=v;
+    }
+    put(33,249,4,f?5:4);two(delay);put(255,0,44);two(0);two(0);two(w);two(h);put(0,8);
+    // GIF's own packing (LZW), in blocks of up to 255 bytes
+    let block=[],bits=0,held=0,size=9,next=258,seen=new Map();
+    const byte=b=>{block.push(b);if(block.length===255){out.push(255);for(const x of block)out.push(x);block=[]}};
+    const code=n=>{bits|=n<<held;held+=size;while(held>=8){byte(bits&255);bits>>>=8;held-=8}};
+    code(256);let cur=px[0];
+    for(let p=1;p<px.length;p++){
+      const key=cur<<8|px[p],hit=seen.get(key);
+      if(hit!==undefined){cur=hit;continue}
+      code(cur);
+      if(next===4096){code(256);size=9;next=258;seen=new Map()}
+      else{if(next===1<<size)size++;seen.set(key,next++)}
+      cur=px[p];
+    }
+    code(cur);code(257);if(held)byte(bits&255);
+    if(block.length){out.push(block.length);for(const x of block)out.push(x)}
+    out.push(0);
+  });
+  out.push(59);
+  return Uint8Array.from(out);
+}
 async function smallPicture(file,maxW,type='image/png',max=200*1024){
   const src=URL.createObjectURL(file);
   try{
@@ -1587,10 +1669,19 @@ function edPaint(ed,cols){
   const back=document.createRange();back.setStartBefore(first);back.setEndAfter(last);sel.removeAllRanges();sel.addRange(back);
   return true;
 }
-// The chapter's own animated pictures, drawn by build/make-gifs.mjs. The Worker allows only these inside the text (EMAIL_GIFS).
+// The chapter's own animated pictures, drawn by build/make-gifs.mjs. The Worker allows only these (EMAIL_GIFS) and the moving emoji inside the text.
 const ED_GIFS=[['barricade','Barricade'],['cone','Traffic cone'],['water','Water drop'],['register','Register'],['truck-line','Dump truck'],['road-line','Road line'],['confetti-line','Confetti line'],['snow-line','Snow line']];
 const GIF_AT='https://apwann.org/assets/gifs/';
-const iconButtons=find=>{const f=find.trim().toLowerCase().split(/\s+/),hit=ICONS.filter(i=>f.every(w=>i[1].includes(w)));return hit.map(i=>'<button type="button" data-ed="put" data-c="'+i[0]+'" title="'+esc(i[1])+'" aria-label="'+esc(i[1])+'">'+i[0]+'</button>').join('')||'<span class="small">No icon found.</span>'};
+// Every emoji: [group, [[emoji, name, words to find it by, code of its moving picture if it has one]]] (build/make-emoji.mjs). Read when a panel first opens; without it there are still ICONS.
+const EMOJI_AT='https://apwann.org/assets/emoji/';
+let emojiRead=null;
+const allEmoji=()=>emojiRead||(emojiRead=fetch('../assets/emoji/list.json').then(r=>{if(!r.ok)throw new Error('not read');return r.json()}).catch(()=>{emojiRead=null;return []}));
+// The ones whose words start with what was typed, those named that way first.
+function findEmoji(list,find){
+  const f=find.trim().toLowerCase().split(/\s+/).filter(Boolean),has=t=>f.every(w=>(' '+t).includes(' '+w)),hit=list.filter(i=>has(i[2]));
+  return f.length?hit.filter(i=>has(i[1])).concat(hit.filter(i=>!has(i[1]))):hit;
+}
+const iconButtons=(list,kind)=>list.map(i=>'<button type="button" data-ed="'+(kind||'put')+'" data-c="'+(kind?i[3]:i[0])+'" title="'+esc(i[1])+'" aria-label="'+esc(i[1])+'">'+(kind?'<img src="../assets/emoji/'+i[3]+'.gif" alt="" width="40" height="40" loading="lazy">':i[0])+'</button>').join('')||'<span class="small">Nothing found. Try another word.</span>';
 const ED_BTNS=[['bold','<b>B</b>','Bold'],['italic','<i>I</i>','Italic'],['underline','<u>U</u>','Underline'],['h2','Heading','Heading'],['p','Text','Normal text'],['insertUnorderedList','• List','Bullets'],['insertOrderedList','1. List','Numbers'],['blockquote','Quote','Quote'],['insertHorizontalRule','Line','Dividing line'],['link','Link','Link'],['button','Button','A link that looks like a button']];
 function editorHtml(id,label,html,ph){
   return '<span class="small" id="'+id+'-l">'+label+'</span><div class="ed-bar" id="'+id+'-bar" role="toolbar" aria-label="Formatting">'
@@ -1602,7 +1693,7 @@ function editorHtml(id,label,html,ph){
       +'<button type="button" data-ed="icons" aria-expanded="false">😀 Icons</button><button type="button" data-ed="gifs" aria-expanded="false">GIFs</button><div class="ed-more" hidden></div>')
     +'</div><div class="ed" id="'+id+'" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="'+id+'-l" data-ph="'+esc(ph)+'">'+html+'</div>';
 }
-function wireEditor(id,changed){
+function wireEditor(id,changed,pictures){
   const ed=$('#'+id),bar=$('#'+id+'-bar');
   const blank=()=>emailBlankText(ed.innerHTML)&&!/<hr|<img/i.test(ed.innerHTML);
   const save=()=>{
@@ -1621,7 +1712,26 @@ function wireEditor(id,changed){
     const s=window.getSelection();s.removeAllRanges();const r=document.createRange();r.setStart(ed.firstChild,0);r.collapse(true);s.addRange(r);
   };
   ed.onblur=()=>{if(blank())ed.innerHTML='';setTimeout(marks)};
-  ed.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))};   // text only: no stray fonts or colors
+  // Pasted or dropped: words come in as plain text (no stray fonts or colors), and pictures go with the photos.
+  const pictureIn=d=>{
+    const files=Array.from(d.files||[]),moving=files.filter(f=>f.type==='image/gif');
+    const doc=new DOMParser().parseFromString(d.getData('text/html')||'','text/html'),img=doc.querySelector('img[src]'),t=d.getData('text/plain').trim();
+    if((t&&!/^https?:\/\/\S+$/.test(t))||doc.body.textContent.trim())return null;   // Word and Excel add a picture of the words
+    if(moving.length)return moving;
+    if(img&&/^(https:|data:image\/)/i.test(img.getAttribute('src')))return [img.getAttribute('src')];
+    return files.length?files:null;
+  };
+  const take=(e,d)=>{
+    const got=d&&pictures?pictureIn(d):null;if(!got)return false;
+    e.preventDefault();
+    if(typeof got[0]==='string'&&(got[0].startsWith(GIF_AT)||got[0].startsWith(EMOJI_AT))){document.execCommand('insertHTML',false,'<img src="'+esc(got[0])+'" alt="">');save()}   // one of ours, copied from a message
+    else pictures(got);
+    return true;
+  };
+  ed.onpaste=e=>{const d=e.clipboardData||window.clipboardData;if(take(e,d))return;e.preventDefault();document.execCommand('insertText',false,d.getData('text/plain'))};
+  let mine=false;ed.ondragstart=()=>{mine=true};ed.ondragend=()=>{mine=false};   // moving something within the message is left to the browser
+  ed.ondragover=e=>{if(!mine&&pictures&&/Files|text\/html/.test(Array.from(e.dataTransfer.types).join()))e.preventDefault()};
+  ed.ondrop=e=>{if(!mine&&!take(e,e.dataTransfer)&&(e.dataTransfer.files||[]).length)e.preventDefault()};
   // Navy for the formatting where the cursor is, as for the open panel.
   const marks=()=>{
     const at=document.activeElement===ed,s=window.getSelection(),n=at&&s.rangeCount?s.getRangeAt(0).startContainer:null,el=n&&(n.nodeType===1?n:n.parentElement);
@@ -1635,14 +1745,30 @@ function wireEditor(id,changed){
   };
   let spot=null,more='';   // where the cursor was, for when the icon search box takes it
   const keep=()=>{const s=window.getSelection();if(s.rangeCount&&ed.contains(s.getRangeAt(0).startContainer))spot=s.getRangeAt(0).cloneRange()};
-  bar.onmousedown=e=>{keep();if(e.target.tagName!=='INPUT')e.preventDefault()};   // keeps the selection
+  bar.onmousedown=e=>{keep();if(!/^(INPUT|SELECT|OPTION|A)$/.test(e.target.tagName))e.preventDefault()};   // keeps the selection
   const openMore=kind=>{
     const box=bar.querySelector('.ed-more');more=more===kind?'':kind;box.hidden=!more;
     bar.querySelectorAll('[data-ed=icons],[data-ed=gifs]').forEach(x=>x.setAttribute('aria-expanded',String(x.dataset.ed===more)));
-    if(more==='icons'){
-      box.innerHTML='<input type="search" placeholder="Find an icon: truck, water, award..." aria-label="Find an icon"><div class="ed-icons">'+iconButtons('')+'</div>';
-      box.querySelector('input').oninput=e=>{box.querySelector('.ed-icons').innerHTML=iconButtons(e.target.value)};
-    }else if(more)box.innerHTML='<div class="ed-gifs">'+ED_GIFS.map(g=>'<button type="button" data-ed="gif" data-c="'+g[0]+'"><img src="../assets/gifs/'+g[0]+'.gif" alt=""><span>'+g[1]+'</span></button>').join('')+'</div><p class="small">These go where the cursor is. Add your own GIF with the photos.</p>';
+    if(!more)return;
+    const icons=more==='icons',mine=icons?ICONS.map(i=>[i[0],i[1],i[1]]):[];let groups=[];
+    box.innerHTML=(icons?'':'<div class="ed-gifs">'+ED_GIFS.map(g=>'<button type="button" data-ed="gif" data-c="'+g[0]+'"><img src="../assets/gifs/'+g[0]+'.gif" alt=""><span>'+g[1]+'</span></button>').join('')+'</div>')
+      +'<div class="ed-find"><input type="search" placeholder="'+(icons?'Find an icon':'Find a moving icon')+': truck, water, award..." aria-label="'+(icons?'Find an icon':'Find a moving icon')+'"><select aria-label="Kind"></select></div><div class="ed-icons"></div>'
+      +(icons?'':'<p class="small">These go where the cursor is. To use another GIF, paste it or drag it into the message; it goes with the photos. Moving icons: <a href="https://googlefonts.github.io/noto-emoji-animation/" target="_blank" rel="noopener">Noto Animated Emoji</a> by Google, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, made smaller.</p>');
+    const find=box.querySelector('input'),pick=box.querySelector('select');
+    const out=box.querySelector('.ed-icons'),SOME=76;let rest=[];
+    const fillBox=()=>{while(rest.length&&out.scrollTop+out.clientHeight>out.scrollHeight-120)out.insertAdjacentHTML('beforeend',iconButtons(rest.splice(0,SOME),'moving'))};   // moving ones a screenful at a time: together they are 24 MB
+    const draw=()=>{
+      const every=groups.flatMap(g=>g[1]),have=new Set(every.map(i=>i[0])),g=groups[Number(pick.value)-1];
+      const from=pick.value==='all'?mine.filter(i=>!have.has(i[0])).concat(every):g?g[1]:mine,hit=findEmoji(from,find.value);
+      rest=icons?[]:hit.slice(SOME);out.scrollTop=0;out.innerHTML=icons?iconButtons(hit):iconButtons(hit.slice(0,SOME),'moving');
+      fillBox();
+    };
+    out.onscroll=fillBox;
+    const fill=()=>{const was=pick.value;pick.innerHTML=(icons?'<option value="0">Chapter picks</option>':'')+'<option value="all">All '+(icons?'':'moving ')+'icons</option>'+groups.map((g,i)=>'<option value="'+(i+1)+'">'+esc(g[0].replace('&','and'))+'</option>').join('');if(was)pick.value=was;draw()};
+    find.oninput=()=>{pick.value='all';draw()};pick.onchange=()=>{find.value='';draw()};
+    const opened=more;
+    if(icons)fill();else box.querySelector('.ed-icons').textContent='Loading…';
+    allEmoji().then(all=>{if(more!==opened||!box.contains(find))return;groups=icons?all:all.map(g=>[g[0],g[1].filter(i=>i[3])]).filter(g=>g[1].length);fill()});
   };
   bar.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
@@ -1663,6 +1789,7 @@ function wireEditor(id,changed){
       }else if(range&&!range.collapsed)document.execCommand('createLink',false,u);
       else document.execCommand('insertHTML',false,'<a href="'+esc(u)+'">'+esc(u)+'</a>');
     }else if(c==='put'){document.execCommand('insertText',false,b.dataset.c);keep()}
+    else if(c==='moving'){document.execCommand('insertHTML',false,'<img src="'+EMOJI_AT+b.dataset.c+'.gif" alt="" width="40">');keep()}
     else if(c==='gif'){
       const pic='<img src="'+GIF_AT+b.dataset.c+'.gif" alt="">';let u='';
       if(b.dataset.c==='register'){
@@ -1755,6 +1882,7 @@ function renderEmail(em){
     updateEmailGates();
   }
   // Photos: of the newsletter's news, or of an announcement.
+  let takePhotos=null;
   function wirePhotos(){
     const drawPhotos=msg=>{
       $('#em-photos').innerHTML=cur().photos.map((p,i)=>'<div class="b" style="align-items:center;margin:6px 0"><img src="data:'+esc(p.type)+';base64,'+esc(p.data)+'" alt="" style="height:64px;width:86px;object-fit:cover;border-radius:8px"><input type="text" data-cap="'+i+'" value="'+esc(p.caption)+'" maxlength="200" aria-label="Caption for photo '+(i+1)+'" placeholder="Caption (optional)" style="flex:1;min-width:0"><button type="button" class="act" data-photo-rm="'+i+'">Remove</button></div>').join('');
@@ -1763,20 +1891,35 @@ function renderEmail(em){
     drawPhotos();
     $('#em-photos').oninput=e=>{const i=e.target.dataset.cap;if(i==null)return;cur().photos=cur().photos.map((p,j)=>j===Number(i)?Object.assign({},p,{caption:e.target.value}):p);resetPreview()};
     $('#em-photos').onclick=e=>{const i=e.target.dataset.photoRm;if(i==null)return;cur().photos=cur().photos.filter((_,j)=>j!==Number(i));drawPhotos();resetPreview()};
-    $('#em-photo').onchange=async()=>{
-      const el=$('#em-photo'),to=cur(),left=[];
-      for(const f of Array.from(el.files||[])){
-        if(to.photos.length>=EMAIL_MAX_PHOTOS){left.push(f.name+' was left out: '+EMAIL_MAX_PHOTOS+' photos at most');continue}
-        if(f.type==='image/gif'){   // kept as it is, so it still moves
-          if(f.size>GIF_MAX){left.push(f.name+' is '+(f.size/1048576).toFixed(1)+' MB. A GIF can be up to 1.5 MB');continue}
-          const raw=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<raw.length;i+=8192)s+=String.fromCharCode(...raw.subarray(i,i+8192));
-          to.photos=to.photos.concat({caption:'',type:'image/gif',data:btoa(s)});continue;
+    // From the file box, or pasted or dropped into a message (then a picture can also be a web address).
+    takePhotos=async list=>{
+      const to=cur(),left=[],say=t=>{if(cur()===to&&$('#em-photo-msg'))$('#em-photo-msg').textContent=t};
+      const news=$('#em-news');if(news)news.open=true;
+      for(let f of list){
+        const name=typeof f==='string'?'The picture':f.name||'The picture';
+        if(to.photos.length>=EMAIL_MAX_PHOTOS){left.push(name+' was left out: '+EMAIL_MAX_PHOTOS+' photos at most');continue}
+        say('Adding the picture…');
+        if(typeof f==='string'){
+          try{const r=await fetch(f,{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw new Error('not read');f=await r.blob()}
+          catch(_){left.push('That website does not let its picture be copied. Save it on this device, then drag the file in');continue}
         }
-        try{to.photos=to.photos.concat(Object.assign({caption:''},await smallPicture(f,900,'image/jpeg',150*1024)))}catch(_){left.push(f.name+' could not be used. Choose a PNG, JPG or GIF')}
+        try{
+          if(f.size>GIF_TAKES)throw new Error('big');
+          let pic=null;
+          if(f.type==='image/gif'||f.type==='image/webp'){
+            let raw=new Uint8Array(await f.arrayBuffer());
+            const fits=f.type==='image/gif'&&raw.length<=GIF_MAX;   // kept as it is
+            if(!fits){say('Making the GIF smaller…');raw=await smallGif(raw,f.type,GIF_AIM)}
+            if(!raw&&f.type==='image/gif'){left.push(name+' is '+(f.size/1048576).toFixed(1)+' MB and could not be made smaller here. Use Chrome or Edge, or a GIF up to 1.5 MB');continue}
+            if(raw){let s='';for(let i=0;i<raw.length;i+=8192)s+=String.fromCharCode(...raw.subarray(i,i+8192));pic={type:'image/gif',data:btoa(s)}}
+          }
+          pic=pic||await smallPicture(f,900,'image/jpeg',150*1024);
+          if(to.photos.length<EMAIL_MAX_PHOTOS)to.photos=to.photos.concat(Object.assign({caption:''},pic));
+        }catch(e){left.push(name+(e.message==='big'?' is over 25 MB':' could not be used. Choose a PNG, JPG or GIF'))}
       }
-      el.value='';
-      if(cur()===to){drawPhotos(left.length?left.join('. ')+'.':'');resetPreview()}
+      if(cur()===to&&$('#em-photos')){drawPhotos(left.length?left.join('. ')+'.':'');resetPreview();if($('#em-photo-msg').scrollIntoView)$('#em-photo-msg').scrollIntoView({block:'nearest'})}
     };
+    $('#em-photo').onchange=async()=>{const el=$('#em-photo'),list=Array.from(el.files||[]);await takePhotos(list);el.value=''};
   }
   // The headline: a moving picture made on the page at fancy/ (build/fancy.html), which hands it over with the settings to change it later.
   function wireBanner(){
@@ -1897,14 +2040,14 @@ function renderEmail(em){
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
           +'<details id="em-news" class="af"'+(c.newsHtml||c.photos.length?' open':'')+'><summary>Branch news and photos (optional)</summary>'
           +editorHtml('em-newsText','News',c.newsHtml,'How the last luncheon went, results, announcements...')
-          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the news; a GIF can be up to 1.5 MB)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p></details>'
+          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the news; you can also paste or drag them into the message, and a large GIF is made smaller)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p></details>'
           +'<details id="em-yp" class="af"'+(c.ypPastHtml||c.ypNextHtml?' open':'')+'><summary>Young Professionals (optional)</summary><p class="small">Gets its own section in the newsletter. A part left empty is skipped.</p>'
           +editorHtml('em-ypPast','What happened',c.ypPastHtml,'Events since the last newsletter...')
           +editorHtml('em-ypNext','Coming up',c.ypNextHtml,'Next events: what, when, where, and a link...')+'</details>'
           +'<label class="chk"><input type="checkbox" id="em-spk"'+(c.includeSpeaker!==false?' checked':'')+'> Include the next speaker\'s bio and talk description (from the Square listing)</label>'
           +'<label class="chk"><input type="checkbox" id="em-jobs"'+(c.includeJobs?' checked':'')+'> Include jobs</label>'
         :editorHtml('em-msg-body','Message',c.html,'Write your announcement message...')
-          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the message; a GIF can be up to 1.5 MB)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p>')
+          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the message; you can also paste or drag them into the message, and a large GIF is made smaller)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p>')
       +'<label class="small" for="em-aud">Audience</label>'
       +'<select id="em-aud" aria-label="Audience">'+audOpts+'</select>'
       +'<div id="em-ev-wrap" style="display:'+(emailByEvent(c.audience)?'block':'none')+'">'
@@ -1914,14 +2057,14 @@ function renderEmail(em){
     renderPick();wirePhotos();wireBanner();
     $('#em-subj').oninput=()=>{cur().subject=$('#em-subj').value;resetPreview()};
     if(isNl){
-      wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()});
-      wireEditor('em-newsText',h=>{cur().newsHtml=h;resetPreview()});
-      wireEditor('em-ypPast',h=>{cur().ypPastHtml=h;resetPreview()});
-      wireEditor('em-ypNext',h=>{cur().ypNextHtml=h;resetPreview()});
+      wireEditor('em-note',h=>{cur().noteHtml=h;resetPreview()},l=>takePhotos(l));
+      wireEditor('em-newsText',h=>{cur().newsHtml=h;resetPreview()},l=>takePhotos(l));
+      wireEditor('em-ypPast',h=>{cur().ypPastHtml=h;resetPreview()},l=>takePhotos(l));
+      wireEditor('em-ypNext',h=>{cur().ypNextHtml=h;resetPreview()},l=>takePhotos(l));
       $('#em-spk').onchange=()=>{cur().includeSpeaker=Boolean($('#em-spk').checked);resetPreview()};
       $('#em-jobs').onchange=()=>{cur().includeJobs=Boolean($('#em-jobs').checked);resetPreview()};
     }else{
-      wireEditor('em-msg-body',h=>{cur().html=h;resetPreview()});
+      wireEditor('em-msg-body',h=>{cur().html=h;resetPreview()},l=>takePhotos(l));
     }
     $('#em-aud').onchange=()=>{
       cur().audience=$('#em-aud').value;

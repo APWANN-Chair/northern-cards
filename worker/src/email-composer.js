@@ -24,6 +24,13 @@ const EMAIL_GIFS = {
   barricade: [120, 'Barricade'], cone: [120, 'Traffic cone'], water: [120, 'Water drop'], register: [240, 'Register'],
   'truck-line': [592, ''], 'road-line': [592, ''], 'confetti-line': [592, ''], 'snow-line': [592, ''],
 };
+/** The moving emoji (build/make-emoji.mjs), named by their character codes: that name as the emoji itself, or ''. */
+function movingEmoji(name) {
+  const codes = name.split('_').map((c) => Number.parseInt(c, 16));
+  if (codes.some((c) => c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff))) return '';
+  const emoji = String.fromCodePoint(...codes);
+  return /^[\p{Extended_Pictographic}\p{Emoji_Component}]+$/u.test(emoji) ? emoji : '';
+}
 const DANGEROUS_CONTAINER_RE = /<(script|style|iframe|object|embed|svg|math|noscript|template|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 const DANGEROUS_UNCLOSED_RE = /<(script|style|iframe|object|embed|svg|math|noscript|template|textarea|title)(?=[\s/>]|$)[\s\S]*$/gi;
 
@@ -96,7 +103,7 @@ function extractColors(attrsText) {
 /**
  * Sanitizes board-authored ad-hoc HTML against a strict tag/attribute allowlist:
  * allows only `p, br, strong, b, em, i, u, ul, ol, li, h2, h3, a, blockquote, hr`
- * and `href` matching `https?://` or `mailto:`, plus `span` with nothing but a text or highlight color (`font` becomes one), `data-button` on a link, and `img` for the chapter's own GIFs, stripping scripts, iframes, styles,
+ * and `href` matching `https?://` or `mailto:`, plus `span` with nothing but a text or highlight color (`font` becomes one), `data-button` on a link, and `img` for the chapter's own GIFs and moving emoji, stripping scripts, iframes, styles,
  * event handlers, and `javascript:`/`data:` URLs.
  */
 export function sanitizeEmailHtml(html) {
@@ -120,6 +127,11 @@ export function sanitizeEmailHtml(html) {
     (_, slash, rawTag, attrsText) => {
       const tag = String(rawTag || '').toLowerCase();
       if (tag === 'img' && !slash) {
+        const code = /(?:^|\s)src\s*=\s*"https:\/\/apwann\.org\/assets\/emoji\/([0-9a-f]{2,6}(?:_[0-9a-f]{2,6}){0,9})\.gif"/.exec(attrsText || '')?.[1], emoji = code && movingEmoji(code);
+        if (emoji) {
+          keptTags.push(`<img src="https://apwann.org/assets/emoji/${code}.gif" alt="${emoji}" width="40">`);
+          return `\x01${keptTags.length - 1}\x02`;
+        }
         const name = /(?:^|\s)src\s*=\s*"https:\/\/apwann\.org\/assets\/gifs\/([a-z-]+)\.gif"/.exec(attrsText || '')?.[1];
         if (!name || !Object.hasOwn(EMAIL_GIFS, name)) return '';
         keptTags.push(`<img src="https://apwann.org/assets/gifs/${name}.gif" alt="${EMAIL_GIFS[name][1]}" width="${EMAIL_GIFS[name][0]}">`);
@@ -156,6 +168,7 @@ export function sanitizeEmailHtml(html) {
 
 function stripHtmlTags(html) {
   return String(html || '')
+    .replace(/<img src="https:\/\/apwann\.org\/assets\/emoji\/[^>]*? alt="([^"]*)"[^>]*>/gi, '$1')
     .replace(/<li>/gi, '- ')
     .replace(/<\/(?:ul|ol)>/gi, '\n')
     .replace(/<a [^>]*?href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, url, label) => (label.includes(url) ? label : `${label} (${url})`))

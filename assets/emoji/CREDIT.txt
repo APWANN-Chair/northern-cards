@@ -1,0 +1,4 @@
+Moving emoji: Noto Animated Emoji by Google
+https://googlefonts.github.io/noto-emoji-animation/
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Changed here: smaller, fewer frames and colors, and they stop after about five seconds.
