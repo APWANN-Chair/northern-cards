@@ -614,6 +614,7 @@ async function composeMessage(body, env, deps) {
         bodyText: body?.bodyText,
         event: body?.event,
         photos: body?.photos,
+        banner: body?.banner,
       }, deps)),
     };
   }
@@ -627,6 +628,7 @@ async function composeMessage(body, env, deps) {
       includeSpeaker: body?.includeSpeaker !== false,
       newsHtml: body?.newsHtml || '',
       photos: body?.photos,
+      banner: body?.banner,
       yp: body?.yp || null,
       now: deps?.now ?? deps?.nowMs,
       event: body?.event,

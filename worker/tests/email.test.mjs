@@ -311,3 +311,18 @@ test('email/test and email/draft answer 502 when the chapter Gmail cannot be rea
   assert.deepEqual(await testOff.json(), { ok: false, error: 'email_unconfigured' });
   assert.equal((await post('draft', { audience: 'all', expectedCount: 1 }, notSetUp)).status, 503);
 });
+
+test('sanitizeEmailHtml keeps a text color and nothing else from span and font', () => {
+  assert.equal(sanitizeEmailHtml('<p><font color="#C62828" face="x">R</font><span style="color: rgb(27, 58, 107); position:fixed" onclick="x()">N</span></p>'),
+    '<p><span style="color:#c62828">R</span><span style="color:#1b3a6b">N</span></p>');
+  assert.equal(sanitizeEmailHtml('<span style="background-color: rgb(255, 243, 163); background:url(x)">H</span>'), '<span style="background-color:#fff3a3">H</span>');
+  assert.equal(sanitizeEmailHtml('<a data-button href="https://apwann.org/" onclick="x()">Go</a><a href="https://apwann.org/?x= data-button">No</a>'),
+    '<a href="https://apwann.org/" data-button>Go</a><a href="https://apwann.org/?x= data-button">No</a>');
+  assert.match(buildAdHocEmail({ bodyHtml: '<p><a data-button href="https://apwann.org/">Go</a> <a href="https://apwann.org/jobs/">Jobs</a></p>' }).html,
+    /<a style="display:inline-block;background:#D9481F[^"]*" href="https:\/\/apwann.org\/">Go<\/a> <a style="color:#0E8FB0;font-weight:600;" href="https:\/\/apwann.org\/jobs\/">Jobs/);
+  for (const bad of ['style="color:url(https://x.test)"', 'style="background-color:red"', 'style="color:rgb(1,2,999)"', 'color="red;x:y"', 'style="color:#1B3A6B\\"']) {
+    assert.equal(sanitizeEmailHtml(`<span ${bad}>x</span>`), '<span>x</span>');
+  }
+  const colored = sanitizeEmailHtml('<p><font color="#c62828">R</font></p>');
+  assert.equal(sanitizeEmailHtml(colored), colored, 'a saved message comes back the same');
+});

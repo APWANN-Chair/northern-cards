@@ -419,3 +419,25 @@ test('Branch News: text and photos, checked, inside the message, and kept with a
   assert.deepEqual(messages[0].data.fields.photos, [{ type: 'image/jpeg', data: jpg, caption: 'Raffle "table" <b>' }]);
   assert.doesNotMatch(messages[0].data.fields.newsHtml, /evil/);
 });
+
+test('a fancy headline goes first, with its words as alt text and plain text, and is kept with a saved message', async () => {
+  const { post, asked } = await setup();
+  const gif = btoa('GIF89a' + String.fromCharCode(0x68, 1) + 'x'.repeat(20));   // 360 wide
+  const banner = { type: 'text/html', data: gif, text: 'Happy "New"\n Year <b>', code: 'rt1.abc_-9' };
+  for (const msg of [NEWS, { mode: 'adhoc', audience: 'all', subject: 'Hi', bodyHtml: '<p>Body words</p>' }]) {
+    const p = await post('preview', { ...msg, banner });
+    assert.match(p.html, /<img src="data:image\/gif;base64,[^"]+" alt="Happy &quot;New&quot; Year &lt;b&gt;" width="360"/);
+    if (msg !== NEWS) assert.ok(p.html.indexOf('image/gif') < p.html.indexOf('Body words'));
+    assert.match(p.text, /Happy "New" Year <b>/);
+    await post('test', { ...msg, banner });
+    assert.deepEqual(asked.at(-1).inline.filter((x) => x.cid === 'banner').map((x) => x.type), ['image/gif']);
+    for (const bad of [{ text: 'No picture' }, { data: gif }, { text: 'x', data: btoa('<svg onload=x>') }, { text: 'x', data: btoa('GIF89a' + 'x'.repeat(701 * 1024)) }]) {
+      assert.equal((await post('preview', { ...msg, banner: bad })).status, 400);
+    }
+  }
+  const save = (b) => post('saved', { name: 'NY', data: { mode: 'adhoc', fields: { html: '<p>x</p>', banner: b } } });
+  const kept = { type: 'image/gif', data: gif, text: 'Happy "New" Year <b>', code: 'rt1.abc_-9', width: 360 };
+  assert.deepEqual((await save(banner)).messages[0].data.fields.banner, kept);
+  assert.equal((await save({ ...banner, code: '"><script>' })).messages[0].data.fields.banner.code, '');
+  assert.equal((await save({ ...banner, data: 'x"onerror="y' })).status, 400);
+});

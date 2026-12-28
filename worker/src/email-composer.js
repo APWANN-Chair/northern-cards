@@ -16,7 +16,7 @@ const DEFAULT_JOBS_ORIGIN = 'https://apwann-chair.github.io/apwa-nn-jobs-board';
 const PAID_SPONSOR_STATUSES = new Set(['paid', 'thanked']);
 const ALLOWED_EMAIL_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 'u',
-  'ul', 'ol', 'li', 'h2', 'h3', 'a', 'blockquote', 'hr',
+  'ul', 'ol', 'li', 'h2', 'h3', 'a', 'blockquote', 'hr', 'span',
 ]);
 const VOID_EMAIL_TAGS = new Set(['br', 'hr']);
 const DANGEROUS_CONTAINER_RE = /<(script|style|iframe|object|embed|svg|math|noscript|template|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
@@ -72,15 +72,32 @@ function extractHrefAttr(attrsText) {
   return lastVal ? sanitizeSafeHref(lastVal) : '';
 }
 
+function safeColor(value) {
+  if (/^#[0-9a-f]{6}$/i.test(value || '')) return value.toLowerCase();
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(value || '');
+  return rgb && rgb.slice(1).every((n) => Number(n) <= 255) ? `#${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : '';
+}
+
+/** The text and highlight colors in a tag's attributes, as a style of only those, always written back as #rrggbb; or ''. */
+function extractColors(attrsText) {
+  const attrs = String(attrsText || '');
+  const style = /(?:^|\s)style\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs), css = style ? style[1] ?? style[2] : '';
+  const color = safeColor(/(?:^|;)\s*color\s*:\s*([^;]+?)\s*(?:;|$)/i.exec(css)?.[1])
+    || safeColor(/(?:^|\s)color\s*=\s*["']?(#[0-9a-f]{6})(?=["'\s]|$)/i.exec(attrs)?.[1]);
+  const back = safeColor(/(?:^|;)\s*background-color\s*:\s*([^;]+?)\s*(?:;|$)/i.exec(css)?.[1]);
+  return [color && `color:${color}`, back && `background-color:${back}`].filter(Boolean).join(';');
+}
+
 /**
  * Sanitizes board-authored ad-hoc HTML against a strict tag/attribute allowlist:
  * allows only `p, br, strong, b, em, i, u, ul, ol, li, h2, h3, a, blockquote, hr`
- * and `href` matching `https?://` or `mailto:`, stripping scripts, iframes, styles,
+ * and `href` matching `https?://` or `mailto:`, plus `span` with nothing but a text or highlight color (`font` becomes one) and `data-button` on a link, stripping scripts, iframes, styles,
  * event handlers, and `javascript:`/`data:` URLs.
  */
 export function sanitizeEmailHtml(html) {
   let clean = String(html ?? '')
     .replace(/<(\/?)div(?=[\s>])/gi, '<$1p')   // how browsers' editors write a new line
+    .replace(/<(\/?)font(?=[\s>])/gi, '<$1span')   // and a text color
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<!--[\s\S]*$/g, '');
@@ -106,7 +123,11 @@ export function sanitizeEmailHtml(html) {
         serialized = `<${tag}>`;
       } else if (tag === 'a') {
         const href = extractHrefAttr(attrsText);
-        serialized = href ? `<a href="${escapeHtml(href)}">` : '<a>';
+        const asButton = /(?:^|\s)data-button(?=[\s=]|$)/i.test(String(attrsText || '').replace(/"[^"]*"|'[^']*'/g, '""')) ? ' data-button' : '';
+        serialized = href ? `<a href="${escapeHtml(href)}"${asButton}>` : '<a>';
+      } else if (tag === 'span') {
+        const colors = extractColors(attrsText);
+        serialized = colors ? `<span style="${colors}">` : '<span>';
       } else {
         serialized = `<${tag}>`;
       }
@@ -173,7 +194,7 @@ function signatureLines(html) {
     + line(reach.map((l) => `<span style="white-space:nowrap;">${linked(l)}</span>`).join(' &nbsp;&middot;&nbsp; '));
 }
 
-/** Styles text from the board's editor. Only call it with sanitized HTML: its tags carry no attributes but href. */
+/** Styles text from the board's editor. Only call it with sanitized HTML: its tags carry no attributes but a link's href and data-button, and a span's colors. */
 function styleRichText(html) {
   const styles = {
     p: 'margin:0 0 14px;line-height:1.6;',
@@ -186,6 +207,8 @@ function styleRichText(html) {
   };
   return html
     .replace(/<(p|h2|h3|ul|ol|blockquote|hr)>/g, (_, tag) => `<${tag} style="${styles[tag]}">`)
+    // the border makes the padding: Outlook ignores padding on a link
+    .replace(/<a href=("[^"]*") data-button>/g, `<a style="display:inline-block;background:${ORANGE};border:solid ${ORANGE};border-width:12px 24px;border-radius:8px;color:#ffffff;font-weight:700;line-height:1.2;text-decoration:none;" href=$1>`)
     .replace(/<a href=/g, `<a style="color:${TEAL};font-weight:600;" href=`);
 }
 
@@ -402,6 +425,18 @@ export function cleanPhotos(list) {
   });
 }
 
+const MAX_BANNER = 700 * 1024;
+
+/** The headline made on the board (build/fancy.html): { type, data, text, code, width }, or null. code holds the settings to change it later. Throws on anything but a GIF. */
+export function cleanBanner(b) {
+  if (b == null) return null;
+  const text = String(b.text ?? '').replace(/[\x00-\x1f\x7f\s]+/g, ' ').trim().slice(0, 350), img = decodeBase64Image(b.data, MAX_BANNER);
+  if (!text || !img.ok || !/^GIF89a/.test(String.fromCharCode(...img.bytes.slice(0, 6)))) throw new Error('The headline must be a GIF under 700 KB, with its words.');
+  return { type: 'image/gif', data: String(b.data), text, code: /^rt1\.[\w-]{1,9000}$/.test(String(b.code)) ? b.code : '', width: Math.min(592, img.bytes[6] + img.bytes[7] * 256) || 592 };
+}
+/** The words are the alt text, styled to stand in for the picture where pictures are blocked. */
+const bannerHtml = (b, addPicture) => (b ? `<img src="${addPicture('banner', b)}" alt="${escapeHtml(b.text)}" width="${b.width}" style="display:block;width:100%;max-width:${b.width}px;height:auto;border:0;border-radius:10px;margin:0 auto 24px;font-family:${DISPLAY};font-size:28px;font-weight:800;line-height:1.2;color:${NAVY};">` : '');
+
 /** Photos two to a row (an odd first one across), with their captions; '' when there are none. */
 function photoTable(photos, addPicture) {
   if (!photos.length) return '';
@@ -444,7 +479,7 @@ function youngProfessionals(yp) {
  */
 export async function assembleNewsletter(
   env = {},
-  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, newsHtml = '', photos = [], yp = null, now = new Date(), event = null } = {},
+  { chairNote = '', chairNoteHtml = '', subject = '', includeJobs = true, includeSpeaker = true, newsHtml = '', photos = [], banner = null, yp = null, now = new Date(), event = null } = {},
   deps = {},
 ) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
@@ -558,6 +593,12 @@ export async function assembleNewsletter(
       <td valign="middle">${contact}</td>
     </tr></table>` : '';
   const signOffText = kit.signature ? `\n\n${stripHtmlTags(kit.signature)}` : '';
+
+  const top = cleanBanner(banner);
+  if (top) {
+    htmlSections.push(bannerHtml(top, addPicture));
+    textSections.push(top.text);
+  }
 
   if (hasNote) {
     htmlSections.push(section(heading('From the Chair') + styleRichText(noteHtml) + signOff));
@@ -692,21 +733,23 @@ export async function composeAdHocEmail(message, deps = {}) {
   const kit = await loadKit(deps, {}, notes);
   const inline = [];
   const photos = cleanPhotos(message.photos);
-  const photosHtml = photoTable(photos, (cid, p) => { inline.push({ cid, type: p.type, data: p.data }); return `cid:${cid}`; });
+  const addPicture = (cid, p) => { inline.push({ cid, type: p.type, data: p.data }); return `cid:${cid}`; };
+  const banner = cleanBanner(message.banner);
+  const photosHtml = photoTable(photos, addPicture);
   return {
-    ...buildAdHocEmail({ ...message, photosHtml, photosText: photoCaptions(photos).join('\n'), signature: kit.saved ? signatureLines(kit.signature) : kit.signature }),
+    ...buildAdHocEmail({ ...message, bannerHtml: bannerHtml(banner, addPicture), bannerText: banner?.text, photosHtml, photosText: photoCaptions(photos).join('\n'), signature: kit.saved ? signatureLines(kit.signature) : kit.signature }),
     ...(inline.length ? { inline } : {}),
     notes,
   };
 }
 
-export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null, photosHtml = '', photosText = '' } = {}) {
+export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null, photosHtml = '', photosText = '', bannerHtml: topHtml = '', bannerText = '' } = {}) {
   const cleanSubject = String(subject || '').trim() || 'APWA Northern Nevada Announcement';
   const rawHtml = sanitizeEmailHtml(String(bodyHtml || '').trim());
   const rawText = String(bodyText || '').trim();
 
-  const innerHtml = photosHtml + (styleRichText(rawHtml) || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
-  const innerText = (rawText || stripHtmlTags(rawHtml)) + (photosText ? `\n\n${photosText}` : '') + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
+  const innerHtml = topHtml + photosHtml + (styleRichText(rawHtml) || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
+  const innerText = (bannerText ? `${bannerText}\n\n` : '') + (rawText || stripHtmlTags(rawHtml)) + (photosText ? `\n\n${photosText}` : '') + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
 
   return {
     ok: true,

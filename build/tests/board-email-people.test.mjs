@@ -196,3 +196,17 @@ test('a saved message never goes to the people or the luncheon of another one by
   await $('#em-preview').onclick();
   assert.equal(calls.at(-1)[1].eventId, 'EV9');
 });
+
+test('a fancy headline is sent with the message and kept on this device; one too large to keep leaves the words', async () => {
+  const { $, calls, initEmailState } = await choosing();
+  const ann = initEmailState().ann;
+  ann.audience = 'all';
+  ann.banner = { text: 'Welcome', code: 'rt1.x', data: 'R0lG' };
+  $('#em-subj').oninput();   // this test's storage never gives anything back, as when it is full
+  assert.deepEqual(JSON.parse(calls.stored).ann.banner, { text: 'Welcome', code: 'rt1.x', data: '' });
+  await $('#em-preview').onclick();
+  assert.deepEqual(plain(calls.at(-1)[1].banner), { text: 'Welcome', data: 'R0lG' });
+  $('#em-ban-rm').onclick();
+  await $('#em-preview').onclick();
+  assert.equal(calls.at(-1)[1].banner, undefined);
+});

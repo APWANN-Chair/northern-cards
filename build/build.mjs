@@ -195,6 +195,8 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
 const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi))
   .replace('/*SPONSOR_MONTHS*/[]', () => json(sponsorMonths(events, cfg)));   // the same luncheons as the sponsor form
 writeIfChanged('board/index.html', boardPage);
+const fancyPage = read('build/fancy.html');
+writeIfChanged('board/fancy/index.html', fancyPage);   // the Email tab's headline maker
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
 const feedbackEvents = JSON.parse(read('event-details.json')).filter(e => e.id && e.date).map(e => ({ id: e.id, name: e.name, date: e.date }));
@@ -219,7 +221,7 @@ writeIfChanged('sponsor/logo/index.html', withTurnstile(read('build/sponsor-logo
 // board/ is cached non-fatally on install when reachable (so public visitors behind Cloudflare Access never fail SW install).
 const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png', ...officers.map(o => o.photo).filter(Boolean), ...officers.map(o => 'contacts/' + o.slug + '.vcf')];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
-const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
+const hash = crypto.createHash('sha256').update(page).update(boardPage).update(fancyPage).update(read('build/sw.template.js'));
 for (const f of core) if (f !== './' && f !== 'index.html' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));
 const version = hash.digest('hex').slice(0, 12);
 writeIfChanged('sw.js', read('build/sw.template.js').replace('__VERSION__', version).replace('/*CORE*/[]', JSON.stringify(core)));
