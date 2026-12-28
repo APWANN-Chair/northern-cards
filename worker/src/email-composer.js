@@ -19,6 +19,11 @@ const ALLOWED_EMAIL_TAGS = new Set([
   'ul', 'ol', 'li', 'h2', 'h3', 'a', 'blockquote', 'hr', 'span',
 ]);
 const VOID_EMAIL_TAGS = new Set(['br', 'hr']);
+/** The chapter's own animated pictures (build/make-gifs.mjs), the only pictures allowed inside the text: name: [width, words for it]. */
+const EMAIL_GIFS = {
+  barricade: [120, 'Barricade'], cone: [120, 'Traffic cone'], water: [120, 'Water drop'], register: [240, 'Register'],
+  'truck-line': [592, ''], 'road-line': [592, ''], 'confetti-line': [592, ''], 'snow-line': [592, ''],
+};
 const DANGEROUS_CONTAINER_RE = /<(script|style|iframe|object|embed|svg|math|noscript|template|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 const DANGEROUS_UNCLOSED_RE = /<(script|style|iframe|object|embed|svg|math|noscript|template|textarea|title)(?=[\s/>]|$)[\s\S]*$/gi;
 
@@ -91,7 +96,7 @@ function extractColors(attrsText) {
 /**
  * Sanitizes board-authored ad-hoc HTML against a strict tag/attribute allowlist:
  * allows only `p, br, strong, b, em, i, u, ul, ol, li, h2, h3, a, blockquote, hr`
- * and `href` matching `https?://` or `mailto:`, plus `span` with nothing but a text or highlight color (`font` becomes one) and `data-button` on a link, stripping scripts, iframes, styles,
+ * and `href` matching `https?://` or `mailto:`, plus `span` with nothing but a text or highlight color (`font` becomes one), `data-button` on a link, and `img` for the chapter's own GIFs, stripping scripts, iframes, styles,
  * event handlers, and `javascript:`/`data:` URLs.
  */
 export function sanitizeEmailHtml(html) {
@@ -114,6 +119,12 @@ export function sanitizeEmailHtml(html) {
     /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?)\s*(\/?)>/g,
     (_, slash, rawTag, attrsText) => {
       const tag = String(rawTag || '').toLowerCase();
+      if (tag === 'img' && !slash) {
+        const name = /(?:^|\s)src\s*=\s*"https:\/\/apwann\.org\/assets\/gifs\/([a-z-]+)\.gif"/.exec(attrsText || '')?.[1];
+        if (!name || !Object.hasOwn(EMAIL_GIFS, name)) return '';
+        keptTags.push(`<img src="https://apwann.org/assets/gifs/${name}.gif" alt="${EMAIL_GIFS[name][1]}" width="${EMAIL_GIFS[name][0]}">`);
+        return `\x01${keptTags.length - 1}\x02`;
+      }
       if (!ALLOWED_EMAIL_TAGS.has(tag)) return '';
       let serialized;
       if (slash) {
@@ -207,6 +218,7 @@ function styleRichText(html) {
   };
   return html
     .replace(/<(p|h2|h3|ul|ol|blockquote|hr)>/g, (_, tag) => `<${tag} style="${styles[tag]}">`)
+    .replace(/<img src=/g, '<img style="max-width:100%;height:auto;border:0;vertical-align:middle;" src=')
     // the border makes the padding: Outlook ignores padding on a link
     .replace(/<a href=("[^"]*") data-button>/g, `<a style="display:inline-block;background:${ORANGE};border:solid ${ORANGE};border-width:12px 24px;border-radius:8px;color:#ffffff;font-weight:700;line-height:1.2;text-decoration:none;" href=$1>`)
     .replace(/<a href=/g, `<a style="color:${TEAL};font-weight:600;" href=`);
@@ -412,16 +424,28 @@ async function loadKit(deps, ask, notes) {
 const MAX_CHOSEN = 2000;   // as many as one draft takes (BULK_DRAFT_MAX in build/checkin.gs)
 const MAX_PHOTOS = 4;
 const MAX_PHOTO = 150 * 1024;   // each goes out inside every copy
+const MAX_GIF = 1536 * 1024;   // sent as it is: making it smaller would stop it moving
+const MAX_PICTURES = 3_900_000;   // of base64 in one message (4,000,000 in inlineImages_ in build/checkin.gs)
 
-/** The Branch News photos, checked: [{ type, data, caption }]. Throws on anything but a few small PNG or JPG pictures. */
+function checkPictures(inline) {
+  if (inline.reduce((n, p) => n + p.data.length, 0) > MAX_PICTURES) throw new Error('The pictures and GIFs are too large together (about 2.8 MB at most). Remove one or use a smaller GIF.');
+}
+
+/** The Branch News photos, checked: [{ type, data, caption }]. Throws on anything but a few small PNG, JPG or GIF pictures. */
 export function cleanPhotos(list) {
   if (list == null) return [];
   if (!Array.isArray(list) || list.length > MAX_PHOTOS) throw new Error(`A message takes up to ${MAX_PHOTOS} photos.`);
   return list.map((p) => {
+    const caption = String(p?.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (/^R0lGOD[dl]h/.test(String(p?.data))) {
+      const gif = decodeBase64Image(p.data, MAX_GIF);
+      if (!gif.ok || gif.bytes.length < 10) throw new Error('Each GIF must be under 1.5 MB.');
+      return { type: 'image/gif', data: String(p.data), caption, width: gif.bytes[6] + gif.bytes[7] * 256 || 288 };
+    }
     const img = decodeBase64Image(p?.data, MAX_PHOTO);
     const png = img.ok && isPngBytes(img.bytes);
-    if (!png && !(img.ok && isJpegBytes(img.bytes))) throw new Error('Each photo must be a PNG or JPG under 150 KB.');
-    return { type: png ? 'image/png' : 'image/jpeg', data: String(p.data), caption: String(p.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) };
+    if (!png && !(img.ok && isJpegBytes(img.bytes))) throw new Error('Each photo must be a PNG or JPG under 150 KB, or a GIF under 1.5 MB.');
+    return { type: png ? 'image/png' : 'image/jpeg', data: String(p.data), caption };
   });
 }
 
@@ -440,7 +464,7 @@ const bannerHtml = (b, addPicture) => (b ? `<img src="${addPicture('banner', b)}
 /** Photos two to a row (an odd first one across), with their captions; '' when there are none. */
 function photoTable(photos, addPicture) {
   if (!photos.length) return '';
-  const cell = (p, i, wide) => `<td valign="top" width="${wide ? '100%' : '50%'}"${wide ? ' colspan="2"' : ''} style="padding:0 4px 12px;"><img src="${addPicture(`photo${i}`, p)}" alt="${escapeHtml(p.caption || 'Branch event photo')}" width="${wide ? 584 : 288}" style="display:block;width:100%;height:auto;border:0;border-radius:8px;">${p.caption ? `<p style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${MUTED};">${escapeHtml(p.caption)}</p>` : ''}</td>`;
+  const cell = (p, i, wide) => `<td valign="top" width="${wide ? '100%' : '50%'}"${wide ? ' colspan="2"' : ''} style="padding:0 4px 12px;"><img src="${addPicture(`photo${i}`, p)}" alt="${escapeHtml(p.caption || 'Branch event photo')}" width="${Math.min(p.width || 584, wide ? 584 : 288)}" style="display:block;width:100%;${p.width ? `max-width:${p.width}px;` : ''}height:auto;border:0;border-radius:8px;">${p.caption ? `<p style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${MUTED};">${escapeHtml(p.caption)}</p>` : ''}</td>`;
   const cells = photos.map((p, i) => cell(p, i, i === 0 && photos.length % 2 === 1));
   const rows = photos.length % 2 ? [cells.shift()] : [];
   while (cells.length) rows.push(cells.splice(0, 2).join(''));
@@ -705,6 +729,7 @@ export async function assembleNewsletter(
     htmlSections.push(signOff);
     if (signOffText) textSections.push(signOffText.trim());
   }
+  checkPictures(inline);
   const html = wrapEmailHtml(resolvedSubject, htmlSections.join('\n'));
   const text = wrapEmailText(resolvedSubject, textSections.join('\n\n'));
 
@@ -735,9 +760,10 @@ export async function composeAdHocEmail(message, deps = {}) {
   const photos = cleanPhotos(message.photos);
   const addPicture = (cid, p) => { inline.push({ cid, type: p.type, data: p.data }); return `cid:${cid}`; };
   const banner = cleanBanner(message.banner);
-  const photosHtml = photoTable(photos, addPicture);
+  const topHtml = bannerHtml(banner, addPicture), photosHtml = photoTable(photos, addPicture);
+  checkPictures(inline);
   return {
-    ...buildAdHocEmail({ ...message, bannerHtml: bannerHtml(banner, addPicture), bannerText: banner?.text, photosHtml, photosText: photoCaptions(photos).join('\n'), signature: kit.saved ? signatureLines(kit.signature) : kit.signature }),
+    ...buildAdHocEmail({ ...message, bannerHtml: topHtml, bannerText: banner?.text, photosHtml, photosText: photoCaptions(photos).join('\n'), signature: kit.saved ? signatureLines(kit.signature) : kit.signature }),
     ...(inline.length ? { inline } : {}),
     notes,
   };

@@ -326,3 +326,15 @@ test('sanitizeEmailHtml keeps a text color and nothing else from span and font',
   const colored = sanitizeEmailHtml('<p><font color="#c62828">R</font></p>');
   assert.equal(sanitizeEmailHtml(colored), colored, 'a saved message comes back the same');
 });
+
+test('the only pictures inside the text are the chapter GIFs, and the board offers exactly those', async () => {
+  const at = 'https://apwann.org/assets/gifs/';
+  assert.equal(sanitizeEmailHtml(`<p><img onerror="x()" src="${at}cone.gif" alt="y"></p>`), `<p><img src="${at}cone.gif" alt="Traffic cone" width="120"></p>`);
+  for (const src of [at + 'nope.gif', at + 'constructor.gif', 'https://evil.test/cone.gif', at + '../cone.gif', 'data:image/gif;base64,R0lG']) assert.equal(sanitizeEmailHtml(`<img src="${src}">`), '');
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const root = new URL('../../', import.meta.url);
+  const line = /const ED_GIFS=(.*)/.exec(readFileSync(new URL('build/board.html', root), 'utf8'))[1];
+  const offered = [...line.matchAll(/\['([a-z-]+)','/g)].map((m) => m[1]).sort();
+  assert.deepEqual(readdirSync(new URL('assets/gifs/', root)).map((f) => f.replace('.gif', '')).sort(), offered);
+  for (const name of offered) assert.match(sanitizeEmailHtml(`<img src="${at}${name}.gif">`), /^<img /, name);
+});

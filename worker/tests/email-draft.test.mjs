@@ -441,3 +441,14 @@ test('a fancy headline goes first, with its words as alt text and plain text, an
   assert.equal((await save({ ...banner, code: '"><script>' })).messages[0].data.fields.banner.code, '');
   assert.equal((await save({ ...banner, data: 'x"onerror="y' })).status, 400);
 });
+
+test('a GIF among the photos keeps moving and its own width; too much together is refused', async () => {
+  const { post } = await setup();
+  const gif = (kb) => ({ type: 'image/png', caption: 'Plow', data: btoa('GIF89a' + String.fromCharCode(200, 0) + 'x'.repeat(kb * 1024)) });
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Hi', bodyHtml: '<p>x</p>' };
+  assert.match((await post('preview', { ...msg, photos: [gif(1)] })).html, /<img src="data:image\/gif;base64,[^"]+" alt="Plow" width="200" style="display:block;width:100%;max-width:200px;/);
+  assert.equal((await post('preview', { ...msg, photos: [gif(1540)] })).status, 400);
+  const both = await post('preview', { ...msg, photos: [gif(1500), gif(1500)] });
+  assert.equal(both.status, 400);
+  assert.match(both.error, /too large together/);
+});
