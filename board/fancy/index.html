@@ -373,6 +373,8 @@
   .u-m4 { margin:4px 0 0 !important; } .u-m8 { margin:8px 0 0 !important; } .u-head { margin:0 0 10px !important; justify-content:space-between !important; }
     .u-flex160 { flex:1 1 160px !important; width:auto !important; }
   .chat-head, .reacts { display:none !important; }   /* the Teams chat around the preview */
+  #stickSeg { max-height:170px; overflow:auto; margin-top:8px; } #stickFind { margin-top:8px; } #stickSeg button[hidden], .icos button[hidden] { display:none; }
+  .icos { display:flex; flex-wrap:wrap; gap:4px; max-height:170px; overflow:auto; margin-top:8px; } .icos button { font-size:20px; line-height:1.2; padding:4px 7px; border:1px solid var(--line); border-radius:8px; background:var(--field); cursor:pointer; }
 </style>
 </head>
 <body>
@@ -411,6 +413,9 @@
       <div class="row u-mt8"><span class="note">Emoji keep their own colors. Press Enter for a new line.</span><span class="count" id="count"
         aria-hidden="true"></span></div>
       <div class="note u-mt6" id="lineHint" hidden>Max 2 lines in the GIF and live preview: anything past line 2 is cut. Pasted text keeps it all.</div>
+      <details class="more" id="icoMore"><summary>Icons for the words</summary>
+        <input type="search" id="icoFind" placeholder="Find an icon: truck, water, award..." aria-label="Find an icon"><div class="icos" id="icos"></div>
+      </details>
       <div class="qs" id="qs" hidden role="group" aria-labelledby="h-qs">
         <div class="qsHead"><h3 id="h-qs">Make it for me</h3><div class="seg" id="qsMoment" role="radiogroup" aria-label="What is the moment?"></div><button
           class="btn secondary small" id="qsShuffle" type="button">Shuffle</button><button class="btn ghost small" id="qsClose"
@@ -495,9 +500,11 @@
           <span class="note" id="cardNote">Adds a 720 x 240 banner card behind the text. Best as a message attachment.</span></div>
         <div class="field full" id="subF" hidden><div class="lab"><label for="sub">Subline</label><output id="subCount" for="sub">0/60</output></div>
           <input type="text" id="sub" maxlength="60" autocomplete="off" placeholder="Optional smaller line under the headline"></div>
-        <div class="field full"><div class="lab"><span id="flankLab">Sticker flank</span></div>
+        <div class="field full"><div class="lab"><span id="flankLab">Stickers beside the words</span></div>
           <div class="row u-m0"><div class="seg" id="flankSeg" role="radiogroup" aria-labelledby="flankLab"></div>
-            <div class="seg" id="stickSeg" role="radiogroup" aria-label="Sticker emoji" hidden></div></div>
+            </div>
+          <input type="search" id="stickFind" placeholder="Find a sticker: truck, water, award..." aria-label="Find a sticker">
+          <div class="seg" id="stickSeg" role="radiogroup" aria-label="Sticker emoji"></div>
           <span class="note" id="flankNote">A gently bobbing emoji beside the text in the image and GIF.</span></div>
       </div>
     </details>
@@ -830,6 +837,11 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
   var STICKERS = { confetti: { label: 'Confetti', ch: '\uD83C\uDF8A' }, party: { label: 'Party', ch: '\uD83C\uDF89' }, star: { label: 'Star', ch: '\u2B50' },
     heart: { label: 'Heart', ch: '\u2764\uFE0F' }, thumbs: { label: 'Thumbs up', ch: '\uD83D\uDC4D' }, rocket: { label: 'Rocket', ch: '\uD83D\uDE80' },
     check: { label: 'Check', ch: '\u2705' }, sparkles: { label: 'Sparkles', ch: '\u2728' } };
+  var ICONS = [["🚧","barricade construction work zone"],["🏗️","crane construction build"],["👷","worker hard hat construction"],["🦺","safety vest"],["⛑️","helmet safety rescue"],["🛠️","tools repair maintenance"],["🔧","wrench repair"],["🔨","hammer build"],["⚙️","gear engineering"],["🧰","toolbox"],["🪏","shovel dig"],["🧱","bricks masonry"],["🪵","wood lumber"],["🛣️","highway road"],["🛤️","railway track"],["🚦","traffic light signal"],["🚥","traffic signal"],["🛑","stop sign"],["⚠️","warning caution"],["⛔","no entry closed"],["🚜","tractor loader equipment"],["🚚","truck delivery"],["🚛","semi haul truck"],["🚒","fire engine"],["🚑","ambulance"],["🚓","police car"],["🚌","bus transit"],["🚲","bicycle bike lane"],["🚶","pedestrian walk"],["♿","accessible ada"],["🅿️","parking"],["⛽","fuel gas"],["🔌","plug electric"],["⚡","lightning power"],["💡","light bulb idea"],["💧","water drop"],["🚰","drinking water tap"],["🌊","wave flood stormwater"],["🚿","shower water"],["🗑️","trash waste"],["♻️","recycle"],["🌉","bridge"],["🏙️","city skyline"],["🏛️","government agency"],["🏢","office building"],["🏫","school"],["🏘️","neighborhood houses"],["🗺️","map gis"],["📍","pin location"],["🧭","compass survey"],["📐","ruler design drafting"],["📏","ruler measure"],["📋","clipboard checklist"],["🔍","magnifier search inspect"],["🔬","microscope research"],["🖥️","computer"],["📊","bar chart data"],["📈","chart growth"],["🌲","tree evergreen"],["🌳","tree park"],["🌱","seedling green"],["🏔️","mountain sierra"],["🏜️","desert nevada"],["🐏","ram bighorn sheep"],["☀️","sun summer"],["❄️","snowflake winter"],["🌨️","snow cloud"],["☃️","snowman winter"],["🌧️","rain storm"],["🍂","leaves fall autumn"],["🌷","tulip spring"],["🍽️","plate luncheon lunch"],["🥗","salad lunch"],["🍕","pizza"],["☕","coffee"],["🍰","cake dessert"],["🎤","microphone speaker"],["👩‍🏫","teacher presenter training"],["🎓","graduation scholarship pdh"],["📜","certificate"],["📚","books learning"],["🏆","trophy award"],["🥇","gold medal first"],["🏅","medal"],["👏","clap applause"],["🙌","celebrate hands"],["🤝","handshake sponsor partner"],["👋","wave hello welcome"],["🙏","thank you"],["💪","strong"],["👥","people members"],["🙋","volunteer raise hand"],["💼","briefcase job career"],["📣","megaphone announcement"],["📢","loudspeaker announcement"],["📰","newspaper news"],["✉️","envelope email"],["📞","phone call"],["📱","mobile phone"],["🔗","link"],["📅","calendar date"],["⏰","alarm clock deadline"],["⏳","hourglass"],["🎟️","ticket register"],["🎫","ticket"],["💵","money dollars"],["💰","money bag"],["🎉","party celebrate"],["🎊","confetti"],["🎈","balloon birthday"],["🎂","birthday cake"],["🎁","gift raffle"],["🎆","fireworks new year"],["🥂","toast cheers"],["🎄","christmas tree holiday"],["🎃","pumpkin halloween"],["🦃","turkey thanksgiving"],["☘️","shamrock st patrick"],["🇺🇸","american flag usa"],["⛳","golf tournament"],["🎳","bowling"],["🎣","fishing"],["🎰","slot casino"],["❤️","heart love"],["💙","blue heart"],["🧡","orange heart"],["⭐","star"],["🌟","glowing star"],["✨","sparkles"],["🔥","fire hot"],["🚀","rocket launch"],["💯","hundred"],["👍","thumbs up"],["✅","check done"],["✔️","check mark"],["❌","cross no"],["❗","exclamation important"],["❓","question"],["ℹ️","information"],["🆕","new"],["👉","point right"],["👇","point down"],["➡️","arrow right"],["⬇️","arrow down"],["🔴","red dot"],["🟠","orange dot"],["🟢","green dot"],["🔵","blue dot"]];   // build/icons.json: [icon, words to find it by]
+  ICONS.forEach(function (i) {
+    var id = 'i' + i[1].replace(/[^a-z0-9]+/g, '');
+    if (!Object.keys(STICKERS).some(function (k) { return STICKERS[k].ch === i[0]; })) STICKERS[id] = { label: i[1], ch: i[0] };
+  });
   var STICKER_ORDER = Object.keys(STICKERS);
   var FLANKS = { none: { label: 'None' }, left: { label: 'Left' }, right: { label: 'Right' }, both: { label: 'Both' } };
   var FLANK_ORDER = Object.keys(FLANKS);
@@ -976,6 +988,7 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
   Object.assign(RT.registries, { ACCENTS, ACC_ORDER, BGS, CARDS, CARD_MARGIN, CARD_ORDER, CARD_PADX, CARD_SUB, DEFAULTS, DENS,
     DENS_LABEL, FILLS, FILL_ORDER, FLANKS, FLANK_ORDER, GRAD_K, HARD_KB, LOOK_ORDER, MAX_FRAMES, MAX_LINES, MIN_FONT, MOMENTS,
     MOMENT_ORDER, PALETTES, PALETTE_IDS, PRESETS, SIZES, SIZE_ORDER, SOFT_KB, STICKERS, STICKER_ORDER, TEAMS, TREATMENTS });
+  RT.registries.ICONS = ICONS;
 })(RT);
 
 /* ==== 3. effects: the animation styles ==== */
@@ -2839,7 +2852,6 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
     $('sizeNote').textContent = S.card !== 'none' ? 'The card sets its own size: 720 x 240.' : SIZES[S.sizeId].note;
     $('reactHint').hidden = !(S.sizeId === 'reaction' && S.card === 'none' && graphemes(S.text.trim()).length > 12);
     $('subF').hidden = S.card === 'none'; $('subCount').textContent = S.sub.length + '/60';
-    $('stickSeg').hidden = S.flank === 'none';
     $('flankNote').textContent = S.flank === 'none' ? 'A gently bobbing emoji beside the text in the image and GIF.' : (L.flankNote ? L.flankNote + ' ' :
       '') + 'Copied text gets the emoji too.';
     var dn = DENS[S.dens - 1]; $('densVal').textContent = DENS_LABEL[S.dens - 1] + ' (' + dn + ')';
@@ -2962,7 +2974,7 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
   var accGroup = radioGroup($('accSeg'), function (v) { put('accent', v); update({ fromState: true }); });
   var cardGroup = radioGroup($('cardSeg'), function (v) { put('card', v); update({ fromState: true }); });
   var flankGroup = radioGroup($('flankSeg'), function (v) { put('flank', v); update({ fromState: true }); });
-  var stickGroup = radioGroup($('stickSeg'), function (v) { put('sticker', v); update({ fromState: true }); });
+  var stickGroup = radioGroup($('stickSeg'), function (v) { put('sticker', v); if (S.flank === 'none') put('flank', 'both'); update({ fromState: true }); });
   buildGallery();
 
   var chips = $('presets');
@@ -3340,6 +3352,19 @@ const RT = {};   // the one namespace object; a block, so nothing leaks onto win
     stillCanvas: toCanvas
   });
   window.__rt = Object.freeze(rt);
+
+  /* ---- Icons: into the words, and finding a sticker ---- */
+  var ICONS = RT.registries.ICONS, has = function (words, find) { return find.trim().toLowerCase().split(/\s+/).every(function (w) { return words.toLowerCase().indexOf(w) >= 0; }); };
+  ICONS.forEach(function (i) {
+    var b = btn(); b.textContent = i[0]; b.title = i[1]; b.setAttribute('aria-label', i[1]); $('icos').appendChild(b);
+    b.addEventListener('click', function () {
+      var t = $('txt'), a = t.selectionStart, z = t.selectionEnd;
+      if (t.value.length - (z - a) + i[0].length > t.maxLength) { toast('The message is full.'); return; }
+      t.setRangeText(i[0], a, z, 'end'); t.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  $('icoFind').addEventListener('input', function () { Array.from($('icos').children).forEach(function (b) { b.hidden = !has(b.title, $('icoFind').value); }); });
+  $('stickFind').addEventListener('input', function () { Array.from($('stickSeg').children).forEach(function (b) { b.hidden = !has(b.title, $('stickFind').value); }); });
 
   /* ---- 25. The board's Email tab: Use in email ---- */
   try { document.fonts.load('italic 800 40px "Barlow Condensed"').then(function () { RT.fontRev = 1; update(); }, function () {}); } catch (e) { /* the fallback font */ }
