@@ -10,7 +10,7 @@ import {
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
-import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, resolveAudience } from './email-composer.js';
+import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, MEMBER_LINE, resolveAudience } from './email-composer.js';
 import { buildEmailEvent } from './email-event.js';
 import { agendaRequest } from './agenda.js';
 import { certificateRequest } from './certificates.js';
@@ -692,6 +692,10 @@ async function handlePostPromoDraft(request, auth, env, deps) {
 
 const usesSes = (env) => Boolean(env?.SES_ACCESS_KEY && env?.SES_SECRET_KEY);
 const LEAVE_URL = 'https://apwann.org/join/?leave';
+const WHY = {
+  registered: 'You are receiving this email because you registered for a luncheon of the APWA Northern Nevada Branch.',
+  custom: 'You are receiving this email from the APWA Northern Nevada Branch. To stop, reply and ask us to take you off.',
+};
 
 /**
  * Builds the message. Through the chapter Gmail everyone gets the same copy, so it carries the chapter's signature and
@@ -715,7 +719,8 @@ async function composeWithFooter(body, env, deps) {
   if (usesSes(env)) return composeMessage(body, env, deps);
   const newsletterKit = deps.newsletterKit || createLookKit(env, createNewsletterKit(env, deps));
   const m = await composeMessage(body, env, { ...deps, newsletterKit });
-  return { ...m, html: m.html.replaceAll('{{unsubUrl}}', LEAVE_URL), text: m.text.replaceAll('{{unsubUrl}}', LEAVE_URL) };
+  const why = WHY[String(body?.audience || '').trim().toLowerCase()] || MEMBER_LINE;
+  return { ...m, html: m.html.replace(MEMBER_LINE, why).replaceAll('{{unsubUrl}}', LEAVE_URL), text: m.text.replaceAll('{{unsubUrl}}', LEAVE_URL) };
 }
 
 async function composeMessage(body, env, deps) {
@@ -728,6 +733,7 @@ async function composeMessage(body, env, deps) {
         bodyHtml: body?.bodyHtml,
         bodyText: body?.bodyText,
         event: body?.event,
+        photos: body?.photos,
       }, deps)),
     };
   }
@@ -762,7 +768,7 @@ async function handlePostEmailPreview(request, env, deps) {
   const audience = String(body?.audience || 'all').trim().toLowerCase();
   let recipients = [];
   try {
-    recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
+    recipients = await resolveAudience(audience, body?.eventId || '', env, deps, body?.recipients);
   } catch (err) {
     if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
@@ -779,6 +785,7 @@ async function handlePostEmailPreview(request, env, deps) {
     mode: composed.mode,
     audience,
     audienceCount: recipients.length,
+    listId: await listId(recipients),
     subject: composed.subject,
     // The preview frame cannot load cid: pictures, so they are written into the page.
     html: (composed.inline || []).reduce((h, p) => h.replaceAll(`"cid:${p.cid}"`, () => `"data:${p.type};base64,${p.data}"`), composed.html),
@@ -786,6 +793,24 @@ async function handlePostEmailPreview(request, env, deps) {
     notes: composed.notes || [],
     ...(composed.meta ? { meta: composed.meta } : {}),
   });
+}
+
+/** A short fingerprint of who is on a list, whatever the order. */
+async function listId(recipients) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(recipients.map((r) => r.email).sort().join('\n')));
+  return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The people of an audience, for the page's list to choose from and its Copy Addresses button. */
+async function handlePostEmailPeople(request, env, deps) {
+  const body = await request.json().catch(() => null);
+  try {
+    const people = await resolveAudience(body?.audience, body?.eventId || '', env, deps, body?.recipients);
+    return boardJson({ ok: true, people: people.map(({ email, name }) => ({ email, name })) });
+  } catch (err) {
+    if (err?.sheetsRead) throw err;
+    return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
+  }
 }
 
 /** Saves the message as one draft in the chapter Gmail with the audience in Bcc. Nothing is sent. */
@@ -799,7 +824,7 @@ async function handlePostEmailDraft(request, env, deps) {
   const audience = String(body.audience || 'all').trim().toLowerCase();
   let recipients;
   try {
-    recipients = await resolveAudience(audience, body.eventId || '', env, deps);
+    recipients = await resolveAudience(audience, body.eventId || '', env, deps, body.recipients);
   } catch (err) {
     if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
@@ -809,7 +834,18 @@ async function handlePostEmailDraft(request, env, deps) {
     return boardJson({ ok: false, error: `the list changed to ${recipients.length} recipients; preview again` }, 409);
   }
 
-  const emails = recipients.map((r) => r.email);
+  // One person for another keeps the count, so the list itself is compared with the previewed one.
+  if (body.listId != null && body.listId !== await listId(recipients)) {
+    return boardJson({ ok: false, error: 'the list changed; preview again' }, 409);
+  }
+  // A long list can go out as several drafts: the page asks for them one at a time. Sorted, so each part is the same every time.
+  const size = body.part == null ? recipients.length : Number(body.part.size);
+  const from = body.part == null ? 0 : Number(body.part.index) * size;
+  if (!Number.isInteger(size) || size < 1 || !Number.isInteger(from) || from < 0 || from >= recipients.length) {
+    return boardJson({ ok: false, error: 'invalid_part' }, 400);
+  }
+  const all = recipients.map((r) => r.email);
+  const emails = body.part == null ? all : all.sort().slice(from, from + size);
   let m;
   try {
     m = await composeBoardEmail(body, env, deps, emails);
@@ -832,7 +868,7 @@ async function handlePostEmailDraft(request, env, deps) {
   const account = String(env?.CHAIR_EMAIL || '').trim();
   return boardJson({
     ok: true,
-    count: draft?.count ?? recipients.length,
+    count: draft?.count ?? emails.length,
     line,
     threadId: String(draft?.threadId || ''),
     gmailAccount: /@gmail\.com$/i.test(account) ? account : '',
@@ -920,7 +956,7 @@ async function handlePostEmailSend(request, auth, env, deps) {
   const audience = String(body?.audience || 'all').trim().toLowerCase();
   let recipients;
   try {
-    recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
+    recipients = await resolveAudience(audience, body?.eventId || '', env, deps, body?.recipients);
   } catch (err) {
     if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
@@ -1222,6 +1258,9 @@ async function routeBoardApi(request, env, ctx, deps) {
     } catch (err) {
       return boardJson({ ok: false, error: err?.message || 'not_read' }, 502);
     }
+  }
+  if (path === '/api/board/email/people' && request.method === 'POST') {
+    return handlePostEmailPeople(request, env, deps);
   }
   if (path === '/api/board/email/draft' && request.method === 'POST') {
     return handlePostEmailDraft(request, env, deps);

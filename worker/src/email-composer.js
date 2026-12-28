@@ -263,9 +263,10 @@ async function loadOfficers(env, deps = {}) {
 
 /**
  * Resolves recipient list for `'all'`, `'board'`, `'unregistered'` (Members minus paid Square
- * attendees for `eventId`), or `'test'` (only the chapter's own address).
+ * attendees for `eventId`), `'registered'` (those attendees), `'custom'` (the `chosen` addresses from the page), or
+ * `'test'` (only the chapter's own address).
  */
-export async function resolveAudience(audience = 'all', eventId = '', env = {}, deps = {}) {
+export async function resolveAudience(audience = 'all', eventId = '', env = {}, deps = {}, chosen = []) {
   const mode = String(audience || 'all').trim().toLowerCase();
 
   if (mode === 'board') {
@@ -294,10 +295,23 @@ export async function resolveAudience(audience = 'all', eventId = '', env = {}, 
     return loadMembers(env, deps);
   }
 
-  if (mode === 'unregistered') {
+  if (mode === 'custom') {
+    const list = Array.isArray(chosen) ? chosen : [];
+    if (list.length > MAX_CHOSEN) throw new Error(`At most ${MAX_CHOSEN} people can be chosen.`);
+    const emails = list.map((e) => normalizeEmail(e));
+    const bad = emails.indexOf('');
+    if (bad >= 0) throw new Error(`"${String(list[bad]).slice(0, 80)}" is not an email address.`);
+    return [...new Set(emails)].map((email) => ({ email, name: '' }));
+  }
+
+  if (mode === 'unregistered' || mode === 'registered') {
     const id = String(eventId || '').trim();
     if (!id) {
-      throw new Error('Missing eventId for unregistered audience');
+      throw new Error(`Missing eventId for ${mode} audience`);
+    }
+    if (mode === 'registered') {
+      const { paidEmails = [] } = (await getHeadcount(id, env, deps)) || {};
+      return [...new Set(paidEmails.map((e) => normalizeEmail(e)).filter(Boolean))].map((email) => ({ email, name: '' }));
     }
     const [members, hc] = await Promise.all([
       loadMembers(env, deps),
@@ -372,13 +386,14 @@ async function loadKit(deps, ask, notes) {
   }
 }
 
+const MAX_CHOSEN = 2000;   // as many as one draft takes (BULK_DRAFT_MAX in build/checkin.gs)
 const MAX_PHOTOS = 4;
 const MAX_PHOTO = 150 * 1024;   // each goes out inside every copy
 
 /** The Branch News photos, checked: [{ type, data, caption }]. Throws on anything but a few small PNG or JPG pictures. */
 export function cleanPhotos(list) {
   if (list == null) return [];
-  if (!Array.isArray(list) || list.length > MAX_PHOTOS) throw new Error(`The newsletter takes up to ${MAX_PHOTOS} photos.`);
+  if (!Array.isArray(list) || list.length > MAX_PHOTOS) throw new Error(`A message takes up to ${MAX_PHOTOS} photos.`);
   return list.map((p) => {
     const img = decodeBase64Image(p?.data, MAX_PHOTO);
     const png = img.ok && isPngBytes(img.bytes);
@@ -387,20 +402,25 @@ export function cleanPhotos(list) {
   });
 }
 
-/** The Branch News section: photos two to a row (an odd first one across), then the text. Null when there is neither. */
-function branchNews(newsHtml, photos, addPicture) {
-  const words = sanitizeEmailHtml(newsHtml);
-  const text = stripHtmlTags(words);
-  if (!text && !photos.length) return null;
+/** Photos two to a row (an odd first one across), with their captions; '' when there are none. */
+function photoTable(photos, addPicture) {
+  if (!photos.length) return '';
   const cell = (p, i, wide) => `<td valign="top" width="${wide ? '100%' : '50%'}"${wide ? ' colspan="2"' : ''} style="padding:0 4px 12px;"><img src="${addPicture(`photo${i}`, p)}" alt="${escapeHtml(p.caption || 'Branch event photo')}" width="${wide ? 584 : 288}" style="display:block;width:100%;height:auto;border:0;border-radius:8px;">${p.caption ? `<p style="margin:6px 0 0;font-size:13px;line-height:1.4;color:${MUTED};">${escapeHtml(p.caption)}</p>` : ''}</td>`;
   const cells = photos.map((p, i) => cell(p, i, i === 0 && photos.length % 2 === 1));
   const rows = photos.length % 2 ? [cells.shift()] : [];
   while (cells.length) rows.push(cells.splice(0, 2).join(''));
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 6px;">${rows.map((r) => `<tr>${r}</tr>`).join('')}</table>`;
+}
+const photoCaptions = (photos) => photos.filter((p) => p.caption).map((p) => `Photo: ${p.caption}`);
+
+/** The Branch News section: the photos, then the text. Null when there is neither. */
+function branchNews(newsHtml, photos, addPicture) {
+  const words = sanitizeEmailHtml(newsHtml);
+  const text = stripHtmlTags(words);
+  if (!text && !photos.length) return null;
   return {
-    html: section(heading('Branch News')
-      + (rows.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 6px;">${rows.map((r) => `<tr>${r}</tr>`).join('')}</table>` : '')
-      + (text ? styleRichText(words) : '')),
-    text: ['BRANCH NEWS', text, ...photos.filter((p) => p.caption).map((p) => `Photo: ${p.caption}`)].filter(Boolean).join('\n'),
+    html: section(heading('Branch News') + photoTable(photos, addPicture) + (text ? styleRichText(words) : '')),
+    text: ['BRANCH NEWS', text, ...photoCaptions(photos)].filter(Boolean).join('\n'),
   };
 }
 
@@ -670,16 +690,23 @@ export async function assembleNewsletter(
 export async function composeAdHocEmail(message, deps = {}) {
   const notes = [];
   const kit = await loadKit(deps, {}, notes);
-  return { ...buildAdHocEmail({ ...message, signature: kit.saved ? signatureLines(kit.signature) : kit.signature }), notes };
+  const inline = [];
+  const photos = cleanPhotos(message.photos);
+  const photosHtml = photoTable(photos, (cid, p) => { inline.push({ cid, type: p.type, data: p.data }); return `cid:${cid}`; });
+  return {
+    ...buildAdHocEmail({ ...message, photosHtml, photosText: photoCaptions(photos).join('\n'), signature: kit.saved ? signatureLines(kit.signature) : kit.signature }),
+    ...(inline.length ? { inline } : {}),
+    notes,
+  };
 }
 
-export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null } = {}) {
+export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', signature = '', event = null, photosHtml = '', photosText = '' } = {}) {
   const cleanSubject = String(subject || '').trim() || 'APWA Northern Nevada Announcement';
   const rawHtml = sanitizeEmailHtml(String(bodyHtml || '').trim());
   const rawText = String(bodyText || '').trim();
 
-  const innerHtml = (styleRichText(rawHtml) || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
-  const innerText = (rawText || stripHtmlTags(rawHtml)) + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
+  const innerHtml = photosHtml + (styleRichText(rawHtml) || textToHtmlParagraphs(rawText)) + (event ? event.html : '') + (signature ? `<br>${signature}` : '');
+  const innerText = (rawText || stripHtmlTags(rawHtml)) + (photosText ? `\n\n${photosText}` : '') + (event ? `\n\n${event.text}` : '') + (signature ? `\n\n${stripHtmlTags(signature)}` : '');
 
   return {
     ok: true,
@@ -688,6 +715,9 @@ export function buildAdHocEmail({ subject = '', bodyHtml = '', bodyText = '', si
     text: wrapEmailText(cleanSubject, innerText),
   };
 }
+
+/** Why someone got the message; board-api.js rewords it when the audience is not the listserv. */
+export const MEMBER_LINE = 'You are receiving this email as a member of the APWA Northern Nevada Branch.';
 
 function wrapEmailHtml(title, innerHtml) {
   const stripe = [ORANGE, TEAL, NAVY].map((c) => `<td width="33%" height="6" bgcolor="${c}" style="background:${c};height:6px;line-height:6px;font-size:0;">&nbsp;</td>`).join('');
@@ -704,7 +734,7 @@ function wrapEmailHtml(title, innerHtml) {
       ${innerHtml}
     </td></tr>
     <tr><td bgcolor="#F3F6FA" style="background:#F3F6FA;border-top:1px solid #D5DCE8;padding:18px 24px;font-size:12px;line-height:1.5;color:${MUTED};">
-      You are receiving this email as a member of the APWA Northern Nevada Branch.<br>
+      ${MEMBER_LINE}<br>
       <a href="https://apwann.org/" style="color:${MUTED};">apwann.org</a> &nbsp;|&nbsp; <a href="{{unsubUrl}}" style="color:${MUTED};">Unsubscribe from future emails</a>
     </td></tr>
   </table>

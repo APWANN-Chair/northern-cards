@@ -7,12 +7,16 @@ Everything here should belong to the **chapter**, not to one person, so a new ch
 | Account | What lives there |
 |---|---|
 | **Google: APWANN.Chair@gmail.com** | The **APWA Members** Google Sheet (the listserv) and **APWA Board of Direction** Google Sheet, the listserv confirmation emails, the check-in Google Sheet (**Luncheon Registration**) and its **PDH Certificate** Apps Script project (the APWA PDH menu), the **APWA Check-In** Apps Script project at script.google.com (check-in web app, file `CheckIn.gs`, and `Certificates` for the board page's Certificates tab), the **APWA PDH Certificates** Drive folder, the certificate template and `signature.png`, the **Luncheon Archive** Drive folder (one Sheet per past luncheon), the **Newsletter Images** Drive folder (headshot, signature, sponsor logos), Gmail (certificate and newsletter drafts), and the Google Cloud project used by List Sender |
-| **GitHub: APWANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the two repository secrets below, and GitHub Pages |
+| **GitHub: APWANN-Chair** | This repository (cards, events, register page, table tents, attendee list), the jobs board (`apwa-nn-jobs-board`), the repository secrets below, and the GitHub Pages mirror of the site (older QR codes point at it) |
 | **Square** (the account that runs apwa-northern-nevada.square.site) | Events and registrations. The `SQUARE_TOKEN` secret is an access token from this account |
 | **GoatCounter: apwann-chair** | Card view counts (optional) |
-| **Cloudflare** (free account, chapter email) | The Turnstile widget **APWA forms**: the spam check on the join, sponsor and feedback forms (optional; README: Spam check). Its site key is in `officers.yml`; its secret key is the `TURNSTILE_SECRET` script property below |
+| **Cloudflare** (free account, chapter email) | Most of the website. The domain **apwann.org**: its DNS and yearly renewal (next in **December 2027**). The two projects that publish every merge to `main`: **apwa-nn-site** (the pages) and **apwa-nn-api** (the Worker behind the board, forms and hourly jobs) with its secrets (below). **Access** (Zero Trust): who can open the board. The KV store **APWA_KV**: sponsor logos, invoices and their numbers, saved emails, newsletter signature and pictures, speaker headshots, copies of replaced Square listings. The Turnstile widget **APWA forms**: the spam check on the forms (README: Spam check) |
 
-For each Google and GitHub account, before handing over:
+**The domain is the one thing that costs money and stops everything if it lapses:** the site, the board, and every QR code printed since it was set up. Check each fall that auto-renew is on and the card on file still works (Cloudflare > Manage Account > Billing).
+
+- [ ] **During 2027, before the December renewal:** put the organization's card on the Cloudflare account.
+
+For each Google, GitHub and Cloudflare account, before handing over:
 - **Two-step verification and recovery:** make sure the sign-in code and the recovery email/phone are not only on the outgoing chair's personal phone. Add the new chair's phone, or a chapter-held one, then remove the old one.
 - **Change the password** after the handover.
 
@@ -20,8 +24,26 @@ For each Google and GitHub account, before handing over:
 
 | Secret | What it is | How to replace it |
 |---|---|---|
-| `SQUARE_TOKEN` | Square access token, read-only use (orders, payments, customers) | Square Developer dashboard > the app > Credentials > Production access token. Paste the new value into the secret. Needed again if the Square account owner changes or the token is revoked |
+| `SQUARE_TOKEN` | Square access token. Here it is only used by the build's manual **inspect** option. The Worker has its own copy, which does the real work (next table) | Square Developer dashboard > the app > Credentials > Production access token. Paste it in **both** places. Needed again if the Square account owner changes or the token is revoked |
 | `ATTENDEES_PASSPHRASE` | Lets the build read the sponsor list for the table tents. Nobody types it; the board signs in by email instead | Make a long random one each term and put the same value in the script property below |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Lets GitHub update the board's sign-in list when `officers.yml` changes | Cloudflare > My Profile > API Tokens |
+| `CLASPRC_JSON`, `GAS_CHECKIN_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `GAS_CERTIFICATES_SCRIPT_ID` | Lets GitHub publish the Google Apps Script files | Section 7 |
+
+The build also reads `R2_BUCKET`, `R2_PUBLIC_BASE`, `GAS_DRAFT_URL`, `DRAFT_API_KEY` and `CHAPTER_SOCIAL_EMAIL` if they are set. All are optional.
+
+**Worker secrets** (Cloudflare > Workers & Pages > apwa-nn-api > Settings > Variables and Secrets). A new value takes effect at once.
+
+| Secret | What stops without it |
+|---|---|
+| `SQUARE_TOKEN` | Registrations, sponsor invoices and sending descriptions to Square (scopes: section 7) |
+| `SQUARE_WEBHOOK_SIGNATURE_KEY` | Instant updates from Square; the hourly update still runs |
+| `GOOGLE_SA_KEY` | Everything read from or written to the Google Sheets and Drive |
+| `DRAFT_API_KEY` | All email and Gmail drafts, PDH certificates and agendas made from the board. Same value as the script property |
+| `PDH_TOKEN_SECRET` | The PDH certificate lookup page |
+| `LOGO_TOKEN_SECRET` | Sponsors' logo upload links |
+| `TURNSTILE_SECRET` | The spam check on the Worker's forms |
+| `VENUE_EMAIL`, `VENUE_CONTACT` | The venue's address and name on headcount emails |
+| `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Posting to an officer's own LinkedIn |
 
 **Script properties** (script.google.com > **APWA Check-In** > Project Settings > Script properties):
 
@@ -42,7 +64,7 @@ For each Google and GitHub account, before handing over:
 - [ ] **Luncheon Archive:** nothing to change. After each luncheon's certificates are sent, run **APWA PDH > Archive a past event...** in the Luncheon Registration Sheet. Each event becomes its own Sheet in the **Luncheon Archive** Drive folder (next to that Sheet). Transfer ownership of that folder with the other chapter files.
 - [ ] **Agendas:** make the new year's Drive folder and put its ID in the `AGENDAS_FOLDER_ID` script property in APWA Check-In (README: Board meeting agendas).
 - [ ] **Feedback:** the **Feedback** and **Feedback summary** tabs in Luncheon Registration keep every response; nothing to change.
-- [ ] **PDH certificates** (made on the board page's **PDH Certs** tab after each luncheon; the Sheet's **APWA PDH** menu is the backup, and still holds setup, the sample and archiving. The menu runs top to bottom in the order you use it: set up, prepare and make certificates, sponsor thank-you, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
+- [ ] **PDH certificates** (made on the board page's **PDH Certs** tab after each luncheon; the Sheet's **APWA PDH** menu is the backup, and still holds setup, the sample and archiving. The menu runs top to bottom in the order you use it: set up, prepare and make certificates, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
 - [ ] **Email wording:** the certificate email message on PDH Settings, and the new chair's Gmail signature in APWANN.Chair (Gmail > Settings > Signature; the drafts use it).
 - [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above), in both places. Nobody on the board needs to know it.
 - [ ] **List Sender:** the program is in a private GitHub repository. Give the new chair access (see 4).
@@ -60,7 +82,8 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **A rebuild can fail on the publishing step** with "No artifacts named github-pages were found": a temporary GitHub fault. Start **Actions > Build cards > Run workflow** again (do not use "Re-run failed jobs").
 
 - **GitHub pauses scheduled workflows** in a repository with no activity for 60 days. The hourly cards build and the weekly jobs board usually commit often enough, but if events, tents or the jobs board stop updating, open the repository's **Actions** tab and click **Enable workflow**.
-- **The Square token** can be revoked or expire if the Square account changes. The hourly build then fails at the attendee step (GitHub emails the APWANN-Chair account).
+- **The Square token** can be revoked or expire if the Square account changes. After about 6 hours without an update the Worker emails the chair, the board's **Attendees** tab says registrations are out of date, and the daily **Watch the site** check on GitHub fails.
+- **Watch the site** (Actions tab, every morning) checks that apwann.org answers and that registrations are still updating. When it fails, GitHub emails whoever last changed the schedule line in `.github/workflows/watch.yml`, so a new chair should edit that line once (any small change of time).
 - **Apps Script authorizations** belong to whoever ran them. If a different Google account starts running the Sheet's menu, it asks for permission once.
 
 ## 6. Where the instructions are
@@ -71,10 +94,12 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 
 ## 7. Phase 2 operations (`apwann.org`, Cloudflare Access, Square, `clasp`)
 
-- **Domain, Pages & Turnstile:** The branch domain **`apwann.org`** is hosted on **Cloudflare Pages** with GitHub Pages kept as a mirror (`_site/` excludes `build/`, `gas/`, `worker/`). Ensure **`apwann.org`** is listed in the Cloudflare Turnstile widget's hostname allowlist alongside the GitHub Pages hostname.
+- **Domain, Pages & Turnstile:** The branch domain **`apwann.org`** is hosted on **Cloudflare** (project **apwa-nn-site**) with GitHub Pages kept as a mirror (`_site/` excludes `build/`, `gas/`, `worker/`). Ensure **`apwann.org`** is listed in the Cloudflare Turnstile widget's hostname allowlist alongside the GitHub Pages hostname.
 - **Cloudflare Access:** `/board/` and `/api/board/*` are gated by Cloudflare Access for officers in `officers.yml` plus `APWANN.Chair@gmail.com` (and optional per-officer `access_email` overrides). Sync policy updates after officer changes with `worker/scripts/sync-access-policy.mjs`.
-- **Square token & webhooks:** `SQUARE_TOKEN` requires expanded scopes (`ORDERS_READ`, `PAYMENTS_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_WRITE`, `PAYOUTS_READ`), and `SQUARE_WEBHOOK_SIGNATURE_KEY` is required to verify Square webhook signatures.
-- **`clasp` & Actions secrets:** Keep the Google Cloud OAuth consent screen used by `clasp` in **Production** mode (so refresh tokens do not expire every 7 days). Required GitHub Actions secrets: `CLASPRC_JSON`, `GAS_*_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `CLOUDFLARE_API_TOKEN`, and `GOOGLE_SA_KEY`.
+- **Square token & webhooks:** `SQUARE_TOKEN` requires expanded scopes (`ORDERS_READ`, `PAYMENTS_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_WRITE`, `PAYOUTS_READ`, `ITEMS_READ`, `ITEMS_WRITE`), and `SQUARE_WEBHOOK_SIGNATURE_KEY` is required to verify Square webhook signatures.
+- **`clasp` & Actions secrets:** Keep the Google Cloud OAuth consent screen used by `clasp` in **Production** mode (so refresh tokens do not expire every 7 days). Required GitHub Actions secrets: `CLASPRC_JSON`, `GAS_*_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID` and `CLOUDFLARE_API_TOKEN`.
+- **Tests before publishing:** every pull request shows a **Tests** check; merge only when it is green. Cloudflare runs `bash build/check.sh` first too, so a failing test stops the publish and the site stays as it was. On Cloudflare that is the start of each project's build command (Settings > Build).
+- **Putting data back:** a Google Sheet or Doc: **File > Version history**. The website or the Worker: Cloudflare > the project > **Deployments** > an earlier version > **Rollback**, then fix `main`, because the next merge publishes again. A Square description: the earlier listing is kept in KV for 180 days as `square-backup:<item>:<version>`. Logos and invoices are also in the chapter's **Sponsors** Drive folder. The rest of KV has no second copy yet.
 
 ## 8. Phase 3 operations (Headcount workflow & Chapter social promos)
 
@@ -116,7 +141,10 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send to Venue**, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
 - **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
 - **Sponsor thank-yous** are saved as drafts in the chapter Gmail at 9 AM the morning after the luncheon, for sponsors marked **Paid**. Review, send, then mark them Thanked. `SPONSOR_THANKS_MODE = "send"` in `worker/wrangler.toml` sends them instead (README: Sponsors).
-- **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. The **Test** audience puts only the chapter address on the draft. **Import from List Sender** opens the `.lstmpl` files in the **ListSender Premade Emails** Drive folder. **List Sender** still works. Gmail allows about 500 recipients a day; the page warns from 450.
+- **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. The **Test** audience puts only the chapter address on the draft. **Import from List Sender** opens the `.lstmpl` files in the **ListSender Premade Emails** Drive folder. Gmail allows about 500 recipients a day; the page warns from 450.
+- **Who gets it:** besides the whole list, the board and people not yet registered, **Registered for a Luncheon** (everyone whose Square registration has an email address) and **People I Choose**: tick names on the members list, or add a spreadsheet (.xlsx, .csv, .txt) or pasted addresses. The file is read in the browser and not uploaded; only the ticked addresses are sent to the Worker, and nothing keeps them. The page points out addresses that are not on the listserv, because someone who left it may still be in an old file.
+- **Long lists:** **Split a long list** saves several drafts, so half can be sent today and half tomorrow. **Copy Addresses** copies the audience for another mail program.
+- **Photos:** up to 4 in an announcement or in the newsletter's news.
 - **What the board adds:** the signature lines, headshot and handwritten signature saved under **Signature and pictures** (KV `email:look`), and sponsor logos uploaded on the Sponsors tab. Until the first save there, they come from the chapter Gmail and the **Newsletter Images** Drive folder; after it, Drive is only asked for a logo nobody uploaded.
 - **New jobs only:** the board remembers which jobs its last newsletter to All Members listed (KV `newsletter:jobs`); saving again within 14 days keeps the same jobs.
 - **Calendar event:** adds an `.ics` file plus Google and Outlook links, starting from the next luncheon (Reno time). It can be all day or several days, and can repeat (daily, weekdays, weekly, every 2 weeks, monthly, yearly) with chosen months, skipped dates and an end. It is a published event, so addresses stay private. For **Board Only**, the officer can also ask for an RSVP (a real invitation; replies come to the chapter Gmail) or put recipients on **To**; both show the addresses to everyone, so the Worker refuses them for any other audience.

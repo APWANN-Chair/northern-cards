@@ -69,9 +69,6 @@ function onOpen() {
     .addItem('Make certificates + Gmail drafts', 'certMakeWithDrafts')
     .addItem('Make certificates only (no email)', 'certMakePdfOnly')
     .addSeparator()
-    // Then thank the sponsor
-    .addItem('Draft sponsor thank-you emails', 'spThankDrafts')
-    .addSeparator()
     // Last
     .addItem('Archive a past event...', 'certArchive')
     .addToUi();
@@ -1248,50 +1245,6 @@ function certBoardMake_(b) {
     SpreadsheetApp.flush();
   }
   return { made: made, drafted: drafted, left: todo.length - done, problems: problems };
-}
-
-// ---------- sponsor thank-you emails ----------
-// The Sponsors tab of the separate Sponsors List Sheet (filled by the sponsor page through checkin.gs; same ID there): every row with Status Paid and an email gets a
-// Gmail draft thank-you (wording on PDH Settings), then Status Thanked and the date. Nothing is sent.
-const CERT_SPONSORS_SHEET_ID = '1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA';   // the "Sponsors List" Google Sheet
-function spThankDrafts() {
-  const ui = SpreadsheetApp.getUi();
-  let sh;
-  try { sh = SpreadsheetApp.openById(certPropSheetId_('SPONSORS_SHEET_ID', CERT_SPONSORS_SHEET_ID)).getSheetByName('Sponsors'); }
-  catch (e) { ui.alert('Sponsor thank-yous', 'Cannot open the Sponsors List Sheet (' + (e && e.message || e) + '). Check that this Google account can edit it.', ui.ButtonSet.OK); return; }
-  if (!sh) { ui.alert('Sponsor thank-yous', 'The Sponsors List Sheet has no Sponsors tab yet. Run setup in the APWA Check-In project to add it.', ui.ButtonSet.OK); return; }
-  const v = sh.getDataRange().getValues(), head = v[0].map(function (h) { return String(h).trim(); });
-  const col = function (h) { return head.indexOf(h); };
-  const cs = col('Status'), ce = col('Email'), cc = col('Company'), cn = col('Contact'), cl = col('Luncheon'), ct = col('Thanked');
-  if (cs < 0 || ce < 0 || cc < 0) { ui.alert('Sponsor thank-yous', 'The Sponsors tab is missing its Status, Email or Company column header.', ui.ButtonSet.OK); return; }
-  const plain = function (x) { return String(x == null ? '' : x).replace(/^'/, '').trim(); };
-  const paid = [], noMail = [];
-  for (let i = 1; i < v.length; i++) {
-    if (plain(v[i][cs]) !== 'Paid') continue;
-    if (certEmailOk_(v[i][ce])) paid.push(i); else noMail.push(plain(v[i][cc]) || 'Row ' + (i + 1));
-  }
-  if (!paid.length) {
-    ui.alert('Sponsor thank-yous', 'No sponsors marked Paid with an email address.' + (noMail.length ? ' Paid without a usable email: ' + noMail.join(', ') + '.' : '') + ' Set Status to Paid on the Sponsors List Sheet, then run this again.', ui.ButtonSet.OK);
-    return;
-  }
-  if (ui.alert('Draft ' + paid.length + ' sponsor thank-you email' + (paid.length === 1 ? '' : 's') + '?',
-    paid.map(function (i) { return '- ' + plain(v[i][cc]); }).join('\n') + '\n\nDrafts are saved in this Google account\'s Gmail. Nothing is sent. Each row is then marked Thanked.', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
-  const s = certSettings_(), gsig = certGmailSignature_();
-  let n = 0;
-  paid.forEach(function (i) {
-    const lunch = cl >= 0 ? plain(v[i][cl]) : '';
-    const map = { CONTACT_FIRST: (cn >= 0 && plain(v[i][cn]).split(/\s+/)[0]) || 'there', COMPANY: plain(v[i][cc]),
-      LUNCHEON: lunch ? 'the ' + lunch.replace(/^the\s+/i, '') : 'our monthly luncheon', SIGNER: s['Signed by'], SIGNER_TITLE: s['Signer title'], PROVIDER: s['Provider'] };
-    const text = certFill_(s['Sponsor thank-you message'], map);
-    const opts = { name: s['Provider'] || 'APWA Northern Branch', htmlBody: certHtml_(text) + (gsig ? '<br><br>' + gsig : '') };
-    if (certEmailOk_(s['Reply-to email'])) opts.replyTo = String(s['Reply-to email']).trim();
-    GmailApp.createDraft(String(v[i][ce]).trim(), certFill_(s['Sponsor thank-you subject'], map), text + (gsig ? '\n\n' + certPlain_(gsig) : ''), opts);
-    sh.getRange(i + 1, cs + 1).setValue('Thanked');
-    if (ct >= 0) sh.getRange(i + 1, ct + 1).setValue(new Date());
-    n++;
-  });
-  ui.alert('Sponsor thank-yous', 'Saved ' + n + ' thank-you draft' + (n === 1 ? '' : 's') + ' (open Gmail > Drafts to review and send).' +
-    (noMail.length ? '\n\nPaid but no usable email, so no draft: ' + noMail.join(', ') + '.' : ''), ui.ButtonSet.OK);
 }
 
 // Rechecks Square right before making certificates: a blank Topic or Speaker on a row not yet issued is filled

@@ -394,10 +394,10 @@ function lsConfirm_(token, kind) {
 // The sponsor page (cards site /sponsor/, opened by the Sponsor QR code) posts here. Each inquiry becomes a row on
 // the Sponsors tab of the separate Sponsors List Google Sheet (Status: Inquiry) and an email to the sponsor contact, who replies to the sponsor
 // directly. Move Status along by hand: Inquiry > Confirmed > Paid > Thanked (or Declined). Confirmed, Paid and
-// Thanked sponsors show on that luncheon's table tents; Paid ones get a thank-you draft from the APWA PDH menu.
+// Thanked sponsors show on that luncheon's table tents; Paid ones get a thank-you draft the morning after it (worker/src/sponsor-thanks.js).
 // The sponsor contact is the script property SPONSOR_EMAIL (Project Settings > Script properties).
 // The Sponsors List Sheet is its own file so it can be shared with the sponsor contact without sharing Luncheon
-// Registration. The same ID is in certificates.gs (thank-you drafts); change both together.
+// Registration. The same ID is in worker/wrangler.toml; change both together.
 const SPONSORS_SHEET_ID = '1F3WGE0UQ42WZNVtGKo1Q8JcibOosK-8LZQeV1667zzA';   // the "Sponsors List" Google Sheet
 const SHEET_SPONSORS = 'Sponsors';
 const SP_HEAD = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status', 'Amount', 'Logo', 'Notes', 'Thanked', 'Sponsor ID', 'Invoice ID'];
