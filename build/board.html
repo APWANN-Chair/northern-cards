@@ -273,7 +273,7 @@ function lock(msg){
   login(msg||'');
 }
 function nav(){
-  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['certificates','Certificates'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
+  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['certificates','PDH Certs'],['headcount','Headcount'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
     +'<a href="#" id="lk" class="lock">'+(ACCESS_MODE?'Sign out':'Lock')+'</a></nav>';
 }
 function wireNav(){
@@ -2245,7 +2245,7 @@ async function certDo(st,what,i){
 }
 function certDraw(st,focus){
   if(CERT!==st||TAB!=='certificates')return;
-  shell('Certificates','<div id="cert">'+certHtml(st)+'</div>');
+  shell('PDH Certs','<div id="cert">'+certHtml(st)+'</div>');
   const root=$('#cert');if(!root)return;
   root.onclick=e=>{
     const s=e.target.closest('summary');if(s){st.open[s.parentNode.dataset.open]=!s.parentNode.open;return}   // about to open or close: kept for the next redraw
@@ -2260,7 +2260,7 @@ function certDraw(st,focus){
 }
 async function showCertificates(){
   if(!ACCESS_MODE){
-    shell('Certificates','<div class="notice">Certificates work here once the Cloudflare Worker (<code>/api/board</code>) is connected.</div><p class="addr">Meanwhile, use the <b>APWA PDH</b> menu in the <b>Luncheon Registration</b> Google Sheet.</p>');
+    shell('PDH Certs','<div class="notice">Certificates work here once the Cloudflare Worker (<code>/api/board</code>) is connected.</div><p class="addr">Meanwhile, use the <b>APWA PDH</b> menu in the <b>Luncheon Registration</b> Google Sheet.</p>');
     return;
   }
   const st=CERT||(CERT=certNew());
