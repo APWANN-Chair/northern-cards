@@ -10,6 +10,7 @@ main{max-width:440px;margin:0 auto;background:#fff;border-radius:14px;padding:24
 main.wide{max-width:780px}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}
+h1:focus{outline:none}
 h2{font-size:1.08rem;margin:20px 0 8px;color:#1B3A6B;display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:2px solid #0E8FB0;padding-bottom:4px}
 p{line-height:1.45}
 label{display:block;font-weight:600;margin:14px 0 4px}
@@ -72,9 +73,13 @@ const ERR={
   invalid_signature:'This lookup link is not valid. Request a new link below.',
   malformed_token:'This lookup link is not valid. Request a new link below.',
   expired:'This lookup link has expired. Request a new link below.',
+  unavailable:'We could not check the records right now. Please try the same thing again in a few minutes, or email '+MAIL+'.',
   pdh_unconfigured:'PDH lookup is not available right now. Please email '+MAIL+' for your certificates.',
   check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'
 };
+// For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
+const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};
 const T0={t:Date.now()};
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
 function show(html,wide){if(wrap)wrap.className=wide?'wide':'';v.innerHTML=html}
@@ -93,7 +98,7 @@ function requestForm(note){
   '<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
   (TS?'<div class="ts"></div>':'')+
-  '<button id="b">Email my PDH summary link</button><p id="m"></p></form>'+
+  '<button id="b">Email my PDH summary link</button><p id="m" role="status"></p></form>'+
   '<p class="small">PDH certificate service began January 1, 2027.<br><span style="white-space:nowrap">Email: '+MAIL+'</span></p>');
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   T0.t=Date.now();
@@ -102,7 +107,8 @@ function requestForm(note){
     ev.preventDefault();
     const d=Object.fromEntries(new FormData(f));
     const email=String(d.email||'').trim();
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){m.className='msg err';m.innerHTML=ERR.email;return}
+    mark(f);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){m.className='msg err';m.innerHTML=ERR.email;mark(f,'e');return}
     const tk=tsToken();
     if(TS&&!tk){m.className='msg err';m.innerHTML=ERR.check;return}
     if(TS)d.ts=tk;
@@ -113,6 +119,7 @@ function requestForm(note){
       if(r.ok){
         count('pdh/request-sent');
         show('<h1>Check your email</h1><p class="msg">If <strong>'+esc(email)+'</strong> has PDH certificates on file with the APWA Northern Nevada Branch, an email is on its way with a link to view and download your PDH Attendance Summary.</p><p class="small">Nothing there after a few minutes? Check spam, or email '+MAIL+'.</p>');
+        toTop();
       }else{
         m.className='msg err';m.innerHTML=ERR[r.error]||'Something went wrong. Please try again, or email '+MAIL+'.';
         b.disabled=false;
@@ -178,7 +185,7 @@ function renderSummary(data,token){
         (c.downloadUrl?'<a href="'+esc(c.downloadUrl)+'" target="_blank" rel="noopener">Download PDF</a>':'<span class="small">—</span>')+'</td></tr>').join('')+
       '</tbody></table></div>';
   }
-  html+='<p class="small no-print" style="margin-top:18px"><a href="./">Look up another email</a> · <a href="../register/">Register for the next luncheon</a></p>';
+  html+='<p class="small no-print" style="margin-top:18px">The PDF links stop working 15 minutes after your email was sent, so save the ones you need now. You can ask for a new link any time.</p><p class="small no-print"><a href="./">Look up another email</a> · <a href="../register/">Register for the next luncheon</a></p>';
   show(html,true);
   const btn=document.getElementById('print-btn');
   if(btn)btn.addEventListener('click',()=>window.print());
@@ -191,6 +198,7 @@ async function lookup(token){
     if(res.ok&&data&&data.ok){
       count('pdh/summary-viewed');
       renderSummary(data,token);
+      toTop();
     }else{
       requestForm('<p class="msg err">'+(ERR[data&&data.error]||ERR.link)+'</p>');
     }

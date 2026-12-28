@@ -207,7 +207,7 @@ test('make stops when a batch makes nothing, on an error, when asked, and when t
 test('a lost sign-in, an unreachable script, no check-ins and the old passphrase mode each say what to do', async () => {
   let b = board(() => ({ status: 401 }));
   await b.t.showCertificates();
-  assert.match(b.html(), /Access session expired/);
+  assert.match(b.html(), /Your sign-in has expired/);
   b = board(() => ({ ok: false, status: 502, error: 'It needs its latest update.' }));
   await b.t.showCertificates();
   assert.match(b.html(), /It needs its latest update\.[\s\S]*Try again/);

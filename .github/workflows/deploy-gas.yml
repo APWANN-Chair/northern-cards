@@ -48,8 +48,8 @@ jobs:
             fi
           done
           if [ -n "$missing" ]; then
-            echo "::notice::Skipping Google Apps Script deployment — missing secret(s): $missing"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::error::The Apps Script changes were NOT deployed: missing secret(s) $missing (HANDOFF.md)"
+            exit 1
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi

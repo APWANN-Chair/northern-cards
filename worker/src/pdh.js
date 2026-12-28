@@ -1,6 +1,7 @@
 import { PDH_C, SHEET_PDH_INDEX, sheetIds } from './constants.js';
 import { enforceEmailRateLimit, enforcePublicGuards, resolveSendEmail } from './public-forms.js';
 import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -113,11 +114,15 @@ function rowToCertificate(row) {
   return { certId, email, name, event, date, topic, pdh, driveFileId, issuedAt };
 }
 
+const UNAVAILABLE = { ok: false, error: 'unavailable' };
+
+/** The PDH Index rows, or null when Google Sheets cannot be read. */
 async function readPdhIndexRows(env, deps = {}) {
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
   const ids = sheetIds(env);
-  return sheets.getValues(env, ids.checkin, `${SHEET_PDH_INDEX}!A:I`, opts).catch(() => []);
+  return readTab(env, ids.checkin, `${SHEET_PDH_INDEX}!A:I`, deps).catch((err) => {
+    console.error('PDH Index not read:', err?.message || err);
+    return null;
+  });
 }
 
 /**
@@ -156,6 +161,8 @@ export async function handlePdhRequest(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  // Before looking for the address, so the answer says nothing about who has certificates.
+  if (!rows) return jsonResponse(UNAVAILABLE, 503);
   const hasMatch = rows.slice(1).some((r) => normalizeEmail(stripQuote(r[PDH_C.Email])) === email);
   if (!hasMatch) {
     return jsonResponse({ ok: true }, 200);
@@ -204,6 +211,7 @@ export async function handlePdhLookup(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  if (!rows) return jsonResponse(UNAVAILABLE, 503, PRIVATE_HEADERS);
   const byYear = new Map();
   let totalPdh = 0;
 
@@ -254,6 +262,37 @@ export async function handlePdhLookup(request, env, deps = {}) {
  * caches PDF bytes in APWA_R2 keyed strictly by `pdh-pdf/${driveFileId}.pdf`, and streams PDF.
  */
 export async function handlePdhPdf(request, env, deps = {}) {
+  let res;
+  try { res = await pdfResponse(request, env, deps); } catch (e) {
+    console.error('pdh pdf: ' + (e?.message || e));
+    res = jsonResponse({ ok: false, error: 'pdf_unavailable' }, 502, PRIVATE_HEADERS);
+  }
+  if (res.status < 400 || !/text\/html/i.test(request.headers.get('Accept') || '')) return res;
+  const { error } = await res.json();
+  return errorPage(error, res.status);
+}
+
+// The PDF link opens in its own browser tab, so a person sees these answers: say what happened and what to do.
+const TRY_AGAIN = 'We could not open this certificate just now. Please try again in a few minutes.';
+const PDF_ERRORS = {
+  expired: 'This download link has expired. For your privacy the links work for a short time only.',
+  not_found: 'We could not find this certificate.',
+  pdf_missing: 'The PDF of this certificate is not on file yet.',
+  unavailable: TRY_AGAIN,
+  pdf_unavailable: TRY_AGAIN,
+  pdh_unconfigured: 'Certificate downloads are not available right now.',
+};
+function errorPage(error, status) {
+  const text = Object.hasOwn(PDF_ERRORS, error) ? PDF_ERRORS[error] : 'This download link is not valid.';
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>PDH certificate · APWA Northern Branch</title>
+<style>body{margin:0;padding:24px 16px;background:#EEF1F6;color:#14233F;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}main{max-width:440px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;line-height:1.45;text-align:center}h1{font-size:1.35rem}a{color:#1B3A6B;font-weight:600}</style></head>
+<body><main><h1>PDH certificate</h1><p>${text}</p><p><a href="/pdh/">Request a new PDH summary link</a></p><p>Need help? Email <a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>.</p></main></body></html>`, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", ...PRIVATE_HEADERS },
+  });
+}
+
+async function pdfResponse(request, env, deps) {
   if (request.method !== 'GET') {
     return jsonResponse({ ok: false, error: 'Method not allowed' }, 405, PRIVATE_HEADERS);
   }
@@ -276,6 +315,7 @@ export async function handlePdhPdf(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  if (!rows) return jsonResponse(UNAVAILABLE, 503, PRIVATE_HEADERS);
   let matched = null;
   for (let i = 1; i < rows.length; i++) {
     const cert = rowToCertificate(rows[i]);
@@ -317,7 +357,8 @@ export async function handlePdhPdf(request, env, deps = {}) {
       fetchImpl: deps.fetchImpl,
       nowMs,
     });
-    if (env?.APWA_R2 && pdfBytes) {
+    if (!pdfBytes) throw new Error('Drive returned no file');
+    if (env?.APWA_R2) {
       await env.APWA_R2.put(r2Key, pdfBytes, {
         httpMetadata: { contentType: 'application/pdf' },
       }).catch(() => {});

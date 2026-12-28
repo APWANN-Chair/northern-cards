@@ -71,6 +71,7 @@ function loadSw(fetchImpl) {
     caches,
     fetch: fetchImpl,
     Response: class MockResponse {
+      constructor(body, init) { Object.assign(this, { body, ...init }); }
       static error() { return { ok: false, status: 0, type: 'error' }; }
     },
     setTimeout,
@@ -279,4 +280,18 @@ test('board.html: behind the sign-in, the old saved passphrase and an attendee l
   assert.ok('apwa-att-cache' in run('{"updated":"2027-01-20T00:00:00Z"}'));
   assert.equal('apwa-att-cache' in run('not json'), false);
   assert.deepEqual(Object.keys(run()), ['apwa-ck-q']);
+});
+
+test('sw: with no connection, the exact board address wins over another saved one, and the copy is marked', async () => {
+  let online = true;
+  const sw = loadSw(async (req) => { if (!online) throw new Error('offline'); return makeResponse({ body: req.url }); });
+  await sw.dispatchFetch('https://apwann.org/api/board/attendees?eventId=');
+  await sw.dispatchFetch('https://apwann.org/api/board/attendees?eventId=EV1');
+  await new Promise((r) => setTimeout(r, 5));
+  online = false;
+  const { response } = await sw.dispatchFetch('https://apwann.org/api/board/attendees?eventId=EV1');
+  assert.equal(response.body, 'https://apwann.org/api/board/attendees?eventId=EV1');
+  assert.equal(response.headers['X-Saved-Copy'], '1');
+  const other = await sw.dispatchFetch('https://apwann.org/api/board/attendees?eventId=EV2');
+  assert.equal(other.response.body, 'https://apwann.org/api/board/attendees?eventId=', 'any copy is better than none');
 });

@@ -8,7 +8,7 @@ import {
 } from './constants.js';
 import { defaultHeadcountDueAt, getHeadcount } from './headcount.js';
 import { createEmailer } from './gmail.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { moveSpeakersToEvents } from './speakers.js';
 import { runSponsorThanks } from './sponsor-thanks.js';
 
@@ -173,7 +173,7 @@ async function markIdempotentDone(kv, key, value = new Date().toISOString()) {
   await kv.put(key, String(value), { expirationTtl: IDEM_TTL_SEC });
 }
 
-async function runT14Audit(ev, env, deps, sheets, opts, chairEmail, sendEmail) {
+async function runT14Audit(ev, env, deps, chairEmail, sendEmail) {
   const missing = [];
   const det = ev.details || {};
   const isBlank = (v) => {
@@ -185,9 +185,11 @@ async function runT14Audit(ev, env, deps, sheets, opts, chairEmail, sendEmail) {
   if (det.pdh === null || det.pdh === undefined || det.pdh === '') missing.push('pdh');
 
   const ids = sheetIds(env);
-  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const spRows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, deps);
+  // A sponsor may have picked the month before the Square event existed (m202701).
+  const eventIds = [ev.id, `m${ev.date.slice(0, 7).replace('-', '')}`];
   const hasConfirmedSponsor = spRows.slice(1).some((r) => (
-    String(r[SP_C['Event ID']] || '').trim() === ev.id
+    eventIds.includes(String(r[SP_C['Event ID']] || '').replace(/^'/, '').trim())
     && CONFIRMED_SPONSOR_STATUSES.has(String(r[SP_C.Status] || '').trim().toLowerCase())
   ));
   if (!hasConfirmedSponsor) missing.push('unconfirmed sponsor');
@@ -227,6 +229,22 @@ function formatDietarySummary(dietaryList = []) {
     .join('; ');
 }
 
+/** Sent instead of a total that could be too low, when the numbers cannot be read. */
+function headcountUnreadEmail(ev, chairEmail, treasurerEmail, nudgeType) {
+  return {
+    to: Array.from(new Set([treasurerEmail, chairEmail].filter(Boolean))).join(', '),
+    subject: `Headcount Due Today 5 PM PT: open the board for ${ev.name || ev.id}`,
+    text: [
+      `The venue headcount for ${ev.name || ev.id} (${ev.date}) is due today at 5:00 PM PT, but the numbers could not be read just now, so none are given here.`,
+      '',
+      'Open the Headcount tab for the current total, then send it and mark it sent:',
+      'https://apwann.org/board/#headcount',
+    ].join('\n'),
+    nudgeType,
+    eventId: ev.id,
+  };
+}
+
 async function runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail) {
   if (!sendEmail) {
     console.warn(`runbook due_3pm skipped for ${ev.id}: sendEmail not configured`);
@@ -263,7 +281,9 @@ async function runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail) {
 }
 
 async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
-  if (hc.sentAt) {
+  const changed = hc.sentAt && hc.sentTotal !== null
+    && (hc.sentTotal !== hc.finalTotal || String(hc.notes || '').trim() !== String(hc.sentNotes || '').trim());
+  if (hc.sentAt && !changed) {
     return { sent: false, status: 'already-sent', sentAt: hc.sentAt, sentBy: hc.sentBy };
   }
 
@@ -275,9 +295,13 @@ async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
   await sendEmail({
     to: treasurerEmail,
     cc: chairEmail !== treasurerEmail ? chairEmail : '',
-    subject: `30-Min Reminder: Headcount Not Marked Sent for ${hc.eventName || ev.id}`,
+    subject: changed
+      ? `30-Min Reminder: Headcount Changed After It Was Sent for ${hc.eventName || ev.id}`
+      : `30-Min Reminder: Headcount Not Marked Sent for ${hc.eventName || ev.id}`,
     text: [
-      `Reminder: Headcount for ${hc.eventName || ev.id} (${hc.eventDate}) is due in 30 minutes (5:00 PM PT) and has not been marked sent yet.`,
+      changed
+        ? `Reminder: The headcount for ${hc.eventName || ev.id} (${hc.eventDate}) changed after it was sent to the venue. ${hc.sentTotal !== hc.finalTotal ? `The venue was told ${hc.sentTotal}.` : 'The venue notes are different now.'} It is due in 30 minutes (5:00 PM PT).`
+        : `Reminder: Headcount for ${hc.eventName || ev.id} (${hc.eventDate}) is due in 30 minutes (5:00 PM PT) and has not been marked sent yet.`,
       '',
       `Current Final Guaranteed Total: ${hc.finalTotal} (Paid: ${hc.paidSeats}, Comps/Adj: ${hc.effectiveCompCount})`,
       '',
@@ -293,7 +317,7 @@ async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
   return { sent: true, status: 'sent', revision: hc.revision };
 }
 
-async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
+async function runT1Wrapup(ev, env, deps, chairEmail, sendEmail) {
   if (!sendEmail) {
     console.warn(`runbook t1_wrapup skipped for ${ev.id}: sendEmail not configured`);
     return { sent: false, status: 'no-emailer' };
@@ -301,9 +325,9 @@ async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
 
   const ids = sheetIds(env);
   const [roRows, ckRows, fbRows] = await Promise.all([
-    sheets.getValues(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts).catch(() => []),
-    sheets.getValues(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts).catch(() => []),
-    sheets.getValues(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, opts).catch(() => []),
+    readTab(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, deps),
+    readTab(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, deps),
+    readTab(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, deps),
   ]);
 
   let registered = 0;
@@ -339,7 +363,6 @@ async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
     }
   }
 
-  const sheetUrl = `https://docs.google.com/spreadsheets/d/${ids.checkin}`;
   await sendEmail({
     to: chairEmail,
     subject: `Post-Luncheon Wrap-Up: ${ev.name || ev.id} (${ev.date})`,
@@ -351,7 +374,7 @@ async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
       `Feedback responses so far: ${feedbackCount}`,
       '',
       'Next steps:',
-      `- PDH certificates (APWA PDH menu): ${sheetUrl}`,
+      '- PDH certificates: https://apwann.org/board/#certificates',
       '- Sponsor thank-yous: review the drafts in the chapter Gmail, send them, then mark each sponsor Thanked',
       '- Review feedback: https://apwann.org/board/#feedback',
       '- Update sponsors: https://apwann.org/board/#sponsors',
@@ -366,6 +389,43 @@ async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
   return { sent: true, status: 'sent', registered, checkedIn, feedbackCount };
 }
 
+const JOB_NAMES = {
+  t14_audit: 'The 14-day check',
+  t1_wrapup: 'The day-after summary',
+  due_3pm: 'The headcount email',
+  due_430pm: 'The headcount reminder',
+  due_3pm_unread: 'The headcount email',
+  due_430pm_unread: 'The headcount reminder',
+};
+
+/** Tells the chair, at most once a day per job, that something automatic did not run. Never throws. */
+export async function tellChair(env, deps, job, now = new Date(), advice = 'Nothing was changed. Open the board and check it by hand:') {
+  const sendEmail = resolveSendEmail(env, deps);
+  const day = pacificNowParts(now).dateStr;
+  const key = `runbook:failed:${day}:${job}`;
+  if (!sendEmail || await isIdempotentDone(env?.APWA_KV, key)) return false;
+  try {
+    await sendEmail({
+      to: resolveOfficerEmails(env, deps).chairEmail,
+      subject: `Did not run: ${job}`,
+      text: [`${job} could not be completed on ${day}.`, '', advice, 'https://apwann.org/board/'].join('\n'),
+      nudgeType: 'job_failed',
+    });
+    await markIdempotentDone(env?.APWA_KV, key);
+    return true;
+  } catch (err) {
+    console.error('Failure notice not sent:', err?.message || err);
+    return false;
+  }
+}
+
+/** The email has gone out: noting that is tried a few times, and never makes the job count as failed. */
+async function noteSent(kv, key, at) {
+  for (let i = 0; i < 3; i++) {
+    try { return await markIdempotentDone(kv, key, at); } catch (err) { console.error(`${key} sent but not noted:`, err?.message || err); }
+  }
+}
+
 /**
  * DST-safe event-driven runbook cron runner.
  * Evaluates all nudges against `America/Los_Angeles` local time and KV idempotency keys.
@@ -373,8 +433,6 @@ async function runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail) {
 export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
   const pt = pacificNowParts(now);
   const events = await loadMergedEvents(env, deps);
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const sendEmail = resolveSendEmail(env, deps);
   const { chairEmail, treasurerEmail } = resolveOfficerEmails(env, deps);
   const kv = env?.APWA_KV;
@@ -382,23 +440,34 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
   const triggered = [];
   const skipped = [];
 
+  // One email per luncheon and kind. A failure is logged and left for the next run that day; it does not stop the other luncheons.
+  const once = async (ev, nudgeType, send, { lastTry = true } = {}) => {
+    const key = `runbook:${ev.id}:${nudgeType}`;
+    if (await isIdempotentDone(kv, key)) {
+      skipped.push({ eventId: ev.id, nudgeType, reason: 'idempotent' });
+      return;
+    }
+    try {
+      const res = await send();
+      if (res.status !== 'no-emailer') await noteSent(kv, key, new Date(now).toISOString());
+      triggered.push({ eventId: ev.id, nudgeType, ...res });
+    } catch (err) {
+      console.error(`runbook ${nudgeType} failed for ${ev.id}:`, err?.message || err);
+      triggered.push({ eventId: ev.id, nudgeType, sent: false, status: 'failed' });
+      if (lastTry) await tellChair(env, deps, `${JOB_NAMES[nudgeType]} for ${ev.name || ev.id}`, now);
+    }
+  };
+  // The 9 AM emails get more tries when the afternoon jobs run; the chair hears about it if those fail too.
+  const lateInTheDay = { lastTry: pt.hour >= 16 };
+
   for (const ev of events) {
     if (!ev.id || !ev.date) continue;
     const daysUntil = diffDaysYmd(pt.dateStr, ev.date);
     if (!Number.isFinite(daysUntil)) continue;
 
-    // 1. T-14 Audit at 9:00 AM PT
-    if (daysUntil === 14 && pt.hour === 9) {
-      const key = `runbook:${ev.id}:t14_audit`;
-      if (await isIdempotentDone(kv, key)) {
-        skipped.push({ eventId: ev.id, nudgeType: 't14_audit', reason: 'idempotent' });
-      } else {
-        const res = await runT14Audit(ev, env, deps, sheets, opts, chairEmail, sendEmail);
-        if (res.status !== 'no-emailer') {
-          await markIdempotentDone(kv, key, new Date(now).toISOString());
-        }
-        triggered.push({ eventId: ev.id, nudgeType: 't14_audit', ...res });
-      }
+    // 1. T-14 Audit from 9:00 AM PT
+    if (daysUntil === 14 && pt.hour >= 9) {
+      await once(ev, 't14_audit', () => runT14Audit(ev, env, deps, chairEmail, sendEmail), lateInTheDay);
     }
 
     // 2 & 3. Due-date 3:00 PM PT and 4:30 PM PT nudges (only check Sheet for near-term events)
@@ -407,50 +476,35 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
     if ((isDueHour3pm || isDueHour430pm) && daysUntil >= -1 && daysUntil <= 7) {
       const defaultDueDate = toPacificDateStr(ev.headcountDueAt || defaultHeadcountDueAt(ev.date));
       // Fetch authoritative Sheet row (bypassing cache) to honor Sheet overrides & get live revision/sentAt.
-      const hc = await getHeadcount(ev.id, env, { ...deps, events, bypassCache: true });
-      const actualDueDate = toPacificDateStr(hc.headcountDueAt) || defaultDueDate;
-
-      if (actualDueDate === pt.dateStr) {
-        if (isDueHour3pm) {
-          const key = `runbook:${ev.id}:due_3pm`;
-          if (await isIdempotentDone(kv, key)) {
-            skipped.push({ eventId: ev.id, nudgeType: 'due_3pm', reason: 'idempotent' });
-          } else {
-            const res = await runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail);
-            if (res.status !== 'no-emailer') {
-              await markIdempotentDone(kv, key, new Date(now).toISOString());
-            }
-            triggered.push({ eventId: ev.id, nudgeType: 'due_3pm', ...res });
-          }
+      let hc;
+      try {
+        hc = await getHeadcount(ev.id, env, { ...deps, events, bypassCache: true });
+      } catch (err) {
+        console.error(`Headcount for ${ev.id} not read:`, err?.message || err);
+        if (defaultDueDate === pt.dateStr) {
+          const nudgeType = isDueHour3pm ? 'due_3pm_unread' : 'due_430pm_unread';
+          await once(ev, nudgeType, async () => {
+            if (!sendEmail) return { sent: false, status: 'no-emailer' };
+            await sendEmail(headcountUnreadEmail(ev, chairEmail, treasurerEmail, nudgeType));
+            return { sent: true, status: 'unread' };
+          });
         }
+      }
+      const actualDueDate = toPacificDateStr(hc?.headcountDueAt) || defaultDueDate;
 
+      if (hc && actualDueDate === pt.dateStr) {
+        if (isDueHour3pm) {
+          await once(ev, 'due_3pm', () => runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail));
+        }
         if (isDueHour430pm) {
-          const key = `runbook:${ev.id}:due_430pm`;
-          if (await isIdempotentDone(kv, key)) {
-            skipped.push({ eventId: ev.id, nudgeType: 'due_430pm', reason: 'idempotent' });
-          } else {
-            const res = await runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail);
-            if (res.status !== 'no-emailer') {
-              await markIdempotentDone(kv, key, new Date(now).toISOString());
-            }
-            triggered.push({ eventId: ev.id, nudgeType: 'due_430pm', ...res });
-          }
+          await once(ev, 'due_430pm', () => runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail));
         }
       }
     }
 
-    // 4. T+1 Wrap-up Digest at 9:00 AM PT
-    if (daysUntil === -1 && pt.hour === 9) {
-      const key = `runbook:${ev.id}:t1_wrapup`;
-      if (await isIdempotentDone(kv, key)) {
-        skipped.push({ eventId: ev.id, nudgeType: 't1_wrapup', reason: 'idempotent' });
-      } else {
-        const res = await runT1Wrapup(ev, env, sheets, opts, chairEmail, sendEmail);
-        if (res.status !== 'no-emailer') {
-          await markIdempotentDone(kv, key, new Date(now).toISOString());
-        }
-        triggered.push({ eventId: ev.id, nudgeType: 't1_wrapup', ...res });
-      }
+    // 4. T+1 Wrap-up Digest from 9:00 AM PT
+    if (daysUntil === -1 && pt.hour >= 9) {
+      await once(ev, 't1_wrapup', () => runT1Wrapup(ev, env, deps, chairEmail, sendEmail), lateInTheDay);
     }
   }
 

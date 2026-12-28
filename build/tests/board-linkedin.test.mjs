@@ -28,7 +28,7 @@ function load({ status, post, confirmed = true, search = '' }) {
     localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
     confirm: (t) => { asked.push(t); return confirmed; },
     fetch: async (url, init) => {
-      calls.push({ url, body: init && JSON.parse(init.body) });
+      calls.push({ url, body: init?.body && JSON.parse(init.body) });
       if (url === '/api/board/linkedin') return reply({ ok: true, ...status });
       if (url === '/api/board/linkedin/post') { if (post instanceof Error) throw post; return reply(post); }
       return reply({ ok: true, promo: { items: [{ id: 'l1', kind: 'luncheon', title: 'Jan Luncheon', caption: 'Join us!', files: { square: 'https://apwann.org/social/a-square.png' } }] } });

@@ -264,3 +264,19 @@ export async function fetchDriveFileBytes(fileId, env, deps = {}) {
   }
   return new Uint8Array(await res.arrayBuffer());
 }
+
+/**
+ * Reads a tab, for anything a person will look at. A tab that was never created reads as empty;
+ * any other failure is thrown (marked `sheetsRead`), so an outage never looks like "nothing there".
+ */
+export async function readTab(env, spreadsheetId, range, deps = {}) {
+  const read = deps.sheets?.getValues ? deps.sheets.getValues.bind(deps.sheets) : getValues;
+  try {
+    return (await read(env, spreadsheetId, range, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs })) || [];
+  } catch (err) {
+    if (/unable to parse range/i.test(err?.message || '')) return [];
+    const out = new Error(err?.message || 'Sheets API error', { cause: err });
+    out.sheetsRead = true;
+    throw out;
+  }
+}

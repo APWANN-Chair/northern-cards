@@ -2,7 +2,7 @@ import { handleBoardApi } from './board-api.js';
 import { handlePdhLookup, handlePdhPdf, handlePdhRequest } from './pdh.js';
 import { handlePublicForm } from './public-forms.js';
 import { RosterLock } from './roster-lock.js';
-import { runRunbookCrons } from './runbook.js';
+import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { fileLogos } from './logo-library.js';
 import { handleSesWebhook } from './sns-webhook.js';
@@ -141,8 +141,13 @@ export function createHandler(deps = {}) {
 
       if (cron.startsWith('15 ') || (!cron && env?.SQUARE_TOKEN)) {
         tasks.push(
-          reconcileSquare(env, effectiveDeps).catch((err) => {
+          reconcileSquare(env, effectiveDeps).catch(async (err) => {
             console.error('Scheduled Square reconciliation failed:', err?.message || err);
+            // One missed hour mends itself; six in a row need someone to look.
+            const last = await env?.APWA_KV?.get('reconcile:last', 'json').catch(() => null);
+            if (last?.at && now.getTime() - Date.parse(last.at) > 6 * 3600e3) {
+              await tellChair(env, effectiveDeps, 'The hourly update from Square', now, 'Registrations and sponsor payments may be out of date until it runs again. It keeps trying every hour. The board:');
+            }
             throw err;
           }),
         );

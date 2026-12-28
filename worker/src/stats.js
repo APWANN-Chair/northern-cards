@@ -15,7 +15,7 @@ import {
 } from './constants.js';
 import { callRosterLock } from './roster-lock.js';
 import { loadMergedEvents, pacificNowParts } from './runbook.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { isPaidTicketOrder, resolveEventsAndVariations, squareFetch } from './square.js';
 import { sheetText } from './utils.js';
 
@@ -321,17 +321,6 @@ export async function collectSquareFinances(env, range, deps = {}) {
 }
 
 // ---- Google Sheets ----
-
-/** A tab that was never created reads as empty. Any other failure must surface, not become zeros. */
-async function readTab(env, spreadsheetId, range, deps) {
-  const sheets = deps.sheets || defaultSheets;
-  try {
-    return (await sheets.getValues(env, spreadsheetId, range, { fetchImpl: deps.fetchImpl })) || [];
-  } catch (err) {
-    if (/unable to parse range/i.test(err?.message || '')) return [];
-    throw err;
-  }
-}
 
 export async function collectSheetStats(env, range, deps = {}) {
   const ids = sheetIds(env);

@@ -322,3 +322,35 @@ test('GET /api/public/pdh/lookup & /pdf group by year, block IDOR (403), and cac
   );
   assert.equal(expRes.status, 401);
 });
+
+test('PDF link problems are a readable page in a browser, and JSON otherwise, with the same status codes', async () => {
+  const secret = 'pdh-secret-for-tests';
+  const now = Date.now();
+  const rows = [PDH_HEAD, ['C1', 'ann@x.test', 'Ann', 'Lunch', '2027-01-21', 'Topic', '1', 'drv1', '']];
+  const get = async (token, cert, { html = true, drive } = {}) => {
+    const sheets = createMockSheets({ [`checkin!${SHEET_PDH_INDEX}`]: rows });
+    const handler = createHandler({ nowMs: now, sheets, fetchDriveFileBytes: drive || (async () => new Uint8Array([1])) });
+    return handler.fetch(new Request(`https://apwann.org/api/public/pdh/pdf?token=${encodeURIComponent(token)}&cert=${cert}`, { headers: { Accept: html ? 'text/html,*/*' : '*/*' } }), { PDH_TOKEN_SECRET: secret, CHECKIN_SHEET_ID: 'checkin' }, { waitUntil() {} });
+  };
+  const good = await signPdhToken('ann@x.test', secret, now);
+  const old = await signPdhToken('ann@x.test', secret, now - 20 * 60000);
+  const other = await signPdhToken('bo@x.test', secret, now);
+  const cases = [
+    [old, 'C1', {}, 401, /has expired/], ['junk', 'C1', {}, 401, /not valid/], [good, 'C9', {}, 404, /could not find/],
+    [other, 'C1', {}, 403, /not valid/], [good, 'C1', { drive: async () => { throw new Error('secret detail'); } }, 502, /could not open/],
+    [good, 'C1', { drive: async () => null }, 502, /could not open/],
+  ];
+  for (const [t, c, o, status, says] of cases) {
+    const res = await get(t, c, o), text = await res.text();
+    assert.equal(res.status, status);
+    assert.match(res.headers.get('Content-Type'), /text\/html/);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    assert.match(text, says);
+    assert.match(text, /href="\/pdh\/"/);
+    assert.doesNotMatch(text, /secret detail|x\.test/);
+    const plain = await get(t, c, { ...o, html: false });
+    assert.equal(plain.status, status);
+    assert.equal((await plain.json()).ok, false);
+  }
+  assert.equal((await get(good, 'C1')).headers.get('Content-Type'), 'application/pdf');
+});

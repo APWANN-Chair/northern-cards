@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import YAML from 'yaml';
 import QRCode from 'qrcode';
 import { parseDetails, parseStory } from './event-details.mjs';
+import { placeText } from './place.mjs';
 import { sponsorMonths } from './months.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
@@ -108,7 +109,7 @@ async function fetchEvents(site) {
     const id = str(p.id).replace(/[^A-Za-z0-9]/g, '');
     if (!id) continue;
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(start);
-    out.push({ id, name: str(p.name), start: start.toISOString(), end: end.toISOString(), when: day + ' · ' + t(start) + (et ? ' – ' + t(end) : ''), where, url, ics: 'events/' + id + '.ics',
+    out.push({ id, name: str(p.name), start: start.toISOString(), end: end.toISOString(), when: day + ' · ' + t(start) + (et ? ' – ' + t(end) : ''), where: placeText(where), url, ics: 'events/' + id + '.ics',
       details: { id, name: str(p.name), date, where, ...parseDetails(p.short_description), ...parseStory(p.short_description) } });
   }
   return out.sort((x, y) => x.start.localeCompare(y.start));
@@ -166,6 +167,10 @@ writeIfChanged('index.html', page);
 writeIfChanged('build/card-image.out.html', read('build/card-image.html').replace('/*OFFICERS*/[]', () => json(pub.map(({ photo, ...o }) => o))));   // no photos on the card images
 writeIfChanged('build/officers.out.json', JSON.stringify(officers.map(o => ({ slug: o.slug, name: o.name, vcard: o.vcard })), null, 2) + '\n');
 
+// contacts/<officer>.vcf : the Save contact button on each card (the same contact as its QR code)
+for (const o of officers) writeIfChanged('contacts/' + o.slug + '.vcf', o.vcard + '\r\n');
+for (const f of fs.readdirSync(path.join(ROOT, 'contacts'))) if (!officers.some(o => o.slug + '.vcf' === f)) { fs.unlinkSync(path.join(ROOT, 'contacts', f)); console.log('removed contacts/' + f); }
+
 // ---- register/ : the green Register QR code points here; it forwards to the next event ----
 const site = (str(cfg.events_site) || 'https://apwa-northern-nevada.square.site').replace(/\/$/, '');
 if (!/^https:\/\//.test(site)) throw new Error('officers.yml: events_site should start with https://');
@@ -212,7 +217,7 @@ writeIfChanged('sponsor/logo/index.html', withTurnstile(read('build/sponsor-logo
 
 // ---- offline service worker ----
 // board/ is cached non-fatally on install when reachable (so public visitors behind Cloudflare Access never fail SW install).
-const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png', ...officers.map(o => o.photo).filter(Boolean)];
+const core = ['./', 'index.html', 'APWA_Northern_Nevada_QR.png', 'Sponsor_QR_NorthernBranch.png', 'Register_QR_NorthernBranch.png', 'assets/logo.png', 'assets/icon-180.png', 'assets/icon-board-180.png', ...officers.map(o => o.photo).filter(Boolean), ...officers.map(o => 'contacts/' + o.slug + '.vcf')];
 // The images are served cache-first, so their contents go into the version too: a new QR or logo reaches returning visitors.
 const hash = crypto.createHash('sha256').update(page).update(boardPage).update(read('build/sw.template.js'));
 for (const f of core) if (f !== './' && f !== 'index.html' && fs.existsSync(path.join(ROOT, f))) hash.update(fs.readFileSync(path.join(ROOT, f)));

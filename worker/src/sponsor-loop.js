@@ -9,7 +9,7 @@ import {
 import { makeSponsorInvoice, savedInvoice } from './invoice.js';
 import { resolveSendEmail } from './public-forms.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { attachSquarePdf, resolveEventsAndVariations, squareFetch } from './square.js';
 import { forgetStats } from './stats.js';
 import {
@@ -20,6 +20,7 @@ import {
   isPngBytes,
   jsonResponse,
   normalizeEmail,
+  sha256Hex,
   utf8Decode,
   utf8Encode,
 } from './utils.js';
@@ -151,7 +152,7 @@ async function resolveSquareLocationId(env, deps) {
   return firstId;
 }
 
-async function findOrCreateSquareCustomer(env, { email, company, contact, phone, sponsorId }, deps) {
+async function findOrCreateSquareCustomer(env, { email, company, contact, phone, sponsorId, idempotencyKey }, deps) {
   const searchRes = await squareFetch(
     env,
     '/customers/search',
@@ -172,7 +173,7 @@ async function findOrCreateSquareCustomer(env, { email, company, contact, phone,
     env,
     '/customers',
     {
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: idempotencyKey,
       company_name: company || undefined,
       given_name: given || undefined,
       family_name: family || undefined,
@@ -235,7 +236,7 @@ function invoiceDescription(env, { sponsorId, luncheon }) {
   ].join('\n');
 }
 
-async function createAndPublishSquareInvoice(env, {
+export async function createAndPublishSquareInvoice(env, {
   sponsorId,
   company,
   contact,
@@ -245,53 +246,61 @@ async function createAndPublishSquareInvoice(env, {
   amountDollars,
   dueDate,
   invoice = null,
+  day,
 }, deps) {
+  // The same request on the same day gets the same key, so a retry or a second click returns the first invoice.
+  // attempt goes up when that first invoice was cancelled in Square, so a new one is made.
+  let attempt = 1;
+  const idemKey = async (kind, body) => (await sha256Hex(JSON.stringify([kind, sponsorId, day, body, ...(attempt > 1 ? [attempt] : [])]))).slice(0, 40);
   const locationId = await resolveSquareLocationId(env, deps);
   const customerId = await findOrCreateSquareCustomer(
     env,
-    { email, company, contact, phone, sponsorId },
+    { email, company, contact, phone, sponsorId, idempotencyKey: await idemKey('customer', email) },
     deps,
   );
 
   const amountCents = Math.round(amountDollars * 100);
-  const orderRes = await squareFetch(
-    env,
-    '/orders',
-    {
-      idempotency_key: crypto.randomUUID(),
-      order: {
-        location_id: locationId,
-        customer_id: customerId,
-        reference_id: sponsorId,
-        metadata: {
-          apwa_sponsor_id: sponsorId,
-          apwa_kind: 'sponsor_invoice',
-        },
-        line_items: [
-          {
-            name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
-            quantity: '1',
-            base_price_money: {
-              amount: amountCents,
-              currency: 'USD',
-            },
+  const createOrder = async () => {
+    const orderRes = await squareFetch(
+      env,
+      '/orders',
+      {
+        idempotency_key: await idemKey('order', [amountCents, luncheon]),
+        order: {
+          location_id: locationId,
+          customer_id: customerId,
+          reference_id: sponsorId,
+          metadata: {
+            apwa_sponsor_id: sponsorId,
+            apwa_kind: 'sponsor_invoice',
           },
-        ],
+          line_items: [
+            {
+              name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
+              quantity: '1',
+              base_price_money: {
+                amount: amountCents,
+                currency: 'USD',
+              },
+            },
+          ],
+        },
       },
-    },
-    deps,
-  );
+      deps,
+    );
 
-  const orderId = orderRes?.order?.id;
-  if (!orderId) {
-    throw new Error('Square order creation returned no id');
-  }
+    const orderId = orderRes?.order?.id;
+    if (!orderId) {
+      throw new Error('Square order creation returned no id');
+    }
+    return orderId;
+  };
 
-  const create = (number) => squareFetch(
+  const create = async (number, orderId) => squareFetch(
     env,
     '/invoices',
     {
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: await idemKey('invoice', [orderId, number, dueDate]),
       invoice: {
         ...(number ? { invoice_number: number } : {}),
         location_id: locationId,
@@ -319,27 +328,36 @@ async function createAndPublishSquareInvoice(env, {
     deps,
   );
   // Square refuses a number it has seen before (a sponsor invoiced again): add -2, -3, then let Square pick its own.
-  let invRes;
-  for (const number of invoice ? [invoice.number, `${invoice.number}-2`, `${invoice.number}-3`, ''] : ['']) {
-    try {
-      invRes = await create(number);
-      break;
-    } catch (err) {
-      if (!number || !/returned 4(00|09)\b/.test(err?.message)) throw err;
+  const createInvoice = async (orderId) => {
+    for (const number of invoice ? [invoice.number, `${invoice.number}-2`, `${invoice.number}-3`, ''] : ['']) {
+      try {
+        const draft = (await create(number, orderId))?.invoice;
+        if (!draft?.id) throw new Error('Square invoice creation returned no id');
+        return draft;
+      } catch (err) {
+        if (!number || !/returned 4(00|09)\b/.test(err?.message)) throw err;
+      }
     }
-  }
+  };
 
-  const draftInvoice = invRes?.invoice;
-  if (!draftInvoice?.id) {
-    throw new Error('Square invoice creation returned no id');
+  let orderId;
+  let draftInvoice;
+  for (; attempt <= 5; attempt++) {
+    orderId = await createOrder();
+    draftInvoice = await createInvoice(orderId);
+    // Square answers a repeated request with its first answer, even if that invoice was cancelled since: look at it now.
+    const now = await squareFetch(env, `/invoices/${encodeURIComponent(draftInvoice.id)}`, null, deps).catch(() => null);
+    if (now?.invoice?.status !== 'CANCELED') break;
+    draftInvoice = null;
   }
+  if (!draftInvoice) throw new Error('The Square invoices for this sponsor made today were all cancelled. Try again tomorrow.');
 
   const pubRes = await squareFetch(
     env,
     `/invoices/${encodeURIComponent(draftInvoice.id)}/publish`,
     {
       version: draftInvoice.version ?? 0,
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: await idemKey('publish', draftInvoice.id),
     },
     deps,
   );
@@ -420,10 +438,8 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     return jsonResponse({ ok: false, error: 'square_unconfigured' }, 503, BOARD_HEADERS);
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const rows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, deps);
 
   let matchedRow = null;
   for (let i = 1; i < rows.length; i++) {
@@ -451,9 +467,13 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   const luncheon = stripQuote(matchedRow[SP_C.Luncheon]).trim();
   const eventId = stripQuote(matchedRow[SP_C['Event ID']]).trim();
   const existingSponsorId = stripQuote(matchedRow[SP_C['Sponsor ID']]).trim();
-  const resolvedSponsorId = existingSponsorId || `SP-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  // Made from the row, so trying again after a failure uses the same ID (and the same Square invoice).
+  const resolvedSponsorId = existingSponsorId || `SP-${(await sha256Hex(sponsorRowKey(matchedRow))).slice(0, 8)}`;
   const resolvedRowKey = rowKey || sponsorRowKey(matchedRow);
 
+  if (paymentMethod === 'square' && stripQuote(matchedRow[SP_C['Invoice ID']]).trim()) {
+    return jsonResponse({ ok: false, error: 'already_invoiced' }, 409, BOARD_HEADERS);
+  }
   if (paymentMethod === 'square' && !email) {
     return jsonResponse({ ok: false, error: 'Missing sponsor email for Square invoice' }, 400, BOARD_HEADERS);
   }
@@ -498,6 +518,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
           amountDollars: amount,
           dueDate,
           invoice,
+          day: pacific(new Date(nowMs)),
         },
         deps,
       );

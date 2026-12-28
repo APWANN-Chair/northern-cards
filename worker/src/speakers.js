@@ -7,7 +7,7 @@ import {
 import { enforceEmailRateLimit, enforcePublicGuards, resolveSendEmail } from './public-forms.js';
 import { createGmailDrafter } from './gmail.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { findLuncheon, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations, setSquarePicture, squareFetch } from './square.js';
 import {
@@ -123,8 +123,7 @@ async function eventFinder(speakers, env, deps) {
  */
 export async function moveSpeakersToEvents(events, env, deps = {}) {
   if (!sheetIds(env).speakers) return [];
-  const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const rows = await readTab(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, deps);
   const moved = [];
   for (const sp of rows.slice(1).map(rowToSpeaker)) {
     const event = /^m\d{6}$/.test(sp.eventId) ? findLuncheon(events, sp.eventId) : null;
@@ -137,8 +136,7 @@ export async function moveSpeakersToEvents(events, env, deps = {}) {
 
 /** Every speaker on the Speakers Sheet. Throws when it cannot be read. */
 export async function listSpeakers(env, deps = {}) {
-  const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs });
+  const rows = await readTab(env, sheetIds(env).speakers, `${SHEET_SPEAKERS}!A:U`, deps);
   return rows.slice(1).map(rowToSpeaker);
 }
 
@@ -309,10 +307,8 @@ export async function handleGetBoardSpeakers(env, deps = {}) {
     return jsonResponse({ ok: false, error: 'speakers_unconfigured' }, 503, BOARD_HEADERS);
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
 
-  const spkRows = await sheets.getValues(env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, opts).catch(() => []);
+  const spkRows = await readTab(env, ids.speakers, `${SHEET_SPEAKERS}!A:U`, deps);
 
   const speakers = [];
   for (let i = 1; i < spkRows.length; i++) {

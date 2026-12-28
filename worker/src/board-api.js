@@ -29,6 +29,8 @@ import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
+import { isCurrentOfficer } from './officers.js';
+import { readTab } from './sheets.js';
 import {
   handleGetBoardSpeakerHeadshot,
   handleGetBoardSpeakers,
@@ -109,8 +111,6 @@ function rowsToChecks(ckRows, filterEventId) {
 
 async function handleGetAttendees(url, env, deps) {
   const eventId = url.searchParams.get('eventId') || '';
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
 
   if (env?.APWA_KV && eventId) {
@@ -121,7 +121,7 @@ async function handleGetAttendees(url, env, deps) {
     if (roster) {
       let resolvedChecks = checks;
       if (!resolvedChecks) {
-        const ckRows = await sheets.getValues(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts).catch(() => []);
+        const ckRows = await readTab(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, deps);
         resolvedChecks = rowsToChecks(ckRows, eventId);
       }
       return boardJson({
@@ -136,15 +136,19 @@ async function handleGetAttendees(url, env, deps) {
   }
 
   const [roRows, ckRows] = await Promise.all([
-    sheets.getValues(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts).catch(() => []),
-    sheets.getValues(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, opts).catch(() => []),
+    readTab(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, deps),
+    readTab(env, ids.checkin, `${SHEET_CHECKINS}!A:H`, deps),
   ]);
   const events = rowsToAttendees(roRows, eventId);
   const targetEventId = eventId || events[0]?.id || '';
   const checks = targetEventId ? rowsToChecks(ckRows, targetEventId) : {};
 
+  // When the registrations last came in from Square (the hourly job, worker/src/square.js).
+  const synced = await env?.APWA_KV?.get('reconcile:last', 'json').catch(() => null);
+
   return boardJson({
     ok: true,
+    squareAt: synced?.at || '',
     eventId: targetEventId,
     events,
     rows: events[0]?.rows || [],
@@ -201,10 +205,8 @@ async function sponsorLogoLink(r, env, deps) {
 }
 
 async function handleGetSponsors(env, deps) {
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const rows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, deps);
 
   const sponsors = [];
   for (let i = 1; i < rows.length; i++) {
@@ -249,8 +251,7 @@ async function handlePostSponsorDraft(request, env, deps) {
   const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
   if (!draftEmail) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
 
-  const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).sponsors, `${SHEET_SPONSORS}!A:N`, { fetchImpl: deps.fetchImpl });
+  const rows = await readTab(env, sheetIds(env).sponsors, `${SHEET_SPONSORS}!A:N`, deps);
   const r = rows.find((x, i) => i > 0 && sponsorRowKey(x) === key);
   const to = normalizeEmail(stripQuote(r?.[SP_C.Email]));
   if (!to) return boardJson({ ok: false, error: r ? 'no_email' : 'missing' }, r ? 400 : 404);
@@ -373,8 +374,7 @@ async function handlePostFeedbackDraft(request, env, deps) {
   const draftEmail = deps.draftEmail || createGmailDrafter(env, deps);
   if (!draftEmail) return boardJson({ ok: false, error: 'draft_unconfigured' }, 503);
 
-  const sheets = deps.sheets || defaultSheets;
-  const rows = await sheets.getValues(env, sheetIds(env).checkin, `${SHEET_FEEDBACK}!A:I`, { fetchImpl: deps.fetchImpl });
+  const rows = await readTab(env, sheetIds(env).checkin, `${SHEET_FEEDBACK}!A:I`, deps);
   for (const r of rows.slice(1)) {
     const to = normalizeEmail(stripQuote(r[8]));
     if (!to || (await feedbackKey(r)) !== key) continue;
@@ -389,10 +389,8 @@ async function handlePostFeedbackDraft(request, env, deps) {
 }
 
 async function handleGetFeedback(env, deps) {
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, opts).catch(() => []);
+  const rows = await readTab(env, ids.checkin, `${SHEET_FEEDBACK}!A:I`, deps);
 
   const byId = new Map();
   for (let i = 1; i < rows.length; i++) {
@@ -520,6 +518,7 @@ async function handlePostHeadcountSent(request, auth, env, deps) {
     eventName: body.eventName,
     eventDate: body.eventDate,
     headcountDueAt: body.headcountDueAt,
+    sentTotal: Number.isInteger(body.sentTotal) && body.sentTotal >= 0 ? body.sentTotal : undefined,
   });
   return boardJson(res, res.ok === false ? (res.status || 400) : 200);
 }
@@ -765,6 +764,7 @@ async function handlePostEmailPreview(request, env, deps) {
   try {
     recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
   } catch (err) {
+    if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
   }
 
@@ -801,6 +801,7 @@ async function handlePostEmailDraft(request, env, deps) {
   try {
     recipients = await resolveAudience(audience, body.eventId || '', env, deps);
   } catch (err) {
+    if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
   }
   if (!recipients.length) return boardJson({ ok: false, error: 'No recipients match this audience' }, 400);
@@ -921,6 +922,7 @@ async function handlePostEmailSend(request, auth, env, deps) {
   try {
     recipients = await resolveAudience(audience, body?.eventId || '', env, deps);
   } catch (err) {
+    if (err?.sheetsRead) throw err;
     return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
   }
 
@@ -1037,6 +1039,7 @@ async function handlePostHeadcountSend(request, auth, env, deps) {
     eventName: body.eventName,
     eventDate: body.eventDate,
     headcountDueAt: body.headcountDueAt,
+    sentTotal: hc.finalTotal,
   });
 
   if (sentRes.ok === false) {
@@ -1087,6 +1090,16 @@ async function handleStats(request, url, env, deps) {
 }
 
 export async function handleBoardApi(request, env, ctx, deps = {}) {
+  try {
+    return await routeBoardApi(request, env, ctx, deps);
+  } catch (err) {
+    if (!err?.sheetsRead) throw err;
+    console.error('Google Sheets not read:', err.message);
+    return boardJson({ ok: false, error: 'Google Sheets could not be read. Try again in a minute.', code: 'sheets_read' }, 502);
+  }
+}
+
+async function routeBoardApi(request, env, ctx, deps) {
   // Browsers always send Origin with a change, so another website cannot use an officer's sign-in to make one.
   const origin = request.headers.get('Origin');
   if (request.method !== 'GET' && request.method !== 'HEAD' && origin !== null && origin !== new URL(request.url).origin) {
@@ -1098,6 +1111,9 @@ export async function handleBoardApi(request, env, ctx, deps = {}) {
   });
   if (!auth.ok) {
     return boardJson({ ok: false, error: auth.error || 'Unauthorized' }, 401);
+  }
+  if (!(await isCurrentOfficer(auth.email, env, deps))) {
+    return boardJson({ ok: false, error: `${auth.email} is not on the officer list. Ask the branch chair to add it to officers.yml.`, code: 'not_an_officer' }, 403);
   }
 
   const url = new URL(request.url);

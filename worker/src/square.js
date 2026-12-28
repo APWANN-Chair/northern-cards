@@ -182,7 +182,9 @@ export async function squareFetch(env, path, body, deps = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const code = data?.errors?.[0]?.code || '';
-    throw new Error(`Square ${path.split('?')[0]} returned ${res.status}${code ? ` ${code}` : ''}`);
+    const err = new Error(`Square ${path.split('?')[0]} returned ${res.status}${code ? ` ${code}` : ''}`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -219,67 +221,93 @@ export async function attachSquarePdf(env, invoiceId, { filename, data, descript
   if (!res.ok) throw new Error(`Square attachment returned ${res.status}`);
 }
 
+/** The luncheons listed on the site, or null when the list cannot be read. */
+async function fetchListedEvents(env, fetchImpl) {
+  if (typeof fetchImpl !== 'function') return null;
+  try {
+    const res = await fetchImpl(env?.EVENTS_JSON_URL || DEFAULT_EVENTS_JSON_URL, { headers: { Accept: 'application/json' } });
+    if (!res?.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data?.events;
+    if (!Array.isArray(list)) return null;
+    return list
+      .filter((e) => e && e.id)
+      .map((e) => ({ id: e.id, name: e.name || '', when: e.when || '', start: e.start || '', end: e.end || '' }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The luncheons to sync and their ticket types. The site's list leads, so a new luncheon is picked up. The KV copy is for when it
+ * cannot be read, and keeps a luncheon hidden in Square (to close registration) syncing until it is over.
+ * noTickets: luncheons whose ticket types are not known, such as a deleted item. Their attendees must be left as they are.
+ */
 export async function resolveEventsAndVariations(env, deps = {}) {
   let events = deps.events;
-  if (events === undefined && env?.APWA_KV) {
-    const cached = await env.APWA_KV.get('roster:events', 'json').catch(() => null);
-    if (Array.isArray(cached) && cached.length) events = cached;
-  }
+  const hidden = new Set();
+  const saveList = async () => {
+    const text = JSON.stringify(events);
+    if (await env.APWA_KV.get('roster:events').catch(() => null) !== text) await env.APWA_KV.put('roster:events', text);
+  };
   if (events === undefined) {
-    const eventsUrl = env?.EVENTS_JSON_URL || DEFAULT_EVENTS_JSON_URL;
-    const fetchImpl = deps.fetchImpl || globalThis.fetch;
-    if (typeof fetchImpl === 'function') {
-      try {
-        const res = await fetchImpl(eventsUrl, { headers: { Accept: 'application/json' } });
-        if (res && res.ok) {
-          const data = await res.json().catch(() => null);
-          const list = Array.isArray(data) ? data : (Array.isArray(data?.events) ? data.events : []);
-          const seeded = list
-            .filter((e) => e && e.id)
-            .map((e) => ({
-              id: e.id,
-              name: e.name || '',
-              when: e.when || '',
-              start: e.start || '',
-              end: e.end || '',
-            }));
-          if (seeded.length > 0) {
-            events = seeded;
-            if (env?.APWA_KV) {
-              await env.APWA_KV.put('roster:events', JSON.stringify(seeded));
-            }
-          }
+    events = await fetchListedEvents(env, deps.fetchImpl || globalThis.fetch);
+    const cached = env?.APWA_KV ? await env.APWA_KV.get('roster:events', 'json').catch(() => null) : null;
+    if (!events) {
+      events = Array.isArray(cached) ? cached : [];
+    } else if (env?.APWA_KV) {
+      const onSite = new Set(events.map((ev) => ev.id));
+      for (const ev of Array.isArray(cached) ? cached : []) {
+        if (ev?.id && !onSite.has(ev.id) && Date.parse(ev.end) > Date.now() - 86400e3) {
+          hidden.add(ev.id);
+          events.push(ev);
         }
-      } catch {
-        // Fall back to empty events if events.json is unreachable.
       }
+      if (hidden.size) events.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      if (events.length) await saveList();
     }
   }
   events = events || [];
 
   if (deps.eventVariationMap) {
-    return { events, eventVariationMap: deps.eventVariationMap };
+    return { events, eventVariationMap: deps.eventVariationMap, noTickets: new Set() };
   }
 
   const map = new Map();
+  const listed = new Set(events.map((ev) => ev.id));
   if (env?.APWA_KV) {
     const cachedMap = await env.APWA_KV.get('square:variation_map', 'json').catch(() => null);
     if (cachedMap && typeof cachedMap === 'object') {
-      for (const [k, v] of Object.entries(cachedMap)) map.set(k, v);
+      for (const [k, v] of Object.entries(cachedMap)) if (listed.has(v)) map.set(k, v);
     }
   }
-  if (map.size === 0 && events.length && env?.SQUARE_TOKEN) {
-    for (const ev of events) {
-      const obj = (await squareFetch(env, `/catalog/object/${encodeURIComponent(ev.id)}`, null, deps)).object;
+  const known = new Set(map.values());
+  const unknown = events.filter((ev) => !known.has(ev.id));
+  if (unknown.length && env?.SQUARE_TOKEN) {
+    const cachedCount = map.size;
+    for (const ev of unknown) {
+      let obj;
+      try {
+        obj = (await squareFetch(env, `/catalog/object/${encodeURIComponent(ev.id)}`, null, deps)).object;
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        console.warn(`Luncheon ${ev.id} is not in Square any more; skipped`);
+        if (hidden.has(ev.id)) {   // gone from the site and from Square
+          events = events.filter((x) => x !== ev);
+          await saveList();
+        }
+        continue;
+      }
       for (const v of obj?.item_data?.variations || []) {
         map.set(v.id, ev.id);
       }
     }
-    if (env?.APWA_KV && map.size > 0) {
+    if (env?.APWA_KV && map.size > cachedCount) {
       await env.APWA_KV.put('square:variation_map', JSON.stringify(Object.fromEntries(map)), { expirationTtl: 3600 });
     }
   }
-  return { events, eventVariationMap: map };
+  const mapped = new Set(map.values());
+  return { events, eventVariationMap: map, noTickets: new Set(events.map((ev) => ev.id).filter((id) => !mapped.has(id))) };
 }
 
 export async function orderToEventSeats(order, eventVariationMap, env, deps = {}, caches = {}) {
@@ -430,6 +458,17 @@ function extractInvoicePaidAmount(invoice) {
   return cents > 0 ? Number((cents / 100).toFixed(2)) : undefined;
 }
 
+/** callRosterLock answers { ok: false } instead of throwing; here that must count as a failure, so the change is tried again. */
+async function saveOrThrow(env, op, payload, deps) {
+  const res = await callRosterLock(env, op, payload, deps);
+  if (res?.ok === false) {
+    const err = new Error(`${op} not saved: ${res.error || 'unknown error'}`);
+    err.code = res.error;
+    throw err;
+  }
+  return res;
+}
+
 export async function processSquareEvent(payload, env, deps = {}) {
   const meta = extractWebhookMeta(payload);
   const dirtyKey = meta.resourceId ? `sq:dirty:${meta.resourceType}:${meta.resourceId}` : '';
@@ -444,13 +483,15 @@ export async function processSquareEvent(payload, env, deps = {}) {
       const sponsorId = extractSponsorIdFromInvoice(invoice);
       const amount = extractInvoicePaidAmount(invoice);
       const paidDate = new Date().toISOString().slice(0, 10);
-      await callRosterLock(env, 'sponsor-status', {
+      await saveOrThrow(env, 'sponsor-status', {
         sponsorId: sponsorId || invoiceId,
         invoiceId,
         status: 'Paid',
         amount,
         noteAppend: `Square Invoice paid ${paidDate}`,
-      }, deps);
+      }, deps).catch((err) => {
+        if (err.code !== 'missing') throw err;   // an invoice for something else, or a sponsor since deleted
+      });
     } else if (
       meta.type.startsWith('order.')
       || meta.type.startsWith('refund.')
@@ -474,13 +515,14 @@ export async function processSquareEvent(payload, env, deps = {}) {
       const order = orderRes.order;
       if (!order) return { ok: true, skipped: 'missing-order' };
 
-      const { events, eventVariationMap } = await resolveEventsAndVariations(env, deps);
+      const { events, eventVariationMap, noTickets } = await resolveEventsAndVariations(env, deps);
       const seatsByEvent = await orderToEventSeats(order, eventVariationMap, env, deps);
       const orderPrefix = `${String(order.id).slice(-8)}-`;
 
       // Update affected events (including removing rows if an order was canceled/fully returned).
       const touchedEvents = [];
       for (const ev of events) {
+        if (noTickets.has(ev.id)) continue;
         const newOrderRows = seatsByEvent.get(ev.id) || [];
         const cachedRoster = env?.APWA_KV
           ? await env.APWA_KV.get(`roster:${ev.id}`, 'json').catch(() => null)
@@ -506,7 +548,7 @@ export async function processSquareEvent(payload, env, deps = {}) {
       }
 
       if (touchedEvents.length > 0) {
-        await callRosterLock(env, 'roster-upsert', { events: touchedEvents, orderPrefix }, deps);
+        await saveOrThrow(env, 'roster-upsert', { events: touchedEvents, orderPrefix }, deps);
       }
     }
 
@@ -615,7 +657,7 @@ export async function handleSquareWebhook(request, env, ctx, deps = {}) {
  * and invoice-backed orders, heals missed/partial webhook writes, and replays dirty invoice updates.
  */
 export async function reconcileSquare(env, deps = {}) {
-  const { events, eventVariationMap } = await resolveEventsAndVariations(env, deps);
+  const { events, eventVariationMap, noTickets } = await resolveEventsAndVariations(env, deps);
   const locationsRes = await squareFetch(env, '/locations', null, deps);
   const locationIds = (locationsRes.locations || []).map((l) => l.id).filter(Boolean);
   if (!locationIds.length) {
@@ -663,13 +705,13 @@ export async function reconcileSquare(env, deps = {}) {
     }
   }
 
-  const eventPayloads = events.map((ev) => ({
+  const eventPayloads = events.filter((ev) => !noTickets.has(ev.id)).map((ev) => ({
     ...ev,
     rows: rowsByEvent.get(ev.id) || [],
   }));
 
   if (eventPayloads.length > 0) {
-    await callRosterLock(env, 'roster-upsert', { events: eventPayloads }, deps);
+    await saveOrThrow(env, 'roster-upsert', { events: eventPayloads }, deps);
   }
 
   // Heal any dirty records recorded from partial webhook failures.
@@ -680,8 +722,10 @@ export async function reconcileSquare(env, deps = {}) {
       if (key.name.startsWith('sq:dirty:invoice:')) {
         const rec = await env.APWA_KV.get(key.name, 'json').catch(() => null);
         if (rec?.payload) {
-          await processSquareEvent(rec.payload, env, deps);
-          healedDirty++;
+          await processSquareEvent(rec.payload, env, deps).then(
+            () => { healedDirty++; },
+            (err) => console.error(`${key.name} still not saved:`, err?.message || err),   // kept for the next hour
+          );
         }
       } else {
         await env.APWA_KV.delete(key.name);

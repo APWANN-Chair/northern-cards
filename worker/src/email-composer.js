@@ -5,14 +5,14 @@ import {
   sheetIds,
 } from './constants.js';
 import { getHeadcount } from './headcount.js';
-import * as defaultSheets from './sheets.js';
+import { DEFAULT_OFFICERS_YML_URL, parseOfficersYaml } from './officers.js';
+import { readTab } from './sheets.js';
 import { decodeBase64Image, isJpegBytes, isPngBytes, normalizeEmail } from './utils.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
 const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 const DEFAULT_JOBS_ORIGIN = 'https://apwann-chair.github.io/apwa-nn-jobs-board';
-const DEFAULT_OFFICERS_YML_URL = 'https://apwann-chair.github.io/northern-cards/officers.yml';
 const PAID_SPONSOR_STATUSES = new Set(['paid', 'thanked']);
 const ALLOWED_EMAIL_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 'u',
@@ -197,48 +197,6 @@ function textToHtmlParagraphs(text) {
     .join('\n');
 }
 
-function unquoteYamlScalar(raw) {
-  let val = String(raw || '').trim();
-  if (!val) return '';
-  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-    return val.slice(1, -1).trim();
-  }
-  const commentIdx = val.indexOf(' #');
-  if (commentIdx >= 0) val = val.slice(0, commentIdx).trim();
-  return val;
-}
-
-function parseOfficersYaml(yamlText) {
-  const lines = String(yamlText || '').split(/\r?\n/);
-  let inOfficers = false;
-  let current = null;
-  const officers = [];
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    if (!inOfficers) {
-      if (/^officers\s*:/.test(trimmed)) inOfficers = true;
-      continue;
-    }
-    if (/^[a-zA-Z_][a-zA-Z0-9_]*\s*:/.test(rawLine)) break;
-    if (/^\s*-\s+/.test(rawLine)) {
-      if (current) officers.push(current);
-      current = {};
-      const rest = rawLine.replace(/^\s*-\s+/, '');
-      const kv = /^([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rest);
-      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
-      continue;
-    }
-    if (current) {
-      const kv = /^\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*(.*)$/.exec(rawLine);
-      if (kv) current[kv[1]] = unquoteYamlScalar(kv[2]);
-    }
-  }
-  if (current) officers.push(current);
-  return officers;
-}
-
 async function fetchJsonSafe(url, fetchImpl) {
   if (!url || typeof fetchImpl !== 'function') return null;
   try {
@@ -263,10 +221,8 @@ async function loadMembers(env, deps = {}) {
     return out;
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []);
+  const rows = await readTab(env, ids.members, `${SHEET_MEMBERS}!A:B`, deps);
 
   const seen = new Set();
   const out = [];
@@ -512,13 +468,11 @@ export async function assembleNewsletter(
   const upcomingEvent = mergedEvents.find((ev) => !eventIsPast(ev, nowMs)) || null;
   const lastEvent = mergedEvents.filter((ev) => eventIsPast(ev, nowMs)).pop() || null;
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl };
   const ids = sheetIds(env);
-  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const spRows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, { ...deps, fetchImpl }).catch(() => null);
 
   const paidSponsors = [];
-  for (let i = 1; i < spRows.length; i++) {
+  for (let i = 1; i < (spRows?.length || 0); i++) {
     const r = spRows[i];
     const company = stripQuote(r[SP_C.Company]).trim();
     const status = stripQuote(r[SP_C.Status]).trim().toLowerCase();
@@ -538,6 +492,7 @@ export async function assembleNewsletter(
   const lastLuncheonSponsors = paidSponsors.filter((s) => lastIds.includes(s.eventId));
 
   const notes = [];
+  if (!spRows) notes.push('The sponsor list could not be read, so nobody is thanked. Preview again in a minute.');
   const allJobs = Array.isArray(rawJobs) ? rawJobs : (Array.isArray(rawJobs?.jobs) ? rawJobs.jobs : null);
   if (includeJobs !== false && !allJobs) notes.push('The jobs list could not be loaded, so jobs are left out.');
   const { seen } = allJobs ? await announcedJobs(env, nowMs) : { seen: new Set() };

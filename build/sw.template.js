@@ -56,7 +56,12 @@ self.addEventListener('fetch', e => {
     if (isUncacheable(u.pathname)) return;
     if (isBoardData(u.pathname)) {
       // Data files (the attendee list and board API): newest when online, last saved copy when offline.
-      e.respondWith(fetch(r).then(res => put(r, res)).catch(() => caches.match(r, { ignoreSearch: true })));
+      // The same address first: the check-in poll for one luncheon is newer than the list saved when the page opened.
+      // Marked, so the page can say it is a saved copy.
+      e.respondWith(fetch(r).then(res => put(r, res)).catch(async () => {
+        const m = await caches.match(r) || await caches.match(r, { ignoreSearch: true });
+        return m && new Response(m.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Saved-Copy': '1' } });
+      }));
       return;
     }
     if (r.mode === 'navigate' || u.pathname.endsWith('/') || u.pathname.endsWith('.html')) {

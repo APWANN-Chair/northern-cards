@@ -327,32 +327,45 @@ function lsRequest_(b, kind) {
   if (kind === 'Leave' && !member) return { ok: true };              // same answer as for a member: the page does not reveal who is on the list
   const su = lsSignups_(), v = su.getDataRange().getValues();
   for (let i = v.length - 1; i >= 1; i--) {
-    if (lsEmail_(v[i][SU_C.Email]) !== email || ['Pending', 'Already'].indexOf(v[i][SU_C.Status]) < 0) continue;
+    // The same kind only: someone who joined by mistake can ask to leave right away.
+    if (lsEmail_(v[i][SU_C.Email]) !== email || v[i][SU_C.Request] !== kind || ['Pending', 'Already'].indexOf(v[i][SU_C.Status]) < 0) continue;
     if (lsRecent_(v[i][SU_C.Requested], LS_RESEND_MIN)) return { ok: true };   // an email went out minutes ago
   }
   if (!lsMailOk_()) return { ok: false, error: 'busy' };
   // Already a member: the page gives the usual answer (it must not reveal who is on the list); the address is told by email.
   if (kind === 'Join' && member) {
     su.appendRow([email, name, org, kind, 'Already', new Date(), new Date(), '']);
-    lsMail_(email, 'You are already on the APWA Northern Nevada Branch listserv',
+    return lsSend_(su, email, 'You are already on the APWA Northern Nevada Branch listserv',
       ['Hello ' + name.replace(/^'/, '') + ',', 'Someone (probably you) asked to add this address to the APWA Northern Nevada Branch listserv. It is already on the list, so nothing changed and you will keep getting branch emails here.',
         'Not getting them? Check your spam folder. To stop them, use Leave the listserv: ' + LS_PAGE + '?leave'], null, '');
-    return { ok: true };
   }
+  const token = lsToken_();
+  su.appendRow([email, name, org, kind, 'Pending', new Date(), '', token]);
+  const sent = kind === 'Join' ? lsSend_(su, email, 'Confirm: join the APWA Northern Nevada Branch listserv',
+    ['Hello ' + name.replace(/^'/, '') + ',', 'Please confirm that you want to receive APWA Northern Nevada Branch updates, announcements and events at this address. The link works for ' + LS_LINK_DAYS + ' days.'],
+    LS_PAGE + '?confirm=' + token, 'Yes, add me to the listserv')
+    : lsSend_(su, email, 'Confirm: leave the APWA Northern Nevada Branch listserv',
+    ['Hello,', 'Please confirm that you want to stop receiving APWA Northern Nevada Branch listserv emails at this address. The link works for ' + LS_LINK_DAYS + ' days.'],
+    LS_PAGE + '?bye=' + token, 'Yes, remove me');
+  if (!sent.ok) return sent;
   // An older pending request for this address stops working; only the newest link counts.
   for (let i = 1; i < v.length; i++) if (lsEmail_(v[i][SU_C.Email]) === email && v[i][SU_C.Status] === 'Pending') {
     su.getRange(i + 1, SU_C.Status + 1, 1, 1).setValues([['Replaced']]);
     su.getRange(i + 1, SU_C.Token + 1, 1, 1).setValues([['']]);
   }
-  const token = lsToken_();
-  su.appendRow([email, name, org, kind, 'Pending', new Date(), '', token]);
-  if (kind === 'Join') lsMail_(email, 'Confirm: join the APWA Northern Nevada Branch listserv',
-    ['Hello ' + name.replace(/^'/, '') + ',', 'Please confirm that you want to receive APWA Northern Nevada Branch updates, announcements and events at this address. The link works for ' + LS_LINK_DAYS + ' days.'],
-    LS_PAGE + '?confirm=' + token, 'Yes, add me to the listserv');
-  else lsMail_(email, 'Confirm: leave the APWA Northern Nevada Branch listserv',
-    ['Hello,', 'Please confirm that you want to stop receiving APWA Northern Nevada Branch listserv emails at this address. The link works for ' + LS_LINK_DAYS + ' days.'],
-    LS_PAGE + '?bye=' + token, 'Yes, remove me');
-  return { ok: true };
+  return sent;
+}
+// Sends the email for the request just added as the last row. When Gmail refuses it, the row says so and the page asks the
+// person to try again; that row does not count for the LS_RESEND_MIN wait.
+function lsSend_(su, to, subject, lines, link, button) {
+  try { lsMail_(to, subject, lines, link, button); return { ok: true }; }
+  catch (e) {
+    console.warn('listserv: the email could not be sent: ' + (e && e.message));
+    const r = su.getLastRow();
+    su.getRange(r, SU_C.Status + 1, 1, 1).setValues([['Email failed']]);
+    su.getRange(r, SU_C.Token + 1, 1, 1).setValues([['']]);
+    return { ok: false, error: 'mail' };
+  }
 }
 
 // The emailed link was clicked: add to or remove from Members.
@@ -515,23 +528,43 @@ function spInquire_(b) {
   const lunch = picks.map(function (x) { return x.name; }).filter(String).join('; ');
   const msg = lsClean_(b.message, 1000);
   const sh = spSheet_(), v = sh.getDataRange().getValues();
-  for (let i = v.length - 1; i >= 1; i--) {
-    if (lsEmail_(v[i][SP_C.Email]) === email && lsRecent_(v[i][SP_C.Received], LS_RESEND_MIN)) return { ok: true };   // a double tap
-  }
+  const plain = function (s) { return String(s == null ? '' : s).replace(/^'/, ''); };   // Sheets returns text without its apostrophe
+  // What this address sent in the last minutes: the same again is a double tap; anything else is a correction or an addition.
+  const recent = [];
+  for (let i = 1; i < v.length; i++) if (lsEmail_(v[i][SP_C.Email]) === email && lsRecent_(v[i][SP_C.Received], LS_RESEND_MIN)) recent.push({ row: i + 1, v: v[i] });
+  const at = function (r, h) { return plain(r.v[SP_C[h]]); };
+  const same = function (x) {
+    return recent.some(function (r) {
+      return at(r, 'Event ID') === x.id && at(r, 'Company') === plain(company) && at(r, 'Contact') === plain(name) && at(r, 'Phone') === plain(phone) && at(r, 'Notes') === plain(msg);
+    });
+  };
+  if (picks.every(same)) return { ok: true };
   if (!mailOk_('SP_MAILS_', SP_DAILY_MAX)) return { ok: false, error: 'busy' };
+  const rows = [];
   picks.forEach(function (x) {
+    const old = recent.filter(function (r) { return at(r, 'Event ID') === x.id && at(r, 'Status') === 'Inquiry' && !at(r, 'Invoice ID'); })[0];
+    if (old) {   // the same luncheon, not acted on yet: correct that row
+      sh.getRange(old.row, SP_C.Company + 1, 1, 4).setValues([[company, name, email, phone]]);
+      sh.getRange(old.row, SP_C.Notes + 1, 1, 1).setValues([[msg]]);
+      rows.push(old.row);
+      return;
+    }
     const row = SP_HEAD.map(function () { return ''; });
     row[SP_C.Received] = new Date(); row[SP_C.Company] = company; row[SP_C.Contact] = name; row[SP_C.Email] = email;
     row[SP_C.Phone] = phone; row[SP_C.Luncheon] = x.name; row[SP_C['Event ID']] = x.id; row[SP_C.Status] = 'Inquiry'; row[SP_C.Notes] = msg;
     sh.appendRow(row);
+    rows.push(sh.getLastRow());
   });
-  const plain = function (s) { return String(s || '').replace(/^'/, ''); };
   const lines = ['A sponsorship inquiry came in from the APWA Northern Branch sponsor page:',
     'Company: ' + plain(company), 'Contact: ' + plain(name), 'Email: ' + email, 'Phone: ' + (plain(phone) || '(not given)'),
-    'Luncheon: ' + (plain(lunch) || '(any)'), 'Message: ' + (plain(msg) || '(none)'),
-    'Reply to this email to answer them. It is logged on the Sponsors List Sheet; move its Status along as it progresses: ' + spUrl_()];
-  MailApp.sendEmail({ to: spContact_(), replyTo: email, name: LS_FROM + ' website', subject: 'Sponsor inquiry: ' + plain(company),
-    body: lines.join('\n'), htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + lines.map(function (l) { return '<p>' + lsHtml_(l) + '</p>'; }).join('') + '</div>' });
+    'Luncheon: ' + (plain(lunch) || '(any)'), 'Message: ' + (plain(msg) || '(none)')].concat(recent.length ? ['They sent another inquiry a few minutes earlier; this one corrects it or adds to it.'] : [], [
+    'Reply to this email to answer them. It is logged on the Sponsors List Sheet; move its Status along as it progresses: ' + spUrl_()]);
+  try { MailApp.sendEmail({ to: spContact_(), replyTo: email, name: LS_FROM + ' website', subject: 'Sponsor inquiry: ' + plain(company),
+    body: lines.join('\n'), htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + lines.map(function (l) { return '<p>' + lsHtml_(l) + '</p>'; }).join('') + '</div>' }); }
+  catch (e) {   // the inquiry is saved, so the sponsor gets the usual answer; the row says that nobody was told
+    console.warn('sponsor inquiry: the contact could not be emailed: ' + (e && e.message));
+    rows.forEach(function (r) { sh.getRange(r, SP_C.Notes + 1, 1, 1).setValues([[(msg ? msg + ' | ' : '') + 'Sponsor contact was not emailed']]); });
+  }
   return { ok: true };
 }
 

@@ -1,5 +1,5 @@
 import { signUnsubToken } from './unsubscribe.js';
-import { normalizeEmail, utf8Encode } from './utils.js';
+import { normalizeEmail, sha256Hex, utf8Encode } from './utils.js';
 
 const DEFAULT_SES_REGION = 'us-west-2';
 const DEFAULT_FROM_EMAIL = 'news@apwann.org';
@@ -14,12 +14,6 @@ function toHex(bytes) {
     out += arr[i].toString(16).padStart(2, '0');
   }
   return out;
-}
-
-async function sha256Hex(input) {
-  const bytes = typeof input === 'string' ? utf8Encode(input) : input;
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return toHex(digest);
 }
 
 async function hmacSha256(keyBytes, message) {

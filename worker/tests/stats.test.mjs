@@ -287,9 +287,11 @@ test('stats routes require Access, validate fy, cache, refresh and export', asyn
   const handler = createHandler({
     ...f.deps,
     sendEmail: null,
-    fetchImpl: async (url, init) => (String(url).includes('/cdn-cgi/access/certs')
-      ? new Response(JSON.stringify({ keys: [keys.publicJwk] }), { status: 200 })
-      : inner(url, init)),
+    fetchImpl: async (url, init) => {
+      if (String(url).includes('/cdn-cgi/access/certs')) return new Response(JSON.stringify({ keys: [keys.publicJwk] }), { status: 200 });
+      if (String(url).endsWith('/officers.yml')) return new Response('', { status: 404 });
+      return inner(url, init);
+    },
   });
   const token = await signRs256Jwt(
     { iss: 'https://' + TEAM_DOMAIN, aud: [AUD], email: 'chair@x.com', iat: nowSec, exp: nowSec + 600 },
