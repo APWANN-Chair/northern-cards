@@ -94,7 +94,7 @@ export function isPaidTicketOrder(order, eventVariationMap) {
   return isCompleted || hasCompletedTender || isZeroComp;
 }
 
-// ---- Line-item parsing & seat splitting (compatible with build/attendees.mjs & build/seats.mjs) ----
+// ---- Line-item parsing & seat splitting ----
 
 const EMAIL_OK = (s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(s || '').trim());
 

@@ -111,7 +111,7 @@ function handle_(e) {
   }
   if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
-  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });   // the Board page (cards site /board/)
+  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });
   if (b.op === 'fb-board') return out_({ ok: true, luncheons: fbBoard_() });
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -448,7 +448,7 @@ function spList_() {
   return out;
 }
 
-// ---- Board page (cards site /board/): the Sponsors and Feedback tabs, passphrase only ----
+// ---- Sponsor and feedback lists (ops sp-board, sp-status and fb-board; Worker key only) ----
 // A row is named by when it arrived plus its email and luncheon id, so a row moved by sorting is still found.
 function spRowKey_(r) {
   const at = r[SP_C.Received], dt = lsDate_(at);

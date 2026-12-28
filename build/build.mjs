@@ -148,9 +148,9 @@ const analytics = gc
   : '';
 const json = v => JSON.stringify(v).replace(/</g, '\\x3c');
 const checkin = str(cfg.checkin_url);
-if (checkin && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec or /api/board');
-const boardApi = str(cfg.board_api_url) || checkin;
-if (boardApi && !/^(?:https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec|\/api\/board)$/.test(boardApi)) throw new Error('officers.yml: board_api_url should look like https://script.google.com/macros/s/.../exec or /api/board');
+if (checkin && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(checkin)) throw new Error('officers.yml: checkin_url should look like https://script.google.com/macros/s/.../exec');
+const boardApi = str(cfg.board_api_url);
+if (boardApi !== '/api/board') throw new Error('officers.yml: board_api_url should be /api/board');
 const ts = tsSitekey(cfg.turnstile_sitekey);   // Cloudflare Turnstile site key for the public forms; "" = off
 const pub = officers.map(({ vcard, ...o }) => o);
 const detailMap = new Map((fs.existsSync(path.join(ROOT, 'event-details.json')) ? JSON.parse(read('event-details.json')) : []).filter(d => d && d.id).map(d => [d.id, d]));
@@ -191,7 +191,7 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*GC*/""', () => json(gc))
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
-// ---- board/ : board-only Sponsors, Feedback and Attendees tabs (uses board_api_url when set, e.g. /api/board behind Cloudflare Access) ----
+// ---- board/ : board-only Sponsors, Feedback and Attendees tabs (board_api_url: the Worker behind Cloudflare Access) ----
 const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi))
   .replace('/*SPONSOR_MONTHS*/[]', () => json(sponsorMonths(events, cfg)));   // the same luncheons as the sponsor form
 writeIfChanged('board/index.html', boardPage);

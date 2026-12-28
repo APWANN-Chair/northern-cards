@@ -42,6 +42,6 @@ export async function certificateRequest(body, env, deps = {}) {
     return { status: 200, data: { ...(await ask(what, fields)), gmailAccount: /@gmail\.com$/i.test(account) ? account : '' } };
   } catch (err) {
     const said = String(err?.message || 'unknown').replace(/^Gmail \w+ failed: /, '');
-    return { status: 502, data: { ok: false, error: PLAIN[said] || said } };   // never plain "key": the board page would sign out
+    return { status: 502, data: { ok: false, error: PLAIN[said] || said } };
   }
 }

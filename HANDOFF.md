@@ -24,7 +24,6 @@ For each Google, GitHub and Cloudflare account, before handing over:
 
 | Secret | What it is | How to replace it |
 |---|---|---|
-| `SQUARE_TOKEN` | Square access token. Here it is only used by the build's manual **inspect** option. The Worker has its own copy, which does the real work (next table) | Square Developer dashboard > the app > Credentials > Production access token. Paste it in **both** places. Needed again if the Square account owner changes or the token is revoked |
 | `ATTENDEES_PASSPHRASE` | Lets the build read the sponsor list for the table tents. Nobody types it; the board signs in by email instead | Make a long random one each term and put the same value in the script property below |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Lets GitHub update the board's sign-in list when `officers.yml` changes | Cloudflare > My Profile > API Tokens |
 | `CLASPRC_JSON`, `GAS_CHECKIN_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `GAS_CERTIFICATES_SCRIPT_ID` | Lets GitHub publish the Google Apps Script files | Section 7 |
@@ -35,7 +34,7 @@ The build also reads `R2_BUCKET`, `R2_PUBLIC_BASE`, `GAS_DRAFT_URL`, `DRAFT_API_
 
 | Secret | What stops without it |
 |---|---|
-| `SQUARE_TOKEN` | Registrations, sponsor invoices and sending descriptions to Square (scopes: section 7) |
+| `SQUARE_TOKEN` | Registrations, sponsor invoices and sending descriptions to Square (scopes: section 7). From the Square Developer dashboard > the app > Credentials > Production access token; needed again if the Square account owner changes or the token is revoked |
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Instant updates from Square; the hourly update still runs |
 | `GOOGLE_SA_KEY` | Everything read from or written to the Google Sheets and Drive |
 | `DRAFT_API_KEY` | All email and Gmail drafts, PDH certificates and agendas made from the board. Same value as the script property |
@@ -168,7 +167,6 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
   1. **Preview** (`POST /api/board/email/preview`) renders the email inside a script-disabled `<iframe sandbox="" srcdoc="...">` and displays the exact `N recipients` count badge.
   2. **Send Test to Myself** (`POST /api/board/email/test`) unlocks after Preview and sends a single test copy only to the signed-in officer's Cloudflare Access email.
   3. **Save Draft in Chapter Gmail** (`POST /api/board/email/draft` with `{ expectedCount }`) unlocks after Preview and locks again when any form input changes. It never sends. If the list changed since the preview, it asks for a new one.
-- In legacy GAS passphrase mode (before Worker `/api/board` is connected), `#email` only says that the tab needs the Worker.
 
 ## 10. Phase 5: PDH lookup, Speaker portal, and Sponsor invoicing/logos
 
@@ -226,6 +224,6 @@ Phase 6 adds the **`/board/#stats`** Executive Dashboard and printable Annual / 
 
 | Name | Where it lives | What it configures |
 |---|---|---|
-| `SQUARE_TOKEN` (`PAYOUTS_READ`) | GitHub Actions secret & Cloudflare Worker secret | Must include **`PAYOUTS_READ`** scope for Treasurer payout reconciliation. `payoutsTotal` is shown on `/board/#stats` and in the printable report **only if `PAYOUTS_READ` is granted**; if omitted, payout reconciliation degrades gracefully without blocking other stats |
+| `SQUARE_TOKEN` (`PAYOUTS_READ`) | Cloudflare Worker secret | Must include **`PAYOUTS_READ`** scope for Treasurer payout reconciliation. `payoutsTotal` is shown on `/board/#stats` and in the printable report **only if `PAYOUTS_READ` is granted**; if omitted, payout reconciliation degrades gracefully without blocking other stats |
 | `GOATCOUNTER_API_TOKEN` | Cloudflare Worker secret (`wrangler secret put GOATCOUNTER_API_TOKEN`) | Optional read-only GoatCounter API token used to fetch fiscal-year page views (`gcViews`). When unset, the Page Views KPI tile is hidden |
 | `GOATCOUNTER_SITE` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Optional GoatCounter site code (for example `apwann-chair`) paired with `GOATCOUNTER_API_TOKEN` |

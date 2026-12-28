@@ -24,10 +24,10 @@ goatcounter: "apwann-chair"
 fiscal_year_end: "2027-06-30"
 no_luncheon_months: [4, 8, 9]
 
-# Google Apps Script web app for public forms (join/sponsor/feedback) and legacy fallback.
+# Google Apps Script web app for public forms (join/sponsor/feedback).
 checkin_url: "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
 
-# Board API endpoint (Cloudflare Worker behind Cloudflare Access on apwann.org — removes shared passphrase).
+# Board API endpoint (Cloudflare Worker behind Cloudflare Access on apwann.org).
 board_api_url: "/api/board"
 
 # Cloudflare Turnstile site key: a spam check on the join, sponsor and feedback forms (README: Spam check).

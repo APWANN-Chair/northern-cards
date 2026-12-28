@@ -13,10 +13,6 @@ on:
         description: Re-render the card images and table tents even if nothing changed
         type: boolean
         default: false
-      inspect:
-        description: Print the structure of the Square registrations (field labels and counts only, no personal data)
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -108,12 +104,6 @@ jobs:
           git commit -m "Rebuild cards"
           git pull --rebase origin main
           git push
-      - name: Inspect Square registrations (structure only)
-        if: ${{ inputs.inspect }}
-        run: node attendees.mjs --inspect
-        working-directory: build
-        env:
-          SQUARE_TOKEN: ${{ secrets.SQUARE_TOKEN }}
       - name: Assemble site
         run: |
           mkdir -p _site
