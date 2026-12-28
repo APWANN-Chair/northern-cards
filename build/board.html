@@ -157,7 +157,7 @@ const stored=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 // so a phone that had the passphrase, ticks or unsent offline ticks there keeps them here.
 const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
-const TABS=['sponsors','feedback','attendees','headcount','certificates','promo','email','speakers','agenda','stats'];
+const TABS=['sponsors','speakers','feedback','attendees','headcount','certificates','promo','email','agenda','stats'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
 let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=false,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
 const CACHE='apwa-board-cache';
@@ -272,7 +272,7 @@ function lock(msg){
   login(msg||'');
 }
 function nav(){
-  return '<nav class="tabs">'+[['sponsors','Sponsors'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['certificates','PDH Certs'],['promo','Promo'],['email','Email'],['speakers','Speakers'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
+  return '<nav class="tabs">'+[['sponsors','Sponsors'],['speakers','Speakers'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['certificates','PDH Certs'],['promo','Promo'],['email','Email'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
     +'<a href="#" id="lk" class="lock">'+(ACCESS_MODE?'Sign out':'Lock')+'</a></nav>';
 }
 function wireNav(){

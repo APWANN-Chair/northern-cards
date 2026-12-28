@@ -28,7 +28,7 @@ test('board page: the script parses cleanly and the check-in address is filled i
 
 test('board page: Attendees tab lives here, with the same storage keys and check-in ops as before', () => {
   assert.doesNotMatch(src, /\.\.\/#attendees/, 'no longer links to the cards');
-  assert.match(src, /TABS=\['sponsors','feedback','attendees','headcount','certificates','promo','email','speakers','agenda','stats'\]/);
+  assert.match(src, /TABS=\['sponsors','speakers','feedback','attendees','headcount','certificates','promo','email','agenda','stats'\]/);
   assert.match(src, /fetch\('\.\.\/attendees\.enc\.json'/, 'reads the encrypted list from the site root');
   assert.match(src, /name:'PBKDF2'[\s\S]*name:'AES-GCM'/);
   // Keys kept from the cards so saved ticks, unsent offline ticks and settings survive the move.
@@ -256,7 +256,7 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
       };
     },
   });
-  assert.deepEqual([...b.TABS], ['sponsors', 'feedback', 'attendees', 'headcount', 'certificates', 'promo', 'email', 'speakers', 'agenda', 'stats']);
+  assert.deepEqual([...b.TABS], ['sponsors','speakers','feedback','attendees','headcount','certificates','promo','email', 'agenda', 'stats']);
   assert.ok(b.nav().includes('href="#email" data-t="email"'), 'nav includes #email link');
   assert.ok(b.nav().includes('href="#speakers" data-t="speakers"'), 'nav includes #speakers link');
   assert.ok(b.nav().includes('href="#stats" data-t="stats"'), 'nav includes #stats link');
