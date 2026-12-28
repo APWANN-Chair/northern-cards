@@ -97,6 +97,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileEmail_(b); });
   }
+  if (b.op === 'file-backup') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return fileBackup_(b); });
+  }
   if (/^cert-/.test(String(b.op || ''))) {   // PDH certificates, from the board page (build/certificates.gs, in this project too)
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return certBoard_(b); });
@@ -974,6 +978,36 @@ function fileEmail_(b) {
   try { keepIn_(folder, Utilities.newBlob(html, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf')); }
   catch (e) { pdf = false; console.warn('No PDF of ' + name + ': ' + (e && e.message || e)); }   // the page is kept either way
   return { ok: true, pdf: pdf };
+}
+
+// Keeps the website's own data in the chapter's Website Backup folder (private), found by its ID, so it can be renamed or moved.
+// If it is deleted, a new one is made in My Drive. The newest eight weekly files stay; older ones go to the trash. Headshots stay.
+const BACKUP_FOLDER_ID = '1mBEAKn7WHuWHP9Ke8PU4ZvetoyNVbf8L';
+const BACKUPS_KEPT = 8;
+function backupFolder_() {
+  try { const f = DriveApp.getFolderById(propSheetId_('BACKUP_FOLDER_ID', BACKUP_FOLDER_ID)); if (!f.isTrashed()) return f; }
+  catch (e) { console.warn('The backup folder is gone, making a new one: ' + (e && e.message || e)); }
+  const made = DriveApp.createFolder('Website Backup');
+  PropertiesService.getScriptProperties().setProperty('BACKUP_FOLDER_ID', made.getId());
+  return made;
+}
+function fileBackup_(b) {
+  const name = String(b.name || ''), data = String(b.data || ''), week = /^Website backup \d{4}-\d{2}-\d{2}\.json$/;
+  if (!data || data.length > 14000000) return { ok: false, error: 'data' };
+  if (b.kind === 'headshot') {
+    const ext = (/^[A-Za-z0-9-]{1,60}\.(png|jpg)$/.exec(name) || [])[1];
+    if (!ext) return { ok: false, error: 'filename' };
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { ok: false, error: 'data' };
+    return fileIn_(backupFolder_().getId(), 'Speaker Headshots', name, ext === 'png' ? 'image/png' : 'image/jpeg', data);
+  }
+  if (b.kind !== 'week') return { ok: false, error: 'kind' };
+  if (!week.test(name)) return { ok: false, error: 'filename' };
+  const folder = backupFolder_();
+  keepIn_(folder, Utilities.newBlob(data, 'application/json', name));
+  const all = folder.getFiles(), weeks = [];
+  while (all.hasNext()) { const f = all.next(); if (!f.isTrashed() && week.test(f.getName())) weeks.push(f); }
+  weeks.sort(function (x, y) { return x.getName() < y.getName() ? 1 : -1; }).slice(BACKUPS_KEPT).forEach(function (f) { f.setTrashed(true); });
+  return { ok: true };
 }
 
 // Run this once from the editor (select setup, click Run) to create the tabs and grant access.

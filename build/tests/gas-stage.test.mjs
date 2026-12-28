@@ -74,7 +74,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
   const gs = loadGs(['checkin.gs'], s.g);
   assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
   assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
-  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'file-logo', 'file-email', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'file-logo', 'file-email', 'file-backup', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
@@ -489,6 +489,37 @@ test('file-email op: a PDF to read and a page to copy from, by kind; the same na
   const n = s.log.files.length;
   assert.deepEqual(post(loadGs(['checkin.gs'], s.g), msg({ name: 'No PDF' })), { ok: true, pdf: false });
   assert.deepEqual(s.log.files.slice(n).map((f) => f.name), ['No PDF.html']);
+});
+
+test('file-backup op: one private folder found by ID, the newest eight weeks kept, headshots in their own folder', () => {
+  const props = { DRAFT_API_KEY: 'send-key' };
+  const s = makeServices(new FakeSpreadsheet({}), { props });
+  s.g.console = { warn() {} };
+  const gs = loadGs(['checkin.gs'], s.g);
+  const msg = (o) => ({ op: 'file-backup', key: 'send-key', kind: 'week', name: 'Website backup 2027-03-08.json', data: '[{"key":"a","value":"1"}]', ...o });
+  for (const [o, error] of [[{ key: 'x' }, 'key'], [{ kind: 'x' }, 'kind'], [{ name: 'notes.json' }, 'filename'], [{ data: '' }, 'data'], [{ data: 'x'.repeat(14000001) }, 'data'],
+    [{ kind: 'headshot', name: '../a.png' }, 'filename'], [{ kind: 'headshot', name: 'SPK-1.html' }, 'filename'], [{ kind: 'headshot', name: 'SPK-1.png', data: '<b>' }, 'data']]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
+  assert.equal(props.BACKUP_FOLDER_ID, undefined, 'a refused file makes no folder');
+
+  const folder = s.g.DriveApp.createFolder('Any name');
+  props.BACKUP_FOLDER_ID = folder.getId();
+  assert.deepEqual(post(gs, msg()), { ok: true });
+  assert.equal(s.log.files.at(-1).folder, 'Any name');
+  const add = (name) => { const f = folder.createFile(s.g.Utilities.newBlob('x', '', name)); folder.files.push(f); return f; };
+  const weeks = ['2027-01-04', '2027-01-11', '2027-01-18', '2027-01-25', '2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22', '2027-03-01', '2027-03-08'].map((d) => add(`Website backup ${d}.json`));
+  const mine = add('My notes.txt');
+  assert.equal(post(gs, msg({ name: 'Website backup 2027-03-15.json' })).ok, true);
+  assert.deepEqual(weeks.map((f) => f.trashed), [true, true, ...Array(8).fill(false)]);
+  assert.equal(mine.trashed, false);
+
+  assert.equal(post(gs, msg({ kind: 'headshot', name: 'SPK-1a2b.jpg', data: 'QUJD' })).ok, true);
+  assert.deepEqual([s.log.files.at(-1).folder, s.log.files.at(-1).name], ['Speaker Headshots', 'SPK-1a2b.jpg']);
+  assert.equal(s.log.folders.includes('Website Backup'), false);
+  folder.trashed = true;
+  assert.equal(post(gs, msg()).ok, true);
+  assert.equal(post(gs, msg()).ok, true);
+  assert.equal(s.log.folders.filter((f) => f === 'Website Backup').length, 1);
+  assert.notEqual(props.BACKUP_FOLDER_ID, folder.getId(), 'never saved into the trash');
 });
 
 test('the Worker sends through the same check-in web app as officers.yml', () => {

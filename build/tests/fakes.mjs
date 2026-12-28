@@ -68,7 +68,7 @@ export function makeServices(ss, opts = {}) {
     const id = 'file' + (++n) + 'xxxxxxxxxxxxxxxxxxxxxxxxxxxx';
     const f = {
       id, name, trashed: false, ...extra,
-      getId: () => id, getName: () => f.name, getUrl: () => 'https://drive.google.com/file/d/' + id + '/view',
+      getId: () => id, getName: () => f.name, isTrashed: () => f.trashed, getUrl: () => 'https://drive.google.com/file/d/' + id + '/view',
       setTrashed(t) { f.trashed = t; if (t) log.trashed.push(f.name); return f; },
       getBlob: () => blob(f.name, f.data),
       setName(x) { f.name = x; return f; }, getAs: () => blob(f.name + '.pdf', 'PDF of ' + f.text()),
@@ -105,7 +105,7 @@ export function makeServices(ss, opts = {}) {
   const folder = (name) => {
     const id = 'folder' + (++n) + 'xxxxxxxxxxxxxxxxxxxxxxxxxx';
     const fo = {
-      id, name, sub: [], getId: () => id, getName: () => name, getUrl: () => 'https://drive.google.com/drive/folders/' + id,
+      id, name, sub: [], trashed: false, isTrashed: () => fo.trashed, getId: () => id, getName: () => name, getUrl: () => 'https://drive.google.com/drive/folders/' + id,
       createFile(b) { const f = file(b.getName(), { data: b.data }); log.files.push({ folder: name, name: f.name, data: b.data }); files[f.id] = f; return f; },
       files: [],
       getFiles() { let i = 0; return { hasNext: () => i < fo.files.length, next: () => fo.files[i++] }; },

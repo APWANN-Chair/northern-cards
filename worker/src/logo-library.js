@@ -12,7 +12,7 @@ export function companyKey(name) {
   return words.join('');
 }
 
-async function listAll(env, prefix) {
+export async function listAll(env, prefix) {
   const keys = [];
   let cursor;
   do {
