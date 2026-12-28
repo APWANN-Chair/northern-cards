@@ -59,7 +59,8 @@ button.go{font:inherit;font-weight:700;padding:13px;border:0;border-radius:10px;
 .cm .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:4px}
 .pill{display:inline-block;background:var(--chip);color:var(--chipfg);border-radius:99px;padding:3px 11px;font-size:13px;font-weight:600;margin:2px 4px 2px 0}
 .att ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
-.att li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start}
+.att li{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.att li label{display:flex;gap:10px;align-items:flex-start;margin:-10px -12px;padding:10px 12px;cursor:pointer}
 .att li.in{opacity:.55}
 .att li input{width:22px;height:22px;margin-top:2px;flex:none;accent-color:var(--navy)}
 .att .nm{font-weight:600}
@@ -84,6 +85,7 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 .promo-prev img{display:block;width:100%;height:auto;border-radius:6px;margin-bottom:6px;background:var(--surface)}
 .cap{font-size:14px;line-height:1.4;resize:vertical;margin-top:6px}
 .small{font-size:13px;color:var(--muted)}
+#signin{position:sticky;top:0;z-index:5;background:var(--surface);border:1px solid var(--accent);border-radius:0 0 12px 12px;padding:12px 14px;font-weight:600;overflow-wrap:anywhere}#signin .act{margin-left:6px}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .seg button{font:inherit;font-size:14px;font-weight:600;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--muted);cursor:pointer}
 .seg button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
@@ -140,9 +142,12 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 }
 @media (max-width:460px){.adj-top{grid-template-columns:1fr 72px auto}.adj-sub{grid-template-columns:1fr}}
 @media (max-width:420px){h1{font-size:38px}}
+/* iPhones zoom the page in when a field has text under 16px. */
+@media (max-width:639px){input,select,textarea,.ed{font-size:16px!important}}
 </style>
 </head><body><div class="wrap">
 <header class="mast"><img src="../assets/logo.png" alt="APWA Nevada Chapter Northern Branch logo"></header>
+<div id="signin" role="alert" hidden></div>
 <div id="v"></div>
 <noscript><p class="card">This page needs JavaScript.</p></noscript>
 </div>
@@ -159,7 +164,7 @@ const PASS='apwa-att-pass';
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const TABS=['sponsors','speakers','feedback','attendees','headcount','certificates','promo','email','agenda','stats'];
 const tabOf=h=>{const t=(h||'').slice(1);return TABS.includes(t)?t:'sponsors'};
-let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=false,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
+let PW=null,KEY=null,TAB=tabOf(location.hash),SP=null,FB=null,SPK=null,PENDING=0,EDITS=0,FRESH=0,LOADING=null;   // EDITS counts sponsor changes, so a list read before one is not shown after it
 const CACHE='apwa-board-cache';
 const ACCESS_MODE=typeof CK==='string'&&CK.startsWith('/api/board');
 // On a computer, email links open a new message in the chapter Gmail instead of whatever mail app the computer picks.
@@ -191,29 +196,42 @@ async function openDraft(a,account,op,row){
   if(w)w.location.replace(url);else location.href=url;
 }
 if(document.addEventListener)document.addEventListener('click',openInGmail);
+// Shown over every tab when the sign-in has run out or the address is not an officer's; gone after the next answer.
+function signInNotice(text,again){
+  const n=$('#signin');if(!n)return;
+  n.hidden=!text;n.innerHTML=text?'<span>'+esc(text)+'</span>'+(again?' <button type="button" class="act" id="signin-go">Sign in again</button>':''):'';
+  if(text&&again)$('#signin-go').onclick=()=>location.reload();
+}
+function checkSignIn(r,j){
+  if(!ACCESS_MODE)return;
+  if(r.status===401||r.redirected)signInNotice('Your sign-in has expired. Check-ins waiting to send are kept.',true);
+  else signInNotice(j&&j.code==='not_an_officer'?j.error:'');
+}
+// The header makes Cloudflare Access answer 401 when the sign-in has run out; without it the page sees "no connection".
 function boardFetch(op,payload){
-  if(!ACCESS_MODE)return fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},payload||{}))});
+  const send=(url,init)=>ACCESS_MODE?fetch(url,Object.assign({},init,{headers:Object.assign({'X-Requested-With':'XMLHttpRequest'},init&&init.headers)})):fetch(url,init);
+  if(!ACCESS_MODE)return send(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},payload||{}))});
   const base=CK.replace(/\/+$/,'');
-  if(op==='sp-board')return fetch(base+'/sponsors');
-  if(op==='fb-board')return fetch(base+'/feedback');
-  if(op==='get')return fetch(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
-  if(op==='hc-get')return fetch(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
-  if(op==='email-saved-list')return fetch(base+'/email/saved');
-  if(op==='email-lstmpl')return fetch(base+'/email/lstmpl');
-  if(op==='email-look')return fetch(base+'/email/look');
-  if(op==='promo-get')return fetch(base+'/promo');
-  if(op==='li-status')return fetch(base+'/linkedin');
-  if(op==='speakers-list')return fetch(base+'/speakers');
-  if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return fetch(base+'/stats'+(q.length?'?'+q.join('&'):''));}
+  if(op==='sp-board')return send(base+'/sponsors');
+  if(op==='fb-board')return send(base+'/feedback');
+  if(op==='get')return send(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
+  if(op==='hc-get')return send(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
+  if(op==='email-saved-list')return send(base+'/email/saved');
+  if(op==='email-lstmpl')return send(base+'/email/lstmpl');
+  if(op==='email-look')return send(base+'/email/look');
+  if(op==='promo-get')return send(base+'/promo');
+  if(op==='li-status')return send(base+'/linkedin');
+  if(op==='speakers-list')return send(base+'/speakers');
+  if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return send(base+'/stats'+(q.length?'?'+q.join('&'):''));}
   const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-test':'/email/test','email-draft':'/email/draft','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
-  return fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return send(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 }
 async function call(op,extra){
   const r=await boardFetch(op,extra);
-  if(r.status===401||(ACCESS_MODE&&r.redirected)){const e=new Error('HTTP 401');e.status=401;throw e}
-  const j=await r.json();
+  if(r.status===401||(ACCESS_MODE&&r.redirected)){checkSignIn(r);const e=new Error('HTTP 401');e.status=401;throw e}
+  const j=await r.json();checkSignIn(r,j);
   if(!j.ok&&j.error==='key'){lock();throw new Error('key')}
   return j;
 }
@@ -221,9 +239,14 @@ async function call(op,extra){
 // Names and emails of people who left feedback are not kept on the phone; they appear once the refresh is done.
 const fbNoNames=fb=>{const strip=a=>(a||[]).map(l=>Object.assign({},l,{comments:(l.comments||[]).map(c=>({at:c.at,overall:c.overall,text:c.text}))}));return Object.assign({},fb,{luncheons:strip(fb.luncheons)},fb.other?{other:strip(fb.other)}:{})};
 function saveCache(){try{if(SP&&FB)store(CACHE,JSON.stringify({sp:SP,fb:fbNoNames(FB)}))}catch(_){}}
+// What this page said about a confirmation stays until the page is reloaded.
+function keepNotes(was,now){
+  ((now&&now.sponsors)||[]).forEach(n=>{const o=((was&&was.sponsors)||[]).find(x=>x.key===n.key);if(o&&o._confirmMsg&&o.status===n.status)Object.assign(n,{_confirmMsg:o._confirmMsg,_emailed:o._emailed,invoiceUrl:n.invoiceUrl||o.invoiceUrl})});
+}
+const refreshIfOld=()=>{if(Date.now()-FRESH>300000&&!LOADING)refresh()};
 function loadBoard(){
   const seen=EDITS;
-  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(!SP||(PENDING===0&&EDITS===seen))SP=sp;FB=fb;FRESH=true;saveCache()}).finally(()=>{LOADING=null});
+  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(!SP||(PENDING===0&&EDITS===seen)){keepNotes(SP,sp);SP=sp}FB=fb;FRESH=Date.now();saveCache()}).finally(()=>{LOADING=null});
   return LOADING;
 }
 async function refresh(){
@@ -231,7 +254,9 @@ async function refresh(){
   try{
     await loadBoard();
     const typing=document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('sp-amt');   // redrawing would erase it
-    if(PENDING===0&&!typing&&(TAB==='sponsors'||TAB==='feedback'))show();
+    if(PENDING===0&&!typing&&(TAB==='sponsors'||TAB==='feedback')){
+      if(TAB==='sponsors'&&$('#q')&&$('#q').value)sponsors();else show();   // a search stays as typed
+    }
     const n2=$('#up');if(n2)n2.textContent='· Up to date';
   }catch(e){if(e.message!=='key'){const n3=$('#up');if(n3)n3.textContent='· Could not refresh, showing the last copy'}}
 }
@@ -265,7 +290,7 @@ async function wipeCaches(){
   }
 }
 function lock(msg){
-  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;FRESH=false;stopPoll();
+  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;FRESH=0;stopPoll();
   store(PASS,null);store(CACHE,null);
   const wiping=wipeCaches();
   if(ACCESS_MODE&&!msg){wiping.then(()=>{location.assign('/cdn-cgi/access/logout')});return}
@@ -534,10 +559,10 @@ function showFeedback(){
 }
 function boardTab(){
   if(!CK){shell(TAB==='feedback'?'Feedback':'Sponsors','<p class="addr">The check-in address is not set up.</p>');return}
-  if(SP&&FB){if(TAB==='feedback')showFeedback();else showSponsors();if(!FRESH&&!LOADING)refresh();return}
+  if(SP&&FB){if(TAB==='feedback')showFeedback();else showSponsors();refreshIfOld();return}
   page('<p class="card small">Loading…</p>');
   loadBoard().then(()=>{if(TAB==='sponsors'||TAB==='feedback')show()})
-    .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Access session expired. Reload to sign in again.':'Could not load. Check your connection and reload.')+'</p>')});
+    .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'Could not load. Check your connection and reload.')+'</p>')});
 }
 function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='certificates')showCertificates();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else if(TAB==='agenda')showAgenda();else if(TAB==='stats')showStats();else boardTab()}
 
@@ -554,7 +579,7 @@ async function unlock(pass){
   let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(j.iv)},key,b64(j.data))}catch(_){throw new Error('pass')}
   return JSON.parse(new TextDecoder().decode(pt));
 }
-const attErr=e=>e.message==='pass'?'That passphrase did not work.':e.message==='auth'?'Access session expired. Reload to sign in again.':e.message==='notset'?'The attendee list is not set up yet.':'Could not load the list. Check your connection and try again.';
+const attErr=e=>e.message==='pass'?'That passphrase did not work.':e.message==='auth'?'Your sign-in has expired. Sign in again at the top of the page.':e.message==='notset'?'The attendee list is not set up yet.':'Could not load the list. Check your connection and try again.';
 // Shared check-in: taps are queued on the phone, sent to the chapter's Google Sheet, and every phone
 // re-reads the Sheet every few seconds. With no connection, taps wait in the queue and go when it's back.
 function pend(){try{return JSON.parse(stored('apwa-ck-q')||'[]')}catch(_){return[]}}
@@ -573,10 +598,32 @@ function whoIn(ev,id){
 }
 async function api(body){
   const r=await boardFetch(body&&body.op,body);
-  if(r.status===401||(ACCESS_MODE&&r.redirected)){const e=new Error('HTTP 401 (session expired)');e.status=401;throw e}
+  if(r.status===401||(ACCESS_MODE&&r.redirected)){checkSignIn(r);const e=new Error('HTTP 401 (session expired)');e.status=401;throw e}
   const t=await r.text();let j;
   try{j=JSON.parse(t)}catch(_){const m=/(?:Error|Exception)[^<]{0,160}/.exec(t.replace(/<[^>]+>/g,' '));throw new Error('HTTP '+r.status+(m?' '+m[0].trim():' (not JSON)'))}
-  if(!j.ok)throw new Error(j.error||'fail');return j;
+  checkSignIn(r,j);
+  if(!j.ok)throw new Error(j.error||'fail');
+  j._saved=!!(r.headers&&r.headers.get&&r.headers.get('X-Saved-Copy'));   // set by sw.js when there was no connection
+  return j;
+}
+const clock=t=>new Date(t||Date.now()).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+// A saved copy never replaces newer ticks this page already has.
+function takeChecks(ev,j){
+  const at=j.now||new Date().toISOString();
+  if(!j._saved||SH.ev!==ev||!(SH.at>at))SH={ev:ev,checks:j.checks||{},at:at};
+  SH.status=j._saved?'No connection · showing check-ins from '+clock(SH.at):'Shared check-in · synced '+clock(SH.at);
+}
+// Number each registration by when it was made (1 = first to register), once per event.
+function numberRows(rows){rows.slice().sort(function(a,b){return String(a.created||'').localeCompare(String(b.created||''))||String(a.id).localeCompare(String(b.id))}).forEach(function(r,i){r.n=i+1})}
+// The check-in poll brings the luncheon's registrations too, so someone who just paid shows up without a reload.
+function takeRoster(ev,j){
+  const now=ATT&&(!j._saved||String(j.now)>String(ATT.updated))&&Array.isArray(j.events)?j.events.find(function(e){return e&&e.id===ev}):null;
+  const mine=ATT&&(ATT.events||[]).find(function(e){return e.id===ev});
+  if(!now||!mine||!Array.isArray(now.rows))return;
+  numberRows(now.rows);
+  const same=JSON.stringify(now.rows)===JSON.stringify(mine.rows);
+  ATT.updated=j.now||ATT.updated;
+  if(!same){mine.rows=now.rows;store('apwa-att-cache',JSON.stringify(ATT))}
 }
 let syncing=false;
 async function sync(ev,redraw){
@@ -585,12 +632,13 @@ async function sync(ev,redraw){
   try{
     const j=q.length?await api({op:'set',event:ev,changes:q}):await api({op:'get',event:ev});
     if(q.length)setPend(pend().slice(q.length));
-    SH={ev:ev,checks:j.checks||{},status:'Shared check-in · synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'})};
+    takeChecks(ev,j);takeRoster(ev,j);
+    const left=j._saved?pend().length:0;if(left)SH.status+=' · '+left+' check-in'+(left>1?'s':'')+' waiting to send';
   }catch(e){
     const n=pend().length;
     const expired=e.status===401||/\b401\b/.test(e.message);
     SH.status=e.message==='key'?'Shared check-in is not accepting this passphrase. Ask whoever manages the Sheet.'
-      :expired?'Session expired — reload to sign in again'+(n?' · '+n+' check-in'+(n>1?'s':'')+' preserved offline':'')
+      :expired?'Your sign-in has expired'+(n?' · '+n+' check-in'+(n>1?'s':'')+' preserved offline':'')
       :(navigator.onLine?'Shared check-in: trying again… ('+e.message+')':'No connection')+(n?' · '+n+' check-in'+(n>1?'s':'')+' waiting to send':'');
   }finally{syncing=false}
   if(redraw)redraw();
@@ -636,7 +684,7 @@ async function loadAttendeesWorker(){
       fetch('../events.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[])
     ]);
     const data={updated:j.now||new Date().toISOString(),squareAt:j.squareAt||'',events:mergeAttendeeEvents(j.events,meta)};
-    if(j.eventId&&j.checks)SH={ev:j.eventId,checks:j.checks,status:'Shared check-in · synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'})};
+    if(j.eventId&&j.checks)takeChecks(j.eventId,j);
     try{store('apwa-att-cache',JSON.stringify(data))}catch(_){}
     return data;
   }catch(e){
@@ -692,8 +740,8 @@ function showAttendees(){
     +'<label class="chk"><input type="checkbox" id="an"> Not checked in only</label></div>'
     +'<div class="asum" id="asum"></div><div class="asum" id="async"></div><ul id="alist"></ul>'
     +'<div class="abtn"><button class="act" type="button" id="acsv">Download CSV</button>'+(CK&&!ACCESS_MODE?'<button class="act" type="button" id="aname">Change my name</button>':'')+'</div></article>');
-  // Number each registration by when it was made (1 = first to register), once per event.
-  evs.forEach(function(e){e.rows.slice().sort(function(a,b){return String(a.created||'').localeCompare(String(b.created||''))||String(a.id).localeCompare(String(b.id))}).forEach(function(r,i){r.n=i+1})});
+  evs.forEach(function(e){numberRows(e.rows)});
+  let drawn=null;
   const curEv=function(){return evs.find(function(e){return e.id===$('#ae').value})||{rows:[],id:''}};
   function list(){
     if(!$('#alist'))return;
@@ -717,17 +765,18 @@ function showAttendees(){
     const byType={};base.forEach(function(r){byType[r.type||'Other']=(byType[r.type||'Other']||0)+r.qty});
     $('#asum').textContent=(useCut?'By cutoff: ':'')+base.filter(function(r){return !r.guest}).length+' registrations · '+seats+' seats · '+Object.keys(byType).map(function(k){return k+' '+byType[k]}).join(' · ')+' · '+inn+' of '+seats+' checked in'+(rows.length!==base.length?' · showing '+rows.length:'')+(lateN?(useCut?' · '+lateN+' late hidden':' · '+lateN+' after cutoff'):'');
     $('#async').textContent=CK?(SH.status||'Shared check-in · connecting…'):'Check-ins are saved on this phone only.';
-    $('#alist').innerHTML=rows.map(function(r){
+    const html=rows.map(function(r){
       const c=isIn(ev.id,r.id),w=c?whoIn(ev.id,r.id):'';
-      return '<li'+(c?' class="in"':'')+'><input type="checkbox" data-in="'+esc(r.id)+'"'+(c?' checked':'')+' aria-label="Checked in"><div>'
+      return '<li'+(c?' class="in"':'')+'><label><input type="checkbox" data-in="'+esc(r.id)+'"'+(c?' checked':'')+' aria-label="Checked in: '+esc(r.name)+'"><div>'
         +'<div class="nm"><span class="rn">#'+r.n+'</span> '+esc(r.name)+(r.qty>1?' <span class="mt">+'+(r.qty-1)+'</span>':'')+'</div>'
         +(r.extra?'<div class="mt">With: '+esc(r.extra)+'</div>':'')
         +(late(r)?'<span class="tag d">After cutoff</span>':'')+(r.type?'<span class="tag">'+esc(r.type)+'</span>':'')+(r.dietary?'<span class="tag d">'+esc(r.dietary)+'</span>':'')
         +((r.paid||r.buyer)?'<div class="mt">'+esc((r.paid?'Paid '+fmtCut(new Date(r.paid)):'Bought')+(r.buyer?' by '+r.buyer:''))+'</div>':'')
         +((r.email||r.phone)?'<div class="mt">'+esc([r.email,r.phone].filter(Boolean).join(' · '))+'</div>':'')
         +(r.other?'<div class="mt">'+esc(r.other)+'</div>':'')
-        +(w?'<div class="mt">'+esc(w)+'</div>':'')+'</div></li>';
+        +(w?'<div class="mt">'+esc(w)+'</div>':'')+'</div></label></li>';
     }).join('')||'<li><div class="mt">Nobody matches.</div></li>';
+    if(html!==drawn)$('#alist').innerHTML=drawn=html;   // redrawing every few seconds would swallow a tap
   }
   function myName(force){
     let n=stored('apwa-ck-name');
@@ -971,7 +1020,7 @@ async function showHeadcount(eventId){
     try{
       raw=await call('hc-get',HC_EV?{eventId:HC_EV}:undefined);
     }catch(e){
-      if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+      if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
       legacyNotice='Headcount endpoint unavailable ('+esc(e.message)+'). Showing local data.';
     }
   }else{
@@ -1201,7 +1250,7 @@ async function showPromo(){
   if(ACCESS_MODE){
     try{data=await call('promo-get')}
     catch(e){
-      if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+      if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
       errMsg=e.message;
     }
   }
@@ -1283,7 +1332,7 @@ async function postToLinkedIn(btn,m,li,post){
   let j;
   try{j=await call('li-post',post)}
   catch(e){   // the post may have gone up before the connection dropped, so the button stays off
-    m.className='small err';m.textContent=e.status===401?'Your board sign-in ran out, so nothing was posted. Reload the page.':'No answer came back. Look at your LinkedIn before posting again; reload this page to retry.';return;
+    m.className='small err';m.textContent=e.status===401?'Your sign-in has expired, so nothing was posted. Sign in again at the top of the page.':'No answer came back. Look at your LinkedIn before posting again; reload this page to retry.';return;
   }
   if(j.ok){m.className='badge-ok';m.innerHTML='Posted to LinkedIn.'+(j.url?' <a href="'+esc(j.url)+'" target="_blank" rel="noopener noreferrer">See the post</a>':'');return}
   btn.disabled=false;m.className='small err';
@@ -2096,7 +2145,7 @@ async function showSpeakers(){
     SPK=spkNormalize(spRes,fbEvents);
     renderSpeakers(SPK);
   }catch(e){
-    if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+    if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
     shell('Speakers','<p class="err">Could not load speakers ('+esc(e.message)+').</p>');
   }
 }
@@ -2175,7 +2224,7 @@ function certHtml(st){
   }else out+=said;
   return out+'<div class="b"><button class="act" data-do="reload"'+off+'>Reload the list</button></div>';
 }
-const certErr=e=>e.status===401?'Access session expired. Reload the page to sign in again.':/^(TypeError|SyntaxError)$/.test(e.name)?'No answer from the server. Check your connection and reload the list.':e.message;
+const certErr=e=>e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':/^(TypeError|SyntaxError)$/.test(e.name)?'No answer from the server. Check your connection and reload the list.':e.message;
 const certForget=(st,prefix)=>Object.keys(st.typed).forEach(k=>{if(k.startsWith(prefix))delete st.typed[k]});
 // One request. Every answer carries the whole list again.
 async function certAsk(st,fields){
@@ -2310,7 +2359,7 @@ async function agendaDo(st,what){
     }
   }catch(e){
     if(e.message==='key')return;
-    st.err=e.status===401?'Access session expired. Reload to sign in again.':'That did not work: '+e.message;
+    st.err=e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'That did not work: '+e.message;
   }finally{st.busy=''}
   agendaDraw(st);
 }
@@ -2582,7 +2631,7 @@ function renderStats(data,notice){
       renderStats(res,'');
     }catch(e){
       btn.disabled=false;
-      if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+      if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
       if(msg){msg.className='small err';msg.textContent='Could not refresh stats: '+e.message}
     }
   };
@@ -2618,10 +2667,12 @@ async function showStats(fy){
     if(!res.ok)throw new Error(res.error||'Failed to load stats');
     renderStats(res,'');
   }catch(e){
-    if(e.status===401){page('<p class="card err">Access session expired. Reload to sign in again.</p>');return}
+    if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
     shell('Stats','<p class="err">Could not load stats ('+esc(e.message)+').</p>');
   }
 }
+// Back on the page after minutes away (another tab, a locked phone): get the current lists.
+if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&SP&&FB&&(TAB==='sponsors'||TAB==='feedback'))refreshIfOld()});
 addEventListener('hashchange',()=>{const t=tabOf(location.hash);if(t===TAB)return;TAB=t;if(KEY||ACCESS_MODE)show()});
 // Behind the sign-in the old passphrase is no longer used, and an attendee list from a past luncheon has no reason to stay here.
 function dropOldSaved(now){

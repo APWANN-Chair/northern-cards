@@ -193,14 +193,14 @@ test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints'
   await b.api({ op: 'set', event: 'EV 1', changes: [{ id: 'a1', in: true }] });
 
   assert.equal(calls[0].url, '/api/board/sponsors');
-  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[0].init.method, undefined);
   assert.equal(calls[1].url, '/api/board/sponsors/status');
   assert.equal(calls[1].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[1].init.body), { row: '1|a@b.com|EV1', status: 'Paid' });
   assert.equal(calls[2].url, '/api/board/feedback');
-  assert.equal(calls[2].init, undefined);
+  assert.equal(calls[2].init.method, undefined);
   assert.equal(calls[3].url, '/api/board/attendees?eventId=EV%201');
-  assert.equal(calls[3].init, undefined);
+  assert.equal(calls[3].init.method, undefined);
   assert.equal(calls[4].url, '/api/board/checkin');
   assert.equal(calls[4].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[4].init.body), { event: 'EV 1', changes: [{ id: 'a1', in: true }] });
@@ -270,13 +270,13 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
   await b.call('email-draft', { mode: 'newsletter', audience: 'all', subject: 'News', expectedCount: 12 });
 
   assert.equal(calls[0].url, '/api/board/headcount?eventId=EV1');
-  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[0].init.method, undefined);
   assert.equal(calls[1].url, '/api/board/headcount');
   assert.equal(calls[1].init.method, 'POST');
   assert.equal(calls[2].url, '/api/board/headcount/sent');
   assert.equal(calls[2].init.method, 'POST');
   assert.equal(calls[3].url, '/api/board/promo');
-  assert.equal(calls[3].init, undefined);
+  assert.equal(calls[3].init.method, undefined);
   assert.equal(calls[4].url, '/api/board/linkedin/post');
   assert.equal(calls[4].init.method, 'POST');
   assert.equal(calls[5].url, '/api/board/email/preview');
@@ -716,7 +716,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
       }
       if (url === '/api/board/email/look') {
-        const look = init ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
+        const look = init.body ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, ...look }; } };
       }
       if (url === '/api/board/email/lstmpl') {
@@ -998,7 +998,7 @@ test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor co
   await b.call('sponsors-confirm', { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
 
   assert.equal(calls[0].url, '/api/board/speakers');
-  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[0].init.method, undefined);
   assert.equal(calls[1].url, '/api/board/speakers/status');
   assert.equal(calls[1].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[1].init.body), { id: 'spk-1', status: 'Scheduled', eventId: 'EV1', headshotApproved: true, notes: 'Confirmed' });
@@ -1665,9 +1665,9 @@ test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe ren
   await b.call('stats-refresh', { fy: '2026-2027' });
 
   assert.equal(calls[0].url, '/api/board/stats?fy=2026-2027');
-  assert.equal(calls[0].init, undefined);
+  assert.equal(calls[0].init.method, undefined);
   assert.equal(calls[1].url, '/api/board/stats?fy=2026-2027&refresh=1');
-  assert.equal(calls[1].init, undefined);
+  assert.equal(calls[1].init.method, undefined);
   assert.equal(calls[2].url, '/api/board/stats/refresh');
   assert.equal(calls[2].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[2].init.body), { fy: '2026-2027' });
