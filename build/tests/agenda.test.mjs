@@ -5,121 +5,124 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { FakeSpreadsheet, makeServices, loadGs, gsConst } from './fakes.mjs';
-import { agendaBlocks } from '../../worker/src/agenda.js';
+import { FakeDoc, TYPE, JANUARY } from './agenda-doc.mjs';
+import { dutyDates } from '../../worker/src/agenda.js';
 
-const TYPE = { PARAGRAPH: 'P', LIST_ITEM: 'LI', TABLE: 'T' };
-const HEADING = { NORMAL: 'normal', TITLE: 'title', SUBTITLE: 'sub', HEADING1: 'h1', HEADING2: 'h2' };
-const style = (el) => new Proxy({}, { get: (t, k) => (/^set(FontFamily|FontSize|ForegroundColor|Bold)$/.test(k) ? function () { if (!el()) throw new Error('styling empty text'); return this; } : undefined) });
-class Block {
-  constructor(type, text) { this.type = type; this.text = String(text); this.heading = HEADING.NORMAL; }
-  getType() { return this.type; } asParagraph() { return this; } asListItem() { return this; } getText() { return this.text; }
-  getHeading() { return this.heading; } setHeading(h) { if (!h) throw new Error('no such heading'); this.heading = h; return this; }
-  setSpacingBefore() { return this; } setSpacingAfter() { return this; } setGlyphType(g) { if (!g) throw new Error('no glyph'); return this; }
-  editAsText() { return style(() => this.text); }
-}
-class Cell { constructor(t) { this.t = String(t); } getText() { return this.t; } setText(t) { this.t = String(t); return this; } setBackgroundColor() { return this; } editAsText() { return style(() => this.t); } }
-class Row { constructor(c) { this.c = c.map((x) => new Cell(x)); } getNumCells() { return this.c.length; } getCell(i) { if (!this.c[i]) throw new Error('no cell'); return this.c[i]; } appendTableCell(t) { this.c.push(new Cell(t)); } editAsText() { return style(() => 'x'); } values() { return Array.from(this.c, (x) => x.t); } }
-class Table {
-  constructor(rows) { this.type = TYPE.TABLE; if (rows.some((r) => r.some((x) => typeof x !== 'string'))) throw new Error('cells must be text'); this.r = rows.map((x) => new Row(x)); }
-  getType() { return this.type; } getNumRows() { return this.r.length; } getRow(i) { return this.r[i]; } appendTableRow() { const r = new Row([]); this.r.push(r); return r; }
-  setBorderColor() { return this; } setColumnWidth() { return this; } editAsText() { return style(() => 'x'); } values() { return Array.from(this.r, (x) => x.values()); }
-}
-class Body {
-  constructor() { this.k = [new Block(TYPE.PARAGRAPH, '')]; }
-  setMarginTop() { return this; } setMarginBottom() { return this; } setMarginLeft() { return this; } setMarginRight() { return this; }
-  add(x) { this.k.push(x); return x; } appendParagraph(t) { return this.add(new Block(TYPE.PARAGRAPH, t)); } appendListItem(t) { return this.add(new Block(TYPE.LIST_ITEM, t)); } appendTable(r) { return this.add(new Table(r)); }
-  getNumChildren() { return this.k.length; } getChild(i) { return this.k[i]; } removeChild(x) { this.k = this.k.filter((y) => y !== x); } getTables() { return this.k.filter((x) => x.type === TYPE.TABLE); }
-}
-
-function world({ breakDraw = false } = {}) {
-  const props = { DRAFT_API_KEY: 'k' }, s = makeServices(new FakeSpreadsheet({}), { props }), docs = {}, files = [], trashed = [];
+function world({ start = JANUARY, name = '2027-01-07 APWA NN Agenda', breakCopy = false } = {}) {
+  const props = { DRAFT_API_KEY: 'k' }, s = makeServices(new FakeSpreadsheet({}), { props }), docs = {}, trashed = [];
   const folder = { files: [], getFilesByType: (t) => { assert.equal(t, 'application/vnd.google-apps.document'); let i = 0; return { hasNext: () => i < folder.files.length, next: () => folder.files[i++] }; } };
-  s.g.DriveApp = { getFolderById: (id) => { assert.equal(id, gsConst('agenda.gs', 'AGENDAS_FOLDER_ID')); return folder; }, getFileById: (id) => files.find((f) => f.getId() === id) };
-  s.g.DocumentApp = {
-    ElementType: TYPE, ParagraphHeading: HEADING, GlyphType: { BULLET: 'b' }, openById: (id) => docs[id],
-    create(name) {
-      const id = 'doc' + (files.length + 1), body = new Body();
-      if (breakDraw) body.appendTable = () => { throw new Error('Docs is busy'); };
-      docs[id] = { getId: () => id, getBody: () => body, saveAndClose() {} };
-      files.push({ getId: () => id, getName: () => name, getUrl: () => 'https://docs.google.com/document/d/' + id + '/edit', moveTo: (f) => f.files.push(files.find((x) => x.getId() === id)), setTrashed: () => trashed.push(name) });
-      return docs[id];
-    },
+  const add = (title, spec) => {
+    const id = 'doc' + (folder.files.length + 1), doc = new FakeDoc(spec);
+    docs[id] = doc;
+    const f = { getId: () => id, getName: () => title, getUrl: () => 'https://docs.google.com/document/d/' + id + '/edit', setTrashed: () => { trashed.push(title); folder.files = folder.files.filter((x) => x !== f); },
+      makeCopy: (n, to) => { assert.equal(to, folder); const c = add(n, doc.spec()); if (breakCopy) docs[c.getId()].getBody = () => { throw new Error('Docs is busy'); }; return c; } };
+    folder.files.push(f);
+    return f;
   };
+  if (start) add(name, start);
+  s.g.DriveApp = { getFolderById: (id) => { assert.equal(id, gsConst('agenda.gs', 'AGENDAS_FOLDER_ID')); return folder; }, getFileById: (id) => folder.files.find((f) => f.getId() === id) };
+  s.g.DocumentApp = { ElementType: TYPE, HorizontalAlignment: { CENTER: 'center' }, openById: (id) => docs[id] };
   const gs = loadGs(['checkin.gs', 'agenda.gs'], s.g);
   const post = (op, x = {}) => JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ op: 'agenda-' + op, key: 'k', ...x }) } }).s);
-  return { post, docs, folder, trashed, table: (id, name) => docs[id].getBody().getTables().find((t) => t.values()[0][0] === name) };
+  return { post, docs, folder, trashed };
 }
-const jan = (x = {}) => ({ month: 'January 2027', speaker: 'Doa Ross', topic: 'Water', sponsor: '', asked: ['Shaw'], ...x });
-const feb = (x = {}) => ({ month: 'February 2027', speaker: '', topic: '', sponsor: '', asked: [], ...x });
-const blocks = (rows, meeting = '2027-01-07') => agendaBlocks({ meeting, time: '12:00', place: 'Reno', officers: [{ name: 'Al', role: 'Branch Chair' }], rows, luncheon: '2027-01-21', open: [], minutesOf: '' });
-
-test('make: draws the agenda once, in the folder, with what is still needed', () => {
-  const w = world();
-  assert.equal(w.post('make', { date: '2027-01-07', blocks: blocks([jan(), feb()]) }).ok, true);
-  assert.deepEqual(w.folder.files.map((f) => f.getName()), ['2027-01-07 APWA NN Agenda']);
-  assert.deepEqual(w.table('doc1', 'Month').values().slice(1), [['January 2027', 'Doa Ross', 'Water', '', 'Sponsor (asked: Shaw)'], ['February 2027', '', '', '', 'Speaker\nTopic\nSponsor']]);
-  assert.equal(w.docs.doc1.getBody().getChild(0).getText(), 'APWA Northern Nevada Branch', 'no empty line on top');
-  assert.match(w.post('make', { date: '2027-01-07', blocks: blocks([jan()]) }).error, /already an agenda/);
-  assert.equal(w.folder.files.length, 1);
+const row = (month, x = {}) => ({ month, sure: false, name: '', company: '', topic: '', inquiry: false, contact: '', sponsor: '', ...x });
+const JAN = { month: 'January 2027', date: '2027-01-21', label: 'January 21' }, FEB = { month: 'February 2027', date: '2027-02-18', label: 'February 18' }, MAR = { month: 'March 2027', date: '2027-03-18', label: 'March 18' };
+const plan = (x = {}) => ({
+  title: 'February 2027', day: 'Thursday, February 4, 2027', next: 'March 4, 2027', time: '12:00–1:00 PM', place: '', open: 'JUB (Mo)',
+  duties: dutyDates({ meeting: '2027-02-04', luncheon: '2027-02-18', next: '2027-03-04' }), rows: [row('February 2027'), row('March 2027')], luncheons: [FEB, MAR], ...x,
 });
 
-test('update: approved names come in, notes and typed entries stay, and nothing outside the table changes', () => {
-  const w = world();
-  w.post('make', { date: '2027-01-07', blocks: blocks([jan(), feb()]) });
-  const t = w.table('doc1', 'Month'), other = () => JSON.stringify(w.docs.doc1.getBody().k.filter((x) => x !== t));
-  t.getRow(2).getCell(1).setText('Kelly and Ty (maybe)');
-  t.appendTableRow(); ['April 2027', 'Spring Conference', '', '', ''].forEach((x) => t.getRow(3).appendTableCell(x));
-  const before = other();
-  let r = w.post('update', { date: '2027-01-07', rows: [jan({ sponsor: 'NCE', asked: [] }), feb(), { month: 'May 2027', speaker: '', topic: '', sponsor: '', asked: [] }] });
-  assert.deepEqual(r.changed, ['January 2027', 'February 2027', 'May 2027']);
-  assert.deepEqual(t.values().slice(1), [['January 2027', 'Doa Ross', 'Water', 'NCE', 'Second sponsor'], ['February 2027', 'Kelly and Ty (maybe)', '', '', 'Topic\nSponsor'], ['April 2027', 'Spring Conference', '', '', ''], ['May 2027', '', '', '', 'Speaker\nTopic\nSponsor']]);
-  t.getRow(1).getCell(3).setText('NCE (check coming)');
-  r = w.post('update', { date: '2027-01-07', rows: [jan({ sponsor: 'NCE', asked: [] })] });
-  assert.deepEqual(r.changed, []);
-  assert.equal(t.getRow(1).getCell(3).getText(), 'NCE (check coming)');
-  assert.equal(other(), before);
-});
-
-test('update: a sponsor who drops out is taken off again', () => {
-  const w = world();
-  w.post('make', { date: '2027-01-07', blocks: blocks([jan({ sponsor: 'NCE\nCME' })]) });
-  w.post('update', { date: '2027-01-07', rows: [jan({ sponsor: 'NCE', asked: [] })] });
-  assert.equal(w.table('doc1', 'Month').getRow(1).getCell(3).getText(), 'NCE');
-  w.post('update', { date: '2027-01-07', rows: [jan({ sponsor: '', asked: [] })] });
-  assert.equal(w.table('doc1', 'Month').getRow(1).getCell(3).getText(), '');
-});
-
-test('the next agenda carries over open action items and future ideas, not finished ones', () => {
-  const w = world();
-  w.post('make', { date: '2027-01-07', blocks: blocks([jan()]) });
-  const t = w.table('doc1', 'Action item');
-  [['Order swag', 'Al', 'Feb 4', ''], ['Send photos', 'Al', 'Jan 8', 'x']].forEach((r, i) => r.forEach((v, j) => t.getRow(i + 1).getCell(j).setText(v)));
-  w.docs.doc1.getBody().appendListItem('School tours');
-  const lunch = w.table('doc1', 'Month');
-  lunch.appendTableRow(); ['February 2027', 'Kelly (typed)', '', '', ''].forEach((x) => lunch.getRow(2).appendTableCell(x));
-  const r = w.post('make', { date: '2027-02-04', blocks: blocks([feb({ topic: 'Drilling' })], '2027-02-04') });
-  assert.deepEqual(w.table('doc2', 'Month').values()[1], ['February 2027', 'Kelly (typed)', 'Drilling', '', 'Sponsor'], 'what was typed for a coming month is kept');
-  w.post('update', { date: '2027-02-04', rows: [feb({ topic: 'Drilling' })] });
-  assert.equal(w.table('doc2', 'Month').getRow(1).getCell(1).getText(), 'Kelly (typed)');
-  assert.deepEqual([r.carried, r.from], [1, '2027-01-07']);
-  assert.deepEqual(w.table('doc2', 'Action item').values()[1], ['Order swag', 'Al', 'Feb 4', '']);
-  assert.ok(!JSON.stringify(w.table('doc2', 'Action item').values()).includes('Send photos'));
-  assert.equal(w.docs.doc2.getBody().k.at(-1).getText(), 'School tours');
+test('make: copies the last agenda and moves every date to the new meeting', () => {
+  const w = world(), r = w.post('make', { date: '2027-02-04', plan: plan() });
+  assert.deepEqual([r.ok, r.from, r.check], [true, '2027-01-07', []], r.error);
+  const d = w.docs.doc2;
+  assert.deepEqual(d.headers(), ['APWA NN Agenda February 2027 Board Meeting', 'February 2027 Board Meeting']);
+  const text = d.lines();
+  assert.equal(text[0], '12:00 – 1:00 PM, Thursday, February 4, 2027');
+  assert.ok(text.includes('Minutes 1/7/27 '));
+  assert.ok(text.includes('Next Board Meeting: March 4, 2027 @ The Office'));
+  assert.ok(text.includes('February 5: send the newsletter from the Email tab'));
+  assert.ok(text.includes('February 16, 5:00 PM: send the final headcount to the venue'), "moved off Presidents' Day");
+  assert.ok(text.includes('By each board meeting: confirm the next two speakers'));
+  assert.ok(text.includes('Discuss swag'), 'notes come along');
+  assert.deepEqual(d.table('Board Members')[1], ['Al - Chair', '', 'Bo - Trustee', '']);
+  assert.deepEqual(d.table('Save the Date!').slice(2), [['Monthly Luncheon', 'February 18, 2027', 'Atlantis'], ['Game (YP)', 'March 6, 2027', 'Arena'], ['Monthly Luncheon', 'March 18, 2027', 'Atlantis']]);
+  assert.deepEqual(text.slice(text.indexOf('Next membership event:') + 1, text.indexOf('Speakers list:')), ['February 18 – Kay, GES – Drilling', 'March 18 – speaker to be confirmed']);
+  assert.deepEqual(w.docs.doc1.spec(), new FakeDoc(JANUARY).spec(), 'the January agenda is untouched');
   assert.deepEqual(w.post('list').agendas.map((a) => a.date), ['2027-02-04', '2027-01-07']);
 });
 
-test('a failure part way leaves no half-made agenda, and an update needs an agenda', () => {
-  const w = world({ breakDraw: true });
-  assert.match(w.post('make', { date: '2027-01-07', blocks: blocks([jan()]) }).error, /Docs is busy/);
-  assert.deepEqual([w.folder.files.length, w.trashed.length], [0, 1]);
-  assert.match(w.post('update', { date: '2027-01-07', rows: [] }).error, /no agenda for that meeting/);
+test('make: says what it could not work out, and a month with no luncheon says so', () => {
+  const start = structuredClone(JANUARY);
+  start.body.find((x) => x.li === 'January 8: send the newsletter from the Email tab').li = 'January 8: bring the banner';
+  start.body = start.body.filter((x) => !/^Minutes/.test(x.li || ''));
+  const w = world({ start });
+  const r = w.post('make', { date: '2027-04-01', plan: plan({ time: '4:00 PM', place: 'Library', duties: dutyDates({ meeting: '2027-04-01', luncheon: '', next: '2027-05-06' }) }) });
+  assert.deepEqual(r.check, ['the Begin Meeting time', 'the date of the minutes', 'the date of "bring the banner"']);
+  const text = w.docs.doc2.lines();
+  assert.deepEqual(text.slice(0, 2), ['4:00 PM, Thursday, February 4, 2027', 'Library']);
+  assert.ok(text.includes('No luncheon this month: send the final headcount to the venue'));
+});
+
+test('update: approved speakers and sponsors go in, typed words stay, and nothing else changes', () => {
+  const w = world(), d = w.docs.doc1, before = d.spec();
+  const rows = [row('January 2027', { name: 'Doa Ross, PE, Water District', topic: 'Water', contact: 'Cy', sponsor: 'Shaw (inquiry)', inquiry: true }), row('February 2027', { sure: true, name: 'Kay, PG', company: 'GES', topic: 'Sonic Drilling' }), row('March 2027', { contact: 'Di', sponsor: 'NCE, CME' })];
+  const r = w.post('update', { date: '2027-01-07', plan: { rows, luncheons: [JAN, FEB], open: 'JUB (Mo)' } });
+  assert.deepEqual(r.changed, ['February 2027', 'March 2027'], r.error);
+  const talks = d.table('SPEAKER LIST'), paid = d.table('SPONSORSHIP LIST');
+  assert.deepEqual(talks.find((x) => x[0] === 'January, 2027'), ['January, 2027', 'Doa Ross', 'LVVWD', 'Water'], 'a Square listing does not replace typed words');
+  assert.deepEqual(talks.find((x) => x[0] === 'February, 2027'), ['February, 2027', 'Kay, PG', 'GES', 'Sonic Drilling']);
+  assert.deepEqual(paid.find((x) => x[0] === 'March, 2027'), ['March, 2027', 'Di', 'NCE, CME']);
+  assert.ok(d.lines().includes('February 18 – Kay, PG, GES – Sonic Drilling'));
+  assert.ok(d.lines().includes('January 21 – Doa Ross, LVVWD – Water'));
+  const other = (s) => JSON.stringify(s.body.filter((x) => !/ LIST$/.test(x.table?.[0][0].across || '') && !/^February 18 –/.test(x.li || '')));
+  assert.equal(other(d.spec()), other(before));
+  assert.deepEqual(w.post('update', { date: '2027-01-07', plan: { rows, luncheons: [JAN, FEB], open: 'JUB (Mo)' } }).changed, [], 'a second press changes nothing');
+});
+
+test('update: an inquiry that is confirmed loses its note, and a sponsor who drops out is taken off', () => {
+  const w = world(), cell = () => w.docs.doc1.table('SPONSORSHIP LIST').find((x) => x[0] === 'January, 2027').slice(1);
+  const go = (x) => w.post('update', { date: '2027-01-07', plan: { rows: [row('January 2027', x)], luncheons: [JAN], open: '' } });
+  assert.deepEqual(cell(), ['Cy', 'Shaw (inquiry)']);
+  go({ contact: 'Cy', sponsor: 'Shaw' });
+  assert.deepEqual(cell(), ['Cy', 'Shaw']);
+  go({ sponsor: 'Wilson' });
+  assert.deepEqual(cell(), ['', 'Wilson'], 'the old contact goes with the old sponsor');
+  go({});
+  assert.deepEqual(cell(), ['', '']);
+});
+
+test('update: a row that runs across keeps its words, with confirmed sponsors after them', () => {
+  const w = world();
+  w.post('update', { date: '2027-01-07', plan: { rows: [row('April 2027', { sure: true, name: 'Zed', sponsor: 'NCE, CME' })], luncheons: [], open: '' } });
+  assert.equal(w.docs.doc1.table('SPEAKER LIST').find((x) => x[0] === 'April, 2027')[1], 'Spring Conference');
+  assert.equal(w.docs.doc1.table('SPONSORSHIP LIST').find((x) => x[0] === 'April, 2027')[1], 'Spring Conference: NCE, CME');
+});
+
+test('make: in a new fiscal year the lists move up a year and empty out', () => {
+  const w = world({ name: '2027-06-03 APWA NN Agenda' });
+  w.post('make', { date: '2028-01-06', plan: plan({ rows: [row('January 2028', { name: 'New', topic: 'Roads' })], luncheons: [] }) });
+  const t = w.docs.doc2.table('SPEAKER LIST');
+  assert.deepEqual(t.slice(2).map((x) => x[0]), ['January, 2028', 'February, 2028', 'March, 2028', 'April, 2028']);
+  assert.deepEqual([t[2][1], t[3][1], t[5][1]], ['New', '', 'Spring Conference']);
+});
+
+test('a failure part way leaves no half-made agenda, and problems are explained', () => {
+  const w = world({ breakCopy: true });
+  assert.match(w.post('make', { date: '2027-02-04', plan: plan() }).error, /Docs is busy/);
+  assert.deepEqual([w.folder.files.length, w.trashed.length], [1, 1]);
+  assert.match(w.post('make', { date: '2027-01-07', plan: plan() }).error, /already an agenda/);
+  assert.match(w.post('update', { date: '2027-02-04', plan: plan() }).error, /no agenda for that meeting/);
   assert.match(w.post('make', { date: 'soon' }).error, /meeting date/);
+  assert.match(world({ start: null }).post('make', { date: '2027-02-04', plan: plan() }).error, /no earlier agenda/);
+  assert.match(world({ start: { headers: [], body: [{ p: 'x' }] } }).post('update', { date: '2027-01-07', plan: plan() }).error, /SPEAKER LIST table was not found/);
 });
 
 const src = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'board.html'), 'utf8');
 function page(answers) {
   const asked = [], v = { innerHTML: '' }, root = {};
-  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"').replace('/*OFFICERS*/[]', '[{"name":"Al","role":"Chair"}]')
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"')
     .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nTAB="agenda";this.t={showAgenda,agendaDo,agendaNext,state:()=>AGENDA};');
   const ctx = vm.createContext({
     location: { hash: '', protocol: 'https:', assign() {} }, history: { replaceState() {} }, navigator: {},
@@ -133,7 +136,7 @@ function page(answers) {
 
 test('page: offers Make until there is an agenda for the date, then Open and Update', async () => {
   const A = { date: '2027-01-07', name: 'x', url: 'https://docs.google.com/document/d/a/edit' };
-  const p = page((q) => (q.do === 'list' ? { ok: true, agendas: [] } : q.do === 'make' ? { ok: true, agenda: A, carried: 2 } : { ok: true, agenda: A, changed: ['January 2027'] }));
+  const p = page((q) => (q.do === 'list' ? { ok: true, agendas: [] } : q.do === 'make' ? { ok: true, agenda: A, from: '2026-12-03', check: ['the date of the minutes'] } : { ok: true, agenda: A, changed: ['January 2027'] }));
   assert.equal(p.t.agendaNext(new Date('2026-12-28T20:00:00Z')), '2027-01-07');
   assert.equal(p.t.agendaNext(new Date('2027-01-08T04:00:00Z')), '2027-01-07', 'still the 7th in Reno');
   assert.equal(p.t.agendaNext(new Date('2027-01-08T20:00:00Z')), '2027-02-04');
@@ -142,8 +145,8 @@ test('page: offers Make until there is an agenda for the date, then Open and Upd
   assert.match(p.html(), /data-do="make"/);
   assert.doesNotMatch(p.html(), /data-do="update"/);
   await p.t.agendaDo(p.t.state(), 'make');
-  assert.deepEqual([p.asked.at(-1).url, p.asked.at(-1).date, p.asked.at(-1).officers.length], ['/api/board/agenda', '2027-01-07', 1]);
-  assert.match(p.html(), /2 open action items carried over/);
+  assert.deepEqual([p.asked.at(-1).url, p.asked.at(-1).date], ['/api/board/agenda', '2027-01-07']);
+  assert.match(p.html(), /made from the Dec 3, 2026 one\. Please check: the date of the minutes\./);
   assert.match(p.html(), /Open agenda/);
   await p.t.agendaDo(p.t.state(), 'update');
   assert.match(p.html(), /Updated: January 2027\./);

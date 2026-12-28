@@ -1,5 +1,5 @@
-// The board page's Agenda tab. This decides what goes in a board meeting agenda (dates, luncheons, monthly duties) and sends it to
-// the APWA Check-In script (build/agenda.gs), which makes the Google Doc in the chapter's agendas folder.
+// The board page's Agenda tab. This works out what belongs in a board meeting agenda (dates, luncheons, when each monthly duty is due)
+// and sends it to the APWA Check-In script (build/agenda.gs), which copies the last agenda and puts these in.
 import { SHEET_SPONSORS, SP_C, sheetIds } from './constants.js';
 import { createAgendaDesk } from './gmail.js';
 import { defaultHeadcountDueAt, isUsFederalHoliday } from './headcount.js';
@@ -17,9 +17,9 @@ const clean = (v, max = 200) => String(v ?? '').replace(/^'/, '').replace(/\s+/g
 const at = (ymd) => new Date(ymd + 'T12:00:00Z');
 const realDay = (ymd) => YMD.test(ymd) && at(ymd).toISOString().slice(0, 10) === ymd;
 const say = (ymd, opts) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(at(ymd));
-const short = (ymd) => say(ymd, { weekday: 'short', month: 'short', day: 'numeric' });
+const day = (ymd) => say(ymd, { month: 'long', day: 'numeric' });
+const full = (ymd) => say(ymd, { month: 'long', day: 'numeric', year: 'numeric' });
 const monthName = (ym) => say(ym + '-01', { month: 'long', year: 'numeric' });
-const NBSP = String.fromCharCode(160);   // keeps a box on the line with its name
 const plus = (ymd, days) => new Date(at(ymd).getTime() + days * 86400_000).toISOString().slice(0, 10);
 const nextMonth = (ym) => plus(ym + '-28', 7).slice(0, 7);
 
@@ -42,106 +42,53 @@ export const meetingAfter = (ymd) => {
   return isUsFederalHoliday(first) ? plus(first, 7) : first;
 };
 
-/** One row per luncheon month: who is approved, and what the month still has to find. */
+/** One row per luncheon month. sure: from the Speakers tab, not only the Square listing. inquiry: nobody has confirmed, so an offer is shown. */
 export function luncheonRows({ months, events, speakers, sponsors }) {
+  const all = (list, by) => [...new Set(list.map((x) => x[by]).filter(Boolean))];
   return months.map((m) => {
     const ev = events.find((e) => e.id === m.id) || events.find((e) => String(e.date || '').slice(0, 7) === m.ym);
     const ids = new Set([m.id, 'm' + m.ym.replace('-', ''), ev?.id].filter(Boolean));
     const talks = speakers.filter((s) => ids.has(s.eventId) && /^(Scheduled|Completed)$/i.test(s.status));
     const det = ev?.details || {};
     const known = (v) => (/^(tbd|tba|n\/?a)\.?$/i.test(clean(v)) ? '' : clean(v));
-    const mine = sponsors.filter((s) => ids.has(s.eventId));
+    const mine = sponsors.filter((s) => ids.has(s.eventId)), yes = mine.filter((s) => /^(Confirmed|Paid|Thanked)$/i.test(s.status));
+    const asked = yes.length ? [] : mine.filter((s) => /^Inquiry$/i.test(s.status)), show = yes.length ? yes : asked;
     return {
       month: monthName(m.ym),
-      date: ev?.date || '',
-      speaker: talks.length ? talks.map((s) => [[s.name, s.credentials].filter(Boolean).join(', '), s.organization].filter(Boolean).join(', ')).join('\n') : known(det.speaker),
-      topic: talks.map((s) => s.title).filter(Boolean).join('\n') || known(det.topic),
-      sponsor: mine.filter((s) => /^(Confirmed|Paid|Thanked)$/i.test(s.status)).map((s) => s.company).join('\n'),
-      asked: mine.filter((s) => /^Inquiry$/i.test(s.status)).map((s) => s.company),
+      date: ev?.date || nthWeekday(m.ym, 4, 3),
+      sure: talks.length > 0,
+      name: talks.length ? talks.map((s) => [s.name, s.credentials].filter(Boolean).join(', ')).join(' and ') : known(det.speaker),
+      company: all(talks, 'organization').join(', '),
+      topic: all(talks, 'title').join('; ') || known(det.topic),
+      inquiry: asked.length > 0,
+      contact: all(show, 'contact').join(', '),
+      sponsor: all(show, 'company').map((c) => c + (asked.length ? ' (inquiry)' : '')).join(', '),
     };
   });
 }
 
-/** Each officer's duties for the month, with due dates worked out from the meeting and the luncheon. */
-export function monthlyDuties({ meeting, luncheon, next }) {
-  const by = (ymd, what) => ({ due: ymd, text: what });
-  const L = luncheon;
-  const list = (...rows) => rows.filter(Boolean).sort((a, b) => a.due.localeCompare(b.due)).map((r) => short(r.due) + ': ' + r.text);
+/** When each monthly duty is due. The duties themselves are written in the agenda; find is how each one's words start, after its date. */
+export function dutyDates({ meeting, luncheon, next }) {
+  const L = luncheon, lunch = (days) => (L ? day(workday(plus(L, days))) : 'No luncheon this month');
   const monday = plus(meeting, -((at(meeting).getUTCDay() + 6) % 7));
-  return {
-    chair: list(
-      L && by(workday(plus(L, -14)), 'Luncheon listing on Square is complete (topic, speaker, PDH hours)'),
-      by(workday(plus(meeting, 1)), 'Send the newsletter'),
-      L && by(workday(plus(L, 1)), 'Send the sponsor thank-you drafts'),
-      L && by(workday(plus(L, 7)), 'Send PDH certificates and review the feedback'),
-      by(next, 'Speakers confirmed for the next two luncheons'),
-    ),
-    sponsors: list(
-      L && by(workday(plus(L, -14)), 'Luncheon sponsor confirmed'),
-      L && by(workday(plus(L, -1)), 'Sponsor logo received and payment marked Paid'),
-      L && by(L, 'Take photos at the luncheon'),
-      L && by(workday(plus(L, 7)), 'Send the luncheon photos to the chapter Gmail'),
-      by(next, 'Sponsors lined up for the next two luncheons'),
-      by(next, 'One outreach update'),
-    ),
-    treasurer: list(
-      by(meeting, 'Account balance and monthly report'),
-      L && by(defaultHeadcountDueAt(L).slice(0, 10), 'Final headcount to the venue by 5 PM, then Mark Sent on the board page'),
-      L && by(workday(plus(L, -1)), 'Sponsor payments checked'),
-    ),
-    secretary: list(
-      by(workday(plus(meeting, 7)), 'Send the minutes'),
-      by(workday(plus(next, -7)), 'Make and share the next agenda (board page, Agenda tab)'),
-    ),
-    members: list(
-      by(meeting, 'Member count'),
-      L && by(workday(plus(L, -7)), 'Contact new and renewing members'),
-      L && by(L, 'Recognize new members at the luncheon'),
-    ),
-    yp: list(
-      by(workday(monday), 'Send event results, plans and photos to the chapter Gmail for the newsletter'),
-      by(meeting, 'Budget and upcoming events'),
-      { due: next, text: 'LinkedIn post for each event, within a week of it' },
-    ),
-  };
-}
-
-const SECTIONS = [
-  ['chair', 'Chair', /^(?:branch\s+)?chair$/i],
-  ['sponsors', 'Sponsorship and outreach', /vice[\s-]*chair|2nd year trustee/i],
-  ['treasurer', 'Treasurer', /treasurer/i],
-  ['secretary', 'Secretary', /secretary/i],
-  ['members', 'Membership', /1st year trustee/i],
-  ['yp', 'Young Professionals', /young professional|\byp\b/i],
-];
-
-/** The whole agenda as plain blocks, in the order they appear. build/agenda.gs draws each kind. */
-export function agendaBlocks({ meeting, time, place, officers, rows, luncheon, open, minutesOf }) {
-  const next = meetingAfter(meeting), duties = monthlyDuties({ meeting, luncheon, next });
-  const long = (d) => say(d, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  const blocks = [
-    { t: 'title', text: 'APWA Northern Nevada Branch' },
-    { t: 'sub', text: monthName(meeting.slice(0, 7)) + ' Board Meeting' },
-    { t: 'p', text: [long(meeting), time, place].filter(Boolean).join(' · ') },
-    { t: 'p', text: 'Attending: ' + officers.map((o) => ('☐ ' + o.name).replace(/ /g, NBSP)).concat('Guests: ').join('   ') },
-    { t: 'p', text: 'Minutes from ' + (minutesOf ? say(minutesOf, { month: 'long', day: 'numeric' }) : 'the last meeting') + ':  motion ____________   second ____________' },
-    { t: 'h1', text: 'Save the date' },
-    { t: 'ul', items: [luncheon && short(luncheon) + ': ' + monthName(luncheon.slice(0, 7)) + ' luncheon', short(next) + ': Next board meeting'].filter(Boolean) },
-    { t: 'h1', text: 'Decisions and action items' },
-    { t: 'table', name: 'actions', head: ['Action item', 'Owner', 'Due', 'Done'], rows: [], widths: [270, 90, 70, 38] },
-    { t: 'h1', text: 'Luncheons' },
-    { t: 'table', name: 'luncheons', head: ['Month', 'Speaker', 'Topic', 'Sponsor', 'Still needed'], luncheons: rows, widths: [76, 108, 118, 86, 80] },
-    { t: 'h1', text: 'Reports' },
-  ];
-  for (const [id, title, role] of SECTIONS) {
-    const who = officers.filter((o) => role.test(o.role)).map((o) => o.name);
-    blocks.push({ t: 'h2', text: title + (who.length ? ': ' + who.join(', ') : '') });
-    blocks.push({ t: 'ul', label: 'Monthly duties', items: duties[id] });
-    if (id === 'sponsors' && open.length) blocks.push({ t: 'ul', label: 'Sponsor inquiries with no month yet', items: open });
-    blocks.push({ t: 'ul', label: 'Updates', items: [''] }, { t: 'p', text: 'Decisions needed: ' });
-  }
-  blocks.push({ t: 'h1', text: 'Future ideas' }, { t: 'ul', name: 'ideas', items: [] });
-  return blocks;
+  return [
+    ['luncheon topic, speaker', lunch(-14)],
+    ['send the newsletter', day(workday(plus(meeting, 1)))],
+    ['review and send the sponsor thank-you', lunch(1)],
+    ['make and send pdh certificates', lunch(7)],
+    ['confirm the luncheon sponsor', lunch(-14)],
+    ['upload the sponsor', lunch(-1)],
+    ['balance and monthly report', day(meeting)],
+    ['send the final headcount', L ? day(defaultHeadcountDueAt(L).slice(0, 10)) + ', 5:00 PM' : lunch(0)],
+    ['confirm which sponsors have paid', lunch(-1)],
+    ['share the minutes', day(workday(plus(meeting, 7)))],
+    ['collect updates and send out', day(workday(plus(next, -7)))],
+    ['take photos at the luncheon', lunch(0)],
+    ['send photos to', lunch(7)],
+    ['contact new members', lunch(-7)],
+    ['recognize new members', lunch(0)],
+    ['send upcoming events', day(workday(monday))],
+  ].map(([find, when]) => ({ find, when }));
 }
 
 function cleanMonths(raw) {
@@ -163,7 +110,7 @@ async function gather(body, env, deps) {
     ids.speakers ? listSpeakers(env, deps) : [],
     sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs }),
   ]);
-  const sponsors = raw.slice(1).map((r) => ({ company: clean(r[SP_C.Company]), eventId: clean(r[SP_C['Event ID']]), status: clean(r[SP_C.Status]) })).filter((s) => s.company);
+  const sponsors = raw.slice(1).map((r) => ({ company: clean(r[SP_C.Company]), contact: clean(r[SP_C.Contact], 80), eventId: clean(r[SP_C['Event ID']]), status: clean(r[SP_C.Status]) })).filter((s) => s.company);
   const from = String(body.date).slice(0, 7);
   const months = cleanMonths(body.months).filter((m) => m.ym >= from);
   const dated = events.filter((e) => e.date);
@@ -171,11 +118,11 @@ async function gather(body, env, deps) {
   return {
     rows: luncheonRows({ months, events: dated, speakers, sponsors }),
     luncheon: own?.date || (held ? nthWeekday(from, 4, 3) : ''),
-    open: sponsors.filter((s) => !s.eventId && /^Inquiry$/i.test(s.status)).map((s) => s.company),
+    open: sponsors.filter((s) => !s.eventId && /^Inquiry$/i.test(s.status)).map((s) => s.company + (s.contact ? ' (' + s.contact + ')' : '')).join(', ').replace(/, ([^,]*)$/, ' and $1'),
   };
 }
 
-/** { status, data } for one request: { do: 'list' | 'make' | 'update', date, time, place, months, officers }. */
+/** { status, data } for one request: { do: 'list' | 'make' | 'update', date, time, place, months }. */
 export async function agendaRequest(body, env, deps = {}) {
   const what = String(body?.do || '');
   const no = (status, error) => ({ status, data: { ok: false, error } });
@@ -187,12 +134,18 @@ export async function agendaRequest(body, env, deps = {}) {
     if (what === 'list') return { status: 200, data: await ask('list', {}) };
     const date = String(body.date), known = await gather(body, env, deps);
     if (!known.rows.length) return no(400, 'There are no luncheon months to list. Reload the page and try again.');
-    if (what === 'update') return { status: 200, data: await ask('update', { date, rows: known.rows }) };
-    const officers = (Array.isArray(body.officers) ? body.officers : []).slice(0, 20).map((o) => ({ name: clean(o?.name, 80), role: clean(o?.role, 80) })).filter((o) => o.name);
-    const before = await ask('list', {});
-    const minutesOf = (before.agendas || []).map((a) => String(a.date)).filter((d) => realDay(d) && d < date).sort().pop() || '';
-    const blocks = agendaBlocks({ meeting: date, time: clean(body.time, 60), place: clean(body.place, 120), officers, minutesOf, ...known });
-    return { status: 200, data: await ask('make', { date, blocks }) };
+    const plan = {
+      rows: known.rows.map(({ date: _, ...r }) => r),
+      luncheons: known.rows.filter((r) => r.date >= date).slice(0, 2).map((r) => ({ month: r.month, date: r.date, label: day(r.date) })),
+      open: known.open,
+    };
+    if (what === 'update') return { status: 200, data: await ask('update', { date, plan }) };
+    const next = meetingAfter(date);
+    Object.assign(plan, {
+      title: monthName(date.slice(0, 7)), day: say(date, { weekday: 'long' }) + ', ' + full(date), next: full(next),
+      time: clean(body.time, 60), place: clean(body.place, 120), duties: dutyDates({ meeting: date, luncheon: known.luncheon, next }),
+    });
+    return { status: 200, data: await ask('make', { date, plan }) };
   } catch (err) {
     const said = String(err?.message || 'unknown').replace(/^Gmail \w+ failed: /, '');
     return no(502, PLAIN[said] || said);   // never plain "key": the board page would sign out
