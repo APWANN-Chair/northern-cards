@@ -595,7 +595,7 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   const frame = () => Object.assign(mkEl(), { cloneNode: frame, replaceWith: (n) => elements.set('#em-frame', n) });
   elements.set('#em-frame', frame());
 
-  let audienceCount = 42, draftFails = false, savedMsgs = [], olderMsg = null;
+  let audienceCount = 42, draftFails = false, savedMsgs = [], olderMsg = null, uncopied = 1;
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
@@ -627,8 +627,8 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, to: 'chair@apwa.org' }; } };
       }
       if (url === '/api/board/email/saved') {
-        if (init) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data: olderMsg || data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs }; } };
+        if (init?.body) { const { name, data, remove } = JSON.parse(init.body); savedMsgs = remove ? [] : [{ name, data: olderMsg || data }]; return { ok: true, status: 200, redirected: false, async json() { return { ok: true, name, messages: savedMsgs }; } }; }
+        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs, uncopied }; } };
       }
       if (url === '/api/board/email/look') {
         const look = init.body ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
@@ -655,6 +655,8 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   const b = ctx.__test;
 
   await b.showEmail();
+  await new Promise((done) => setTimeout(done));
+  assert.match(getEl('#em-msg-note').textContent, /^1 saved message has no copy in Google Drive yet\./);
   const pageHtml = getEl('#v').innerHTML;
   assert.match(pageHtml, /<iframe id="em-frame"[^>]*sandbox=""[^>]*srcdoc=""/);
   assert.equal(getEl('#em-test').disabled, true, 'Send Test disabled before preview');

@@ -1955,7 +1955,7 @@ function renderEmail(em){
   };
   if(!em.msgsLoaded){
     em.msgsLoaded=true;
-    call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs()}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
+    call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs();if(r.uncopied)msgNote((r.uncopied===1?'1 saved message has':r.uncopied+' saved messages have')+' no copy in Google Drive yet. If this stays, tell the branch chair.')}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
   }
 
   $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();renderBoardOnly();resetPreview(em.typed)};

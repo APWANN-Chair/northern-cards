@@ -5,6 +5,7 @@ import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { fileLogos } from './logo-library.js';
 import { handlePublicSpeak } from './speakers.js';
+import { copyEmails } from './email-copies.js';
 import { fileInvoices } from './invoice.js';
 import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
@@ -148,6 +149,9 @@ export function createHandler(deps = {}) {
         tasks.push(
           fileInvoices(env, effectiveDeps).catch((err) => {
             console.error('Filing invoices in Drive failed:', err?.message || err);
+          }),
+          copyEmails(env, effectiveDeps).catch((err) => {
+            console.error('Copying emails to Drive failed:', err?.message || err);
           }),
         );
       }

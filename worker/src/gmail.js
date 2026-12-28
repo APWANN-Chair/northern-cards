@@ -125,6 +125,14 @@ export function createLogoFiler(env, deps = {}) {
   return ({ filename, data }) => post(url, JSON.stringify({ op: 'file-logo', key, folderId, filename, data }), deps, 'file');
 }
 
+/** Keeps a copy of a board email in the chapter's Drive (`op: 'file-email'`); `null` when it is not set up. */
+export function createEmailFiler(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  if (!url || !key) return null;
+  return ({ kind, name, html, data = '' }) => post(url, JSON.stringify({ op: 'file-email', key, kind, name, html, data }), deps, 'file');
+}
+
 async function post(url, body, deps, what) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   let problem = '';

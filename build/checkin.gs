@@ -93,6 +93,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileLogo_(b); });
   }
+  if (b.op === 'file-email') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return locked_(function () { return fileEmail_(b); });
+  }
   if (/^cert-/.test(String(b.op || ''))) {   // PDH certificates, from the board page (build/certificates.gs, in this project too)
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return certBoard_(b); });
@@ -938,13 +942,32 @@ function fileLogo_(b) {
 }
 // Saves a file in a folder (made when missing) inside the given one; the same file name replaces the earlier copy.
 function fileIn_(homeId, title, name, type, data) {
-  const home = DriveApp.getFolderById(String(homeId || ''));
-  const found = home.getFoldersByName(title);
-  const folder = found.hasNext() ? found.next() : home.createFolder(title);
-  const old = folder.getFilesByName(name);
-  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), type, name));
+  return { ok: true, id: keepIn_(folderIn_(homeId, title), Utilities.newBlob(Utilities.base64Decode(data), type, name)).getId() };
+}
+function folderIn_(homeId, title) {
+  const home = DriveApp.getFolderById(String(homeId || '')), found = home.getFoldersByName(title);
+  return found.hasNext() ? found.next() : home.createFolder(title);
+}
+function keepIn_(folder, blob) {
+  const old = folder.getFilesByName(blob.getName()), file = folder.createFile(blob);
   while (old.hasNext()) { const f = old.next(); if (f.getId() !== file.getId()) f.setTrashed(true); }
-  return { ok: true, id: file.getId() };
+  return file;
+}
+// Keeps a copy of an email from the board's Email tab: a PDF to read, and a web page to copy the text from. A saved message's
+// page also holds the board's own data for it, unseen, so it can be put back exactly.
+const EMAILS_FOLDER_ID = '1m2eMfJHQjyJBQx6YKkne-P1EaEltNLp9';   // found by ID, so the folder can be renamed or moved
+function fileEmail_(b) {
+  const name = String(b.name || ''), html = String(b.html || ''), data = String(b.data || '').replace(/</g, '\\u003c');
+  const title = b.kind === 'saved' ? 'Saved messages' : b.kind === 'sent' ? 'Newsletters and announcements' : '';
+  if (!title) return { ok: false, error: 'kind' };
+  if (!/^[^\/\\\x00-\x1f]{1,120}$/.test(name)) return { ok: false, error: 'filename' };
+  if (!html || html.length + data.length > 14000000) return { ok: false, error: 'data' };
+  const folder = folderIn_(propSheetId_('EMAILS_FOLDER_ID', EMAILS_FOLDER_ID), title);
+  keepIn_(folder, Utilities.newBlob(html + (data ? '\n<script type="application/json" id="board-message">' + data + '</script>' : ''), 'text/html', name + '.html'));
+  let pdf = true;
+  try { keepIn_(folder, Utilities.newBlob(html, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf')); }
+  catch (e) { pdf = false; console.warn('No PDF of ' + name + ': ' + (e && e.message || e)); }   // the page is kept either way
+  return { ok: true, pdf: pdf };
 }
 
 // Run this once from the editor (select setup, click Run) to create the tabs and grant access.

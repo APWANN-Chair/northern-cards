@@ -6,7 +6,7 @@ const MAX_MESSAGES = 50;
 const MAX_SIZE = 100_000;   // of one message, without its photos
 const MAX_ALL = 20_000_000;   // KV holds 25 MB in one value
 
-async function load(env) {
+export async function loadSaved(env) {
   return (await env.APWA_KV.get(KEY, 'json')) || {};
 }
 const list = (all) => Object.entries(all)
@@ -14,13 +14,13 @@ const list = (all) => Object.entries(all)
   .sort((a, b) => a.name.localeCompare(b.name));
 
 export async function listSavedMessages(env) {
-  return { ok: true, messages: list(await load(env)) };
+  return { ok: true, messages: list(await loadSaved(env)) };
 }
 
 export async function changeSavedMessage(env, body, by, nowMs) {
   const name = String(body?.name || '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 80);
   if (!name || name === '__proto__') return { ok: false, error: 'Give the saved message a name.' };
-  const all = await load(env);
+  const all = await loadSaved(env);
   if (body.remove === true) {
     delete all[name];
   } else {
