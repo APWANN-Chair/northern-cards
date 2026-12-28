@@ -3,6 +3,7 @@ import test from 'node:test';
 import { clearJwksCache } from '../src/auth.js';
 import { SHEET_MEMBERS, SHEET_SPONSORS, SP_HEAD } from '../src/constants.js';
 import { buildEmailEvent, renoTime } from '../src/email-event.js';
+import { resolveAudience } from '../src/email-composer.js';
 import { createHandler } from '../src/index.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -93,6 +94,50 @@ test('email/draft saves one draft with the audience in Bcc and refuses a changed
   assert.deepEqual([d.op, d.to, d.bcc], ['bulk-draft', 'chapter@gmail.com', ['m1@nv.gov', 'm2@nv.gov']]);
   assert.match(d.body, /Room B\n\nPat Chair/);
   assert.match(d.htmlBody, /join\/\?leave/);
+});
+
+test('people chosen on the page: checked, once each, always private, and not told they are members', async () => {
+  const { post, asked } = await setup();
+  const msg = { mode: 'adhoc', audience: 'custom', subject: 'Tour', bodyText: 'Meet at 9' };
+  assert.equal((await post('preview', { ...msg, recipients: [] })).audienceCount, 0);
+  assert.deepEqual([(await post('preview', { ...msg, recipients: ['a@x.gov', 'nope'] })).error], ['"nope" is not an email address.']);
+  assert.equal((await post('preview', { ...msg, recipients: Array(2001).fill('a@x.gov') })).status, 400);
+  assert.equal((await post('preview', { ...msg, recipients: ['a@x.gov'], sendTo: 'to' })).status, 400);
+  const recipients = ['A@x.gov', 'a@x.gov', 'b@x.gov'];
+  const p = await post('preview', { ...msg, recipients });
+  assert.equal(p.audienceCount, 2);
+  assert.match(p.html, /from the APWA Northern Nevada Branch\. To stop, reply/);
+  assert.doesNotMatch(p.html, /as a member of/);
+  assert.equal((await post('draft', { ...msg, recipients, expectedCount: 2 })).ok, true);
+  assert.deepEqual(asked.at(-1).bcc, ['a@x.gov', 'b@x.gov']);
+});
+
+test('a list split over several drafts: everyone once, the same jobs on each, and no empty part', async () => {
+  const { post, asked } = await setup();
+  const part = (index, size = 1) => post('draft', { ...NEWS, expectedCount: 2, part: { index, size } });
+  assert.deepEqual([(await part(0)).count, (await part(1)).count], [1, 1]);
+  const [a, b] = asked.filter((x) => x.op === 'bulk-draft');
+  assert.deepEqual([a.bcc, b.bcc], [['m1@nv.gov'], ['m2@nv.gov']]);
+  assert.match(a.body, /- Engineer /);
+  assert.equal(a.body, b.body);
+  for (const [i, n] of [[2, 1], [-1, 1], [0, 0], [0.5, 1], ['x', 1]]) assert.equal((await part(i, n)).status, 400);
+  assert.equal(asked.filter((x) => x.op === 'bulk-draft').length, 2);
+});
+
+test('the people of an audience for the page, and photos inside an announcement', async () => {
+  const { post, asked } = await setup();
+  assert.deepEqual((await post('people', { audience: 'all' })).people, [{ email: 'm1@nv.gov', name: 'One' }, { email: 'm2@nv.gov', name: 'Two' }]);
+  assert.equal((await post('people', { audience: 'registered' })).status, 400);
+  const paidAttendees = [{ name: 'Al', email: 'AL@nv.gov', qty: 1 }, { name: 'Guest', email: '', buyer: 'al@nv.gov', qty: 1 }, { name: 'No email', email: '', qty: 1 }];
+  assert.deepEqual(await resolveAudience('registered', 'E1', {}, { sheets: createMockSheets({}), events: [{ id: 'E1', name: 'L', date: '2027-01-21' }], paidAttendees }), [{ email: 'al@nv.gov', name: '' }]);
+  const png = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) + 'x'.repeat(30));
+  const msg = { mode: 'adhoc', audience: 'all', subject: 'Photos', bodyText: 'Thanks', photos: [{ type: 'image/png', data: png, caption: 'The <crew>' }] };
+  const p = await post('preview', msg);
+  assert.match(p.html, /src="data:image\/png;base64,[\s\S]*The &lt;crew&gt;[\s\S]*Thanks/);
+  assert.equal((await post('draft', { ...msg, expectedCount: 2 })).ok, true);
+  assert.deepEqual(asked.at(-1).inline.map((x) => x.cid), ['photo0']);
+  assert.match(asked.at(-1).body, /Photo: The <crew>/);
+  assert.equal((await post('preview', { ...msg, photos: [{ data: btoa('hello') }] })).status, 400);
 });
 
 test('jobs already in a newsletter to all members are left out of the next one, but not of a rebuild', async () => {
