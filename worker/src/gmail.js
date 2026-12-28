@@ -133,6 +133,14 @@ export function createEmailFiler(env, deps = {}) {
   return ({ kind, month = '', name, html, data = '' }) => post(url, JSON.stringify({ op: 'file-email', key, kind, month, name, html, data }), deps, 'file');
 }
 
+/** Keeps the website's own data in the chapter's Drive (`op: 'file-backup'`); `null` when it is not set up. */
+export function createBackupFiler(env, deps = {}) {
+  const url = String(env?.CHECKIN_URL || '').trim();
+  const key = String(env?.DRAFT_API_KEY || '').trim();
+  if (!url || !key) return null;
+  return ({ kind, name, data }) => post(url, JSON.stringify({ op: 'file-backup', key, kind, name, data }), deps, 'file');
+}
+
 async function post(url, body, deps, what) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   let problem = '';

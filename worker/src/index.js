@@ -5,6 +5,7 @@ import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { fileLogos } from './logo-library.js';
 import { handlePublicSpeak } from './speakers.js';
+import { backUp } from './backup.js';
 import { copyEmails } from './email-copies.js';
 import { fileInvoices } from './invoice.js';
 import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
@@ -153,6 +154,9 @@ export function createHandler(deps = {}) {
           copyEmails(env, effectiveDeps).catch((err) => {
             console.error('Copying emails to Drive failed:', err?.message || err);
           }),
+          backUp(env, effectiveDeps, now).catch((err) => {
+            console.error('The website backup failed:', err?.message || err);
+          }),
         );
       }
       if (!cron.startsWith('15 ')) {
@@ -172,13 +176,17 @@ export function createHandler(deps = {}) {
         );
       }
 
-      let work = Promise.all(tasks);
+      // One that fails does not cut the others short: the Worker is stopped once this settles.
+      let work = Promise.allSettled(tasks).then((all) => {
+        const bad = all.find((r) => r.status === 'rejected');
+        if (bad) throw bad.reason;
+      });
       if (cron.startsWith('15 ')) {
         // Last, because a large original is the heaviest thing this hour.
-        const backUp = () => fileLogos(env, effectiveDeps).catch((err) => {
+        const logos = () => fileLogos(env, effectiveDeps).catch((err) => {
           console.error('Copying a sponsor logo to Drive failed:', err?.message || err);
         });
-        work = work.then(backUp, async (err) => { await backUp(); throw err; });
+        work = work.then(logos, async (err) => { await logos(); throw err; });
       }
       if (ctx && typeof ctx.waitUntil === 'function') {
         ctx.waitUntil(work);
