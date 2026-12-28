@@ -182,6 +182,7 @@ function certBuildRows_(eventId, ck, ro) {
     else if (!email) note = 'No email on the registration';
     else if (!certEmailOk_(email)) note = 'Email looks wrong';
     else if (guest) note = 'Seat bought by ' + (String(r[8] || '').trim() || 'someone else') + ': confirm their name and email';
+    else if (/^WALK-/.test(id)) note = 'Walk-in';   // added at the door, on the board's Attendees tab
     out.push({ attendeeId: id, name: name, email: email, note: note });
     if (r) certSplitNames_(r[4]).forEach(function (x, k) {
       out.push({ attendeeId: id + '+' + (k + 1), name: x, email: email, note: 'Additional attendee on ' + name + "'s registration: confirm they attended and their email" });
