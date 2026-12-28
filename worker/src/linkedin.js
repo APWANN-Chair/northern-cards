@@ -4,6 +4,7 @@
  * Needs the LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET secrets from the chapter's LinkedIn app.
  */
 import { base64UrlDecode, base64UrlEncode, jsonResponse, normalizeEmail, utf8Decode, utf8Encode } from './utils.js';
+import { SITE } from './site.js';
 
 const SCOPE = 'openid profile w_member_social';
 const DEFAULT_VERSION = '202611';   // LinkedIn retires a version after about a year; override with LINKEDIN_VERSION
@@ -11,7 +12,7 @@ const MAX_CAPTION = 3000;
 
 const json = (data, status = 200) => jsonResponse(data, status, { 'Cache-Control': 'private, no-store' });
 const configured = (env) => Boolean(env?.LINKEDIN_CLIENT_ID && env?.LINKEDIN_CLIENT_SECRET && env?.APWA_KV);
-const site = (env) => String(env?.SITE_ORIGIN || 'https://apwann.org').replace(/\/+$/, '');
+const site = (env) => String(env?.SITE_ORIGIN || SITE).replace(/\/+$/, '');
 const redirectUri = (env) => `${site(env)}/api/board/linkedin/callback`;
 const tokenKey = (email) => `linkedin:${normalizeEmail(email)}`;
 const go = (url) => new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'no-store' } });

@@ -42,8 +42,9 @@ import { cancelSquareInvoice, handleGetBoardSponsorInvoice, handleGetBoardSponso
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
 import { cleanText, jsonResponse, normalizeEmail } from './utils.js';
+import { DATA, SITE } from './site.js';
 
-const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
+const DEFAULT_PROMO_JSON_URL = `${DATA}/promo.json`;
 
 const BOARD_HEADERS = {
   'Cache-Control': 'private, no-store',
@@ -572,7 +573,7 @@ async function fetchSitePicture(key, env, deps) {
   return res?.ok ? res : null;
 }
 
-const LEAVE_URL = 'https://apwann.org/join/?leave';
+const LEAVE_URL = `${SITE}/join/?leave`;
 const WHY = {
   registered: 'You are receiving this email because you registered for a luncheon of the APWA Northern Nevada Branch.',
   custom: 'You are receiving this email from the APWA Northern Nevada Branch. To stop, reply and ask us to take you off.',

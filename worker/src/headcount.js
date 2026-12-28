@@ -14,6 +14,7 @@ import {
   squareFetch,
 } from './square.js';
 import { normalizeEmail } from './utils.js';
+import { SITE } from './site.js';
 
 const HEADCOUNT_CACHE_TTL_SEC = 300;
 const MAILTO_MAX_LEN = 1800;
@@ -640,7 +641,7 @@ export function buildVenueEmail(headcount = {}, env = {}) {
     const bodyParts = [...summaryLines];
     for (const d of dietSlice) bodyParts.push(`- ${d}`);
     if (truncatedCount > 0) {
-      bodyParts.push(`... (+${truncatedCount} more dietary notes; please use Copy Full Text on https://apwann.org/board/#headcount)`);
+      bodyParts.push(`... (+${truncatedCount} more dietary notes; please use Copy Full Text on ${SITE}/board/#headcount)`);
     }
     if (noteSlice) bodyParts.push('', `Notes: ${noteSlice}`);
     bodyParts.push('', 'Thank you, APWA Northern Nevada Branch');

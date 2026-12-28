@@ -8,11 +8,12 @@ import { getHeadcount } from './headcount.js';
 import { DEFAULT_OFFICERS_YML_URL, parseOfficersYaml } from './officers.js';
 import { readTab } from './sheets.js';
 import { decodeBase64Image, isJpegBytes, isPngBytes, normalizeEmail } from './utils.js';
+import { DATA, JOBS, SITE } from './site.js';
 
-const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
-const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
-const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
-const DEFAULT_JOBS_ORIGIN = 'https://apwann-chair.github.io/apwa-nn-jobs-board';
+const DEFAULT_EVENTS_JSON_URL = `${DATA}/events.json`;
+const DEFAULT_EVENT_DETAILS_JSON_URL = `${DATA}/event-details.json`;
+const DEFAULT_PROMO_JSON_URL = `${DATA}/promo.json`;
+const DEFAULT_JOBS_ORIGIN = JOBS;
 const PAID_SPONSOR_STATUSES = new Set(['paid', 'thanked']);
 const ALLOWED_EMAIL_TAGS = new Set([
   'p', 'br', 'strong', 'b', 'em', 'i', 'u',
@@ -122,7 +123,7 @@ export function sanitizeEmailHtml(html) {
       if (tag === 'img' && !slash) {
         const name = /(?:^|\s)src\s*=\s*"https:\/\/apwann\.org\/assets\/gifs\/([a-z-]+)\.gif"/.exec(attrsText || '')?.[1];
         if (!name || !Object.hasOwn(EMAIL_GIFS, name)) return '';
-        keptTags.push(`<img src="https://apwann.org/assets/gifs/${name}.gif" alt="${EMAIL_GIFS[name][1]}" width="${EMAIL_GIFS[name][0]}">`);
+        keptTags.push(`<img src="${SITE}/assets/gifs/${name}.gif" alt="${EMAIL_GIFS[name][1]}" width="${EMAIL_GIFS[name][0]}">`);
         return `\x01${keptTags.length - 1}\x02`;
       }
       if (!ALLOWED_EMAIL_TAGS.has(tag)) return '';
@@ -175,7 +176,7 @@ function stripHtmlTags(html) {
 // ---- Look: the colors of the Northern Branch logo. Tables and inline styles, because Outlook ignores the rest. ----
 const NAVY = '#1B3A6B', TEAL = '#0E8FB0', ORANGE = '#D9481F', MUTED = '#5A6882';
 const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,sans-serif";
-const LOGO_URL = 'https://apwann.org/assets/logo.png';
+const LOGO_URL = `${SITE}/assets/logo.png`;
 const heading = (text) => `<h2 style="font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:26px;line-height:1.1;color:${NAVY};margin:0 0 14px;padding:0 0 8px;border-bottom:3px solid ${TEAL};">${escapeHtml(text)}</h2>`;
 const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
@@ -639,7 +640,7 @@ export async function assembleNewsletter(
       ['Location', venue],
     ].filter(([, v]) => v);
     const name = upcomingEvent.name || 'Monthly Luncheon';
-    const regUrl = upcomingEvent.url || 'https://apwann.org/';
+    const regUrl = upcomingEvent.url || `${SITE}/`;
     // The board's promo card for this luncheon, with the speaker's photo.
     const card = (Array.isArray(rawPromo?.items) ? rawPromo.items : []).find((x) => x?.kind === 'luncheon' && String(x.eventId) === upcomingEvent.id)?.files?.wide;
     const cardUrl = /^https:\/\/apwann\.org\/social\/[\w-]+\.png$/.test(String(card)) ? card : '';
@@ -709,22 +710,22 @@ export async function assembleNewsletter(
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         ${shownJobs.map((j) => {
           const info = jobInfo(j);
-          return `<tr><td style="padding:9px 0 9px 14px;border-left:4px solid ${TEAL};border-bottom:1px solid #E3E9F1;"><a href="${escapeHtml(j.url || 'https://apwann.org/jobs/')}" style="color:${NAVY};font-weight:700;text-decoration:none;">${escapeHtml(j.title || j.position || 'Open Position')}</a>${info ? `<br><span style="font-size:13px;color:${MUTED};">${escapeHtml(info)}</span>` : ''}</td></tr>`;
+          return `<tr><td style="padding:9px 0 9px 14px;border-left:4px solid ${TEAL};border-bottom:1px solid #E3E9F1;"><a href="${escapeHtml(j.url || `${SITE}/jobs/`)}" style="color:${NAVY};font-weight:700;text-decoration:none;">${escapeHtml(j.title || j.position || 'Open Position')}</a>${info ? `<br><span style="font-size:13px;color:${MUTED};">${escapeHtml(info)}</span>` : ''}</td></tr>`;
         }).join('')}
       </table>
-      <p style="margin:14px 0 0;"><a href="https://apwann.org/jobs/" style="color:${TEAL};font-weight:700;">${more > 0 ? `See ${more} more new openings` : 'See all openings'}</a></p>`));
+      <p style="margin:14px 0 0;"><a href="${SITE}/jobs/" style="color:${TEAL};font-weight:700;">${more > 0 ? `See ${more} more new openings` : 'See all openings'}</a></p>`));
     textSections.push(
-      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${jobInfo(j) ? ` (${jobInfo(j)})` : ''}: ${j.url || 'https://apwann.org/jobs/'}`).join('\n')}\n${more > 0 ? `${more} more new postings` : 'All postings'}: https://apwann.org/jobs/`,
+      `JOB POSTINGS\n${shownJobs.map((j) => `- ${j.title || j.position || 'Open Position'}${jobInfo(j) ? ` (${jobInfo(j)})` : ''}: ${j.url || `${SITE}/jobs/`}`).join('\n')}\n${more > 0 ? `${more} more new postings` : 'All postings'}: ${SITE}/jobs/`,
     );
   } else if (allJobs?.length) {
     htmlSections.push(`
-      <p style="margin:0 0 34px;">No new job postings since the last newsletter. <a href="https://apwann.org/jobs/" style="color:#0E8FB0;font-weight:700;">See all current openings</a></p>
+      <p style="margin:0 0 34px;">No new job postings since the last newsletter. <a href="${SITE}/jobs/" style="color:#0E8FB0;font-weight:700;">See all current openings</a></p>
     `);
-    textSections.push('No new job postings since the last newsletter. All current openings: https://apwann.org/jobs/');
+    textSections.push(`No new job postings since the last newsletter. All current openings: ${SITE}/jobs/`);
   }
 
-  htmlSections.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr><td bgcolor="#E8F4F8" style="background:#E8F4F8;border-radius:10px;padding:16px 20px;"><strong style="color:${NAVY};">Interested in sponsoring a luncheon?</strong> <a href="https://apwann.org/sponsor/" style="color:${TEAL};font-weight:700;">Tell us here</a></td></tr></table>`);
-  textSections.push('Interested in sponsoring a luncheon? https://apwann.org/sponsor/');
+  htmlSections.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr><td bgcolor="#E8F4F8" style="background:#E8F4F8;border-radius:10px;padding:16px 20px;"><strong style="color:${NAVY};">Interested in sponsoring a luncheon?</strong> <a href="${SITE}/sponsor/" style="color:${TEAL};font-weight:700;">Tell us here</a></td></tr></table>`);
+  textSections.push(`Interested in sponsoring a luncheon? ${SITE}/sponsor/`);
   if (!hasNote && signOff) {
     htmlSections.push(signOff);
     if (signOffText) textSections.push(signOffText.trim());
@@ -796,7 +797,7 @@ function wrapEmailHtml(title, innerHtml) {
 <body style="margin:0;padding:0;background:#E8EEF6;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#E8EEF6" style="background:#E8EEF6;"><tr><td align="center" style="padding:20px 8px;">
   <table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;background:#ffffff;font-family:Barlow,'Segoe UI',Arial,sans-serif;font-size:16px;line-height:1.5;color:#14233F;">
-    <tr><td align="center" style="padding:20px 24px 16px;"><a href="https://apwann.org/"><img src="${LOGO_URL}" alt="APWA Nevada Chapter, Northern Branch" width="230" style="display:block;width:230px;height:auto;border:0;"></a></td></tr>
+    <tr><td align="center" style="padding:20px 24px 16px;"><a href="${SITE}/"><img src="${LOGO_URL}" alt="APWA Nevada Chapter, Northern Branch" width="230" style="display:block;width:230px;height:auto;border:0;"></a></td></tr>
     <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${stripe}</tr></table></td></tr>
     <tr><td bgcolor="${NAVY}" style="background:${NAVY};padding:24px;"><h1 style="font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:34px;line-height:1.1;color:#ffffff;margin:0;">${escapeHtml(title)}</h1></td></tr>
     <tr><td style="padding:28px 24px 14px;">
@@ -804,7 +805,7 @@ function wrapEmailHtml(title, innerHtml) {
     </td></tr>
     <tr><td bgcolor="#F3F6FA" style="background:#F3F6FA;border-top:1px solid #D5DCE8;padding:18px 24px;font-size:12px;line-height:1.5;color:${MUTED};">
       ${MEMBER_LINE}<br>
-      <a href="https://apwann.org/" style="color:${MUTED};">apwann.org</a> &nbsp;|&nbsp; <a href="{{unsubUrl}}" style="color:${MUTED};">Unsubscribe from future emails</a>
+      <a href="${SITE}/" style="color:${MUTED};">apwann.org</a> &nbsp;|&nbsp; <a href="{{unsubUrl}}" style="color:${MUTED};">Unsubscribe from future emails</a>
     </td></tr>
   </table>
 </td></tr></table>
