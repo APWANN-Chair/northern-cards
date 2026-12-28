@@ -50,6 +50,7 @@ function savedPage(name, data = {}) {
   return '<!DOCTYPE html>'
     + `<html lang="en"><head><meta charset="utf-8"><title>${esc(name)}</title></head><body style="font-family:Arial,sans-serif">`
     + `<h1>${esc(name)}</h1><p><b>Subject:</b> ${esc(f.subject)}</p><p><b>Type:</b> ${adhoc ? 'Announcement' : 'Newsletter'}</p>`
+    + (f.banner?.text ? `<p><b>Headline:</b> ${esc(f.banner.text)}</p><p><img src="data:image/gif;base64,${esc(f.banner.data)}" alt=""></p>` : '')
     + (adhoc ? part('Message', f.html) : part('Chair’s note', f.noteHtml) + part('Branch news', f.newsHtml))
     + (photos ? `<h2>Photos</h2>${photos}` : '')
     + (adhoc ? '' : part('Young Professionals: what happened', f.ypPastHtml) + part('Young Professionals: coming up', f.ypNextHtml))

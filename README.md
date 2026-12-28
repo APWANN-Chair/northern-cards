@@ -178,6 +178,8 @@ Build it on the board page: [apwann.org/board/#email](https://apwann.org/board/#
 
 It contains the chair's note; the **next luncheon** with the talk, the speaker's bio and a **Register** button; **Branch news and photos** (up to 4 photos with captions) and **Young Professionals** activities (**What happened** and **Coming up**), when those optional boxes on the form are filled in; **job openings** added since the last newsletter; **thanks to the last luncheon's sponsors**; the chapter's Gmail signature; and a link to leave the listserv.
 
+**Fancy text:** the **Color** button above each message box colors the selected words, in one color or letter by letter, or highlights them. **Button** makes a link that looks like a button. **Fancy headline** opens a maker for animated words at the top of the email: 10 motions, looks, stickers, sparkles, chapter colors and presets. It is TeamStatusBar's Rainbow Text page, kept here as `build/fancy.html`. The picture plays for about five seconds and rests on the full words; a mail app that doesn't animate shows the full words standing still. All of it works in newsletters and announcements.
+
 **Signature and pictures** are kept on the board: open **Signature and pictures** on the Email tab to change the signature lines, the headshot and the handwritten signature, then save. Large pictures are made smaller. Announcements use the same signature lines. A handwritten signature sent to the whole list can be copied by anyone who receives it.
 
 **Sponsor logos** are uploaded on the **Sponsors** tab (**Upload logo**), or by the sponsor with their link.

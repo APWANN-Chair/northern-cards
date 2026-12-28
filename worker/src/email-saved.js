@@ -1,5 +1,5 @@
 // Messages saved on the board's Email tab, shared by the officers. One KV value; saving a name again replaces it.
-import { cleanPhotos, sanitizeEmailHtml } from './email-composer.js';
+import { cleanBanner, cleanPhotos, sanitizeEmailHtml } from './email-composer.js';
 
 const KEY = 'email:saved';
 const MAX_MESSAGES = 50;
@@ -33,7 +33,7 @@ export function readMessageCopy(body) {
   const listOf = (v, ok) => v.filter(ok).slice(0, 100);
   const fields = take(d.fields, FIELD_TEXT, ['includeJobs', 'includeSpeaker']);
   for (const k of FORMATTED) if (fields[k] != null) fields[k] = sanitizeEmailHtml(fields[k]);
-  try { fields.photos = cleanPhotos(d.fields.photos || []); } catch (err) { return { ok: false, error: err.message }; }
+  try { fields.banner = cleanBanner(d.fields.banner); fields.photos = cleanPhotos(d.fields.photos || []); } catch (err) { return { ok: false, error: err.message }; }
   const data = { mode: d.mode, fields, sendTo: d.sendTo === 'to' ? 'to' : 'bcc' };
   if (isObject(d.cal)) {
     data.cal = take(d.cal, CAL_TEXT, ['on', 'allDay', 'rsvp']);
@@ -57,10 +57,13 @@ export async function changeSavedMessage(env, body, by, nowMs) {
     // Loaded into another officer's editor later, so nothing but plain formatting is kept.
     const fields = body.data.fields || {};
     for (const k of FORMATTED) if (fields[k] != null) fields[k] = sanitizeEmailHtml(fields[k]);
+    if (fields.banner != null) {
+      try { fields.banner = cleanBanner(fields.banner); } catch (err) { return { ok: false, error: err.message }; }
+    }
     if (fields.photos != null) {
       try { fields.photos = cleanPhotos(fields.photos); } catch (err) { return { ok: false, error: err.message }; }
     }
-    if (JSON.stringify({ ...body.data, fields: { ...fields, photos: [] } }).length > MAX_SIZE) return { ok: false, error: 'This message is too long to save.' };
+    if (JSON.stringify({ ...body.data, fields: { ...fields, photos: [], banner: null } }).length > MAX_SIZE) return { ok: false, error: 'This message is too long to save.' };
     if (!Object.hasOwn(all, name) && Object.keys(all).length >= MAX_MESSAGES) return { ok: false, error: `Only ${MAX_MESSAGES} messages can be saved. Delete one first.` };
     all[name] = { data: body.data, by, at: new Date(nowMs).toISOString() };
   }
