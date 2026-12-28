@@ -89,7 +89,7 @@ button.rm{font:inherit;font-size:14px;font-weight:700;border:1px solid var(--lin
 .seg button[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:var(--bg)}
 button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 .ed-bar{display:flex;flex-wrap:wrap;gap:6px}.ed-bar button{font:inherit;font-size:14px;min-width:36px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--chipfg);cursor:pointer}
-dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
+.ed-more{width:100%;display:grid;gap:8px}.ed-more[hidden]{display:none}.ed-icons{display:flex;flex-wrap:wrap;gap:4px;max-height:190px;overflow:auto}.ed-bar .ed-icons button{font-size:20px;line-height:1.2;padding:4px 7px;background:var(--surface)}.ed-gifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.ed-bar .ed-gifs button{display:grid;gap:4px;justify-items:center;align-content:space-between;background:#fff;color:#14233F}.ed-gifs img{max-width:100%;max-height:60px}.ed img{max-width:100%;vertical-align:middle}dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;padding:0;border:0;border-radius:12px;overflow:hidden}dialog.fancy iframe{width:100%;height:100%;border:0;display:block}.ed a[data-button]{display:inline-block;padding:8px 18px;border-radius:8px;background:#D9481F;color:#fff;font-weight:700;text-decoration:none}
 .ed-cols{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}.ed-cols[hidden]{display:none}.ed-bar .ed-cols button:not(.ed-sw){background:#fff;color:#14233F}.ed-bar .ed-cols .ed-sw{width:36px;height:32px;padding:0}
 .ed{min-height:150px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:#14233F;font-size:15px;overflow-wrap:anywhere}.ed:empty::before{content:attr(data-ph);color:#5A6882}.ed p{margin:0 0 10px}.ed h2{display:block;font-family:var(--display);font-style:italic;font-weight:800;font-size:24px;letter-spacing:0;text-transform:none;color:#1B3A6B;border:0;margin:12px 0 6px;padding:0}.ed blockquote{margin:0 0 10px;padding-left:12px;border-left:4px solid var(--accent)}
 #em-look-sig-bar button:not([data-ed="link"]){display:none}#em-look-sig{min-height:110px}
@@ -154,6 +154,7 @@ dialog.fancy{width:min(1240px,98vw);height:96vh;max-width:none;max-height:none;p
 <script>
 const CK=/*CHECKIN*/"";
 const SP_MONTHS=/*SPONSOR_MONTHS*/[];
+const ICONS=/*ICONS*/[];   // build/icons.json: [icon, words to find it by]
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}};
@@ -1337,7 +1338,7 @@ const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per
 let EM=null;
 const EM_DRAFT='apwa-board-email';   // removed on Sign out with the other board copies
 const emailExtras=()=>({newsHtml:'',photos:[],banner:null,ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
-const EMAIL_MAX_PHOTOS=4;
+const EMAIL_MAX_PHOTOS=4,GIF_MAX=1.5*1048576;
 const EMAIL_MAX_MB=10;
 const emailCalBlank=()=>({on:false,title:'',date:'',start:'11:30',end:'13:15',allDay:false,endDate:'',place:'',link:'',details:'',reminders:['1440'],rsvp:false,repeat:'',months:[1,2,3,4,5,6,7,8,9,10,11,12],ends:'never',count:'10',until:'',skip:[]});
 const emailBlankText=h=>!String(h||'').replace(/<[^>]*>|&nbsp;/g,'').trim();
@@ -1586,6 +1587,10 @@ function edPaint(ed,cols){
   const back=document.createRange();back.setStartBefore(first);back.setEndAfter(last);sel.removeAllRanges();sel.addRange(back);
   return true;
 }
+// The chapter's own animated pictures, drawn by build/make-gifs.mjs. The Worker allows only these inside the text (EMAIL_GIFS).
+const ED_GIFS=[['barricade','Barricade'],['cone','Traffic cone'],['water','Water drop'],['register','Register'],['truck-line','Dump truck'],['road-line','Road line'],['confetti-line','Confetti line'],['snow-line','Snow line']];
+const GIF_AT='https://apwann.org/assets/gifs/';
+const iconButtons=find=>{const f=find.trim().toLowerCase().split(/\s+/),hit=ICONS.filter(i=>f.every(w=>i[1].includes(w)));return hit.map(i=>'<button type="button" data-ed="put" data-c="'+i[0]+'" title="'+esc(i[1])+'" aria-label="'+esc(i[1])+'">'+i[0]+'</button>').join('')||'<span class="small">No icon found.</span>'};
 const ED_BTNS=[['bold','<b>B</b>','Bold'],['italic','<i>I</i>','Italic'],['underline','<u>U</u>','Underline'],['h2','Heading','Heading'],['p','Text','Normal text'],['insertUnorderedList','• List','Bullets'],['insertOrderedList','1. List','Numbers'],['blockquote','Quote','Quote'],['insertHorizontalRule','Line','Dividing line'],['link','Link','Link'],['button','Button','A link that looks like a button']];
 function editorHtml(id,label,html,ph){
   return '<span class="small" id="'+id+'-l">'+label+'</span><div class="ed-bar" id="'+id+'-bar" role="toolbar" aria-label="Formatting">'
@@ -1593,12 +1598,13 @@ function editorHtml(id,label,html,ph){
     +(id==='em-look-sig'?'':'<button type="button" data-ed="color" aria-expanded="false" title="Text color">Color</button><span class="ed-cols" hidden>'   // a signature keeps the email\'s own colors
       +ED_COLORS.map(c=>'<button type="button" class="ed-sw" data-ed="paint" data-c="'+c[0]+'" style="background:'+c[0]+'" title="'+c[1]+'" aria-label="'+c[1]+' text"></button>').join('')
       +Object.keys(ED_MIXES).map(m=>'<button type="button" data-ed="mix" data-c="'+m+'" title="Colors the selected words letter by letter">'+letters(m==='rainbow'?'Rainbow':'Chapter').map((c,i)=>'<b style="color:'+ED_MIXES[m][i%ED_MIXES[m].length]+'">'+c+'</b>').join('')+'</button>').join('')
-      +'<button type="button" data-ed="mark" title="Yellow behind the words"><span style="background:#FFF3A3">Highlight</span></button><button type="button" data-ed="nocolor">No color</button></span>')
+      +'<button type="button" data-ed="mark" title="Yellow behind the words"><span style="background:#FFF3A3">Highlight</span></button><button type="button" data-ed="nocolor">No color</button></span>'
+      +'<button type="button" data-ed="icons" aria-expanded="false">😀 Icons</button><button type="button" data-ed="gifs" aria-expanded="false">GIFs</button><div class="ed-more" hidden></div>')
     +'</div><div class="ed" id="'+id+'" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="'+id+'-l" data-ph="'+esc(ph)+'">'+html+'</div>';
 }
 function wireEditor(id,changed){
   const ed=$('#'+id),bar=$('#'+id+'-bar');
-  const blank=()=>emailBlankText(ed.innerHTML)&&!/<hr/i.test(ed.innerHTML);
+  const blank=()=>emailBlankText(ed.innerHTML)&&!/<hr|<img/i.test(ed.innerHTML);
   const save=()=>{
     if(blank()){changed('');return}
     const c=ed.cloneNode(true);   // browsers put lists inside paragraphs; the copy that is sent has them side by side
@@ -1614,12 +1620,23 @@ function wireEditor(id,changed){
   };
   ed.onblur=()=>{if(blank())ed.innerHTML=''};
   ed.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))};   // text only: no stray fonts or colors
-  bar.onmousedown=e=>e.preventDefault();   // keeps the selection
+  let spot=null,more='';   // where the cursor was, for when the icon search box takes it
+  const keep=()=>{const s=window.getSelection();if(s.rangeCount&&ed.contains(s.getRangeAt(0).startContainer))spot=s.getRangeAt(0).cloneRange()};
+  bar.onmousedown=e=>{keep();if(e.target.tagName!=='INPUT')e.preventDefault()};   // keeps the selection
+  const openMore=kind=>{
+    const box=bar.querySelector('.ed-more');more=more===kind?'':kind;box.hidden=!more;
+    bar.querySelectorAll('[data-ed=icons],[data-ed=gifs]').forEach(x=>x.setAttribute('aria-expanded',String(x.dataset.ed===more)));
+    if(more==='icons'){
+      box.innerHTML='<input type="search" placeholder="Find an icon: truck, water, award..." aria-label="Find an icon"><div class="ed-icons">'+iconButtons('')+'</div>';
+      box.querySelector('input').oninput=e=>{box.querySelector('.ed-icons').innerHTML=iconButtons(e.target.value)};
+    }else if(more)box.innerHTML='<div class="ed-gifs">'+ED_GIFS.map(g=>'<button type="button" data-ed="gif" data-c="'+g[0]+'"><img src="../assets/gifs/'+g[0]+'.gif" alt=""><span>'+g[1]+'</span></button>').join('')+'</div><p class="small">These go where the cursor is. Add your own GIF with the photos.</p>';
+  };
   bar.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
     const c=b.dataset.ed;
     if(c==='color'){const box=bar.querySelector('.ed-cols');box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden));return}
-    if(document.activeElement!==ed)ed.focus();
+    if(c==='icons'||c==='gifs'){openMore(c);return}
+    if(document.activeElement!==ed){ed.focus();if(spot&&ed.contains(spot.startContainer)){const s=window.getSelection();s.removeAllRanges();s.addRange(spot)}}
     if(c==='link'||c==='button'){
       const sel=window.getSelection(),range=sel.rangeCount?sel.getRangeAt(0).cloneRange():null;
       let u=String(prompt('Link address:','https://')||'').trim();
@@ -1632,6 +1649,15 @@ function wireEditor(id,changed){
         document.execCommand('insertHTML',false,'<a data-button href="'+esc(u)+'">'+esc(words)+'</a>&nbsp;');
       }else if(range&&!range.collapsed)document.execCommand('createLink',false,u);
       else document.execCommand('insertHTML',false,'<a href="'+esc(u)+'">'+esc(u)+'</a>');
+    }else if(c==='put'){document.execCommand('insertText',false,b.dataset.c);keep()}
+    else if(c==='gif'){
+      const pic='<img src="'+GIF_AT+b.dataset.c+'.gif" alt="">';let u='';
+      if(b.dataset.c==='register'){
+        keep();u=String(prompt('Where should it take people?','https://apwann.org/')||'').trim();if(!u)return;
+        if(!/^https?:\/\//i.test(u))u='https://'+u;
+        ed.focus();if(spot){const s=window.getSelection();s.removeAllRanges();s.addRange(spot)}
+      }
+      document.execCommand('insertHTML',false,u?'<a href="'+esc(u)+'">'+pic+'</a>&nbsp;':pic);keep();
     }else if(c==='paint')document.execCommand('foreColor',false,b.dataset.c);
     else if(c==='mix'){if(!edPaint(ed,ED_MIXES[b.dataset.c])){alert('Select the words to color first, up to '+ED_MIX_MAX+' letters.');return}}
     else if(c==='mark')document.execCommand('hiliteColor',false,'#FFF3A3');
@@ -1728,7 +1754,12 @@ function renderEmail(em){
       const el=$('#em-photo'),to=cur(),left=[];
       for(const f of Array.from(el.files||[])){
         if(to.photos.length>=EMAIL_MAX_PHOTOS){left.push(f.name+' was left out: '+EMAIL_MAX_PHOTOS+' photos at most');continue}
-        try{to.photos=to.photos.concat(Object.assign({caption:''},await smallPicture(f,900,'image/jpeg',150*1024)))}catch(_){left.push(f.name+' could not be used. Choose a PNG or JPG')}
+        if(f.type==='image/gif'){   // kept as it is, so it still moves
+          if(f.size>GIF_MAX){left.push(f.name+' is '+(f.size/1048576).toFixed(1)+' MB. A GIF can be up to 1.5 MB');continue}
+          const raw=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<raw.length;i+=8192)s+=String.fromCharCode(...raw.subarray(i,i+8192));
+          to.photos=to.photos.concat({caption:'',type:'image/gif',data:btoa(s)});continue;
+        }
+        try{to.photos=to.photos.concat(Object.assign({caption:''},await smallPicture(f,900,'image/jpeg',150*1024)))}catch(_){left.push(f.name+' could not be used. Choose a PNG, JPG or GIF')}
       }
       el.value='';
       if(cur()===to){drawPhotos(left.length?left.join('. ')+'.':'');resetPreview()}
@@ -1853,14 +1884,14 @@ function renderEmail(em){
         ?editorHtml('em-note','Chair&rsquo;s note',c.noteHtml,'Welcome to this month\'s branch update...')
           +'<details id="em-news" class="af"'+(c.newsHtml||c.photos.length?' open':'')+'><summary>Branch news and photos (optional)</summary>'
           +editorHtml('em-newsText','News',c.newsHtml,'How the last luncheon went, results, announcements...')
-          +'<label class="small" for="em-photo">Photos (up to '+EMAIL_MAX_PHOTOS+', shown above the news)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p></details>'
+          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the news; a GIF can be up to 1.5 MB)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p></details>'
           +'<details id="em-yp" class="af"'+(c.ypPastHtml||c.ypNextHtml?' open':'')+'><summary>Young Professionals (optional)</summary><p class="small">Gets its own section in the newsletter. A part left empty is skipped.</p>'
           +editorHtml('em-ypPast','What happened',c.ypPastHtml,'Events since the last newsletter...')
           +editorHtml('em-ypNext','Coming up',c.ypNextHtml,'Next events: what, when, where, and a link...')+'</details>'
           +'<label class="chk"><input type="checkbox" id="em-spk"'+(c.includeSpeaker!==false?' checked':'')+'> Include the next speaker\'s bio and talk description (from the Square listing)</label>'
           +'<label class="chk"><input type="checkbox" id="em-jobs"'+(c.includeJobs?' checked':'')+'> Include jobs</label>'
         :editorHtml('em-msg-body','Message',c.html,'Write your announcement message...')
-          +'<label class="small" for="em-photo">Photos (up to '+EMAIL_MAX_PHOTOS+', shown above the message)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p>')
+          +'<label class="small" for="em-photo">Photos and GIFs (up to '+EMAIL_MAX_PHOTOS+', shown above the message; a GIF can be up to 1.5 MB)</label><input type="file" id="em-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple><div id="em-photos"></div><p id="em-photo-msg" class="small" style="min-height:1.2em"></p>')
       +'<label class="small" for="em-aud">Audience</label>'
       +'<select id="em-aud" aria-label="Audience">'+audOpts+'</select>'
       +'<div id="em-ev-wrap" style="display:'+(emailByEvent(c.audience)?'block':'none')+'">'
