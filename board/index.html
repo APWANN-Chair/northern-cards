@@ -149,7 +149,6 @@ button.act:disabled,button.go:disabled{opacity:.45;cursor:not-allowed}
 <script>
 const CK="/api/board";
 const SP_MONTHS=[{"id":"ETOXZ2QXSDJ4REM7QDIOETGO","name":"APWA Northern Nevada January 2027 Luncheon","when":"Thu, Jan 21 · 11:30 AM – 1:15 PM","end":"2027-01-21T21:15:00.000Z"},{"id":"m202702","name":"February 2027 luncheon","when":"","end":"2027-03-01T08:00:00.000Z"},{"id":"m202703","name":"March 2027 luncheon","when":"","end":"2027-04-01T08:00:00.000Z"},{"id":"m202705","name":"May 2027 luncheon","when":"","end":"2027-06-01T08:00:00.000Z"},{"id":"m202706","name":"June 2027 luncheon","when":"","end":"2027-07-01T08:00:00.000Z"},{"id":"m202707","name":"July 2027 luncheon","when":"","end":"2027-08-01T08:00:00.000Z"}];
-const OFFICERS=[{"name":"Randall Rice","role":"Branch Chair"},{"name":"Kelly Dustin","role":"Branch Treasurer"},{"name":"Rachel Cave","role":"Branch Secretary"},{"name":"Mike Wilhelm","role":"Branch Past-Chair"},{"name":"Frankie Vigil","role":"Branch 2nd Year Trustee"},{"name":"Michon Reede","role":"Branch 1st Year Trustee"},{"name":"Tanner Richardson","role":"Young Professional Chair"},{"name":"Launie McRoberts","role":"Young Professional Co-Chair"}];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const store=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(_){}};
@@ -2284,26 +2283,26 @@ function agendaHtml(st){
   if(!st.agendas)return said+(st.busy?'':'<div class="b">'+btn('list','Try again')+'</div>');
   const field=(id,label,type,v)=>'<label>'+label+'<input type="'+type+'" id="'+id+'" value="'+esc(v)+'"'+off+'></label>';
   const older=st.agendas.filter(a=>a!==made);
-  return '<p class="addr">Makes the board meeting agenda as a Google Doc, with the dates, luncheons and everyone\'s monthly duties filled in. Open action items and future ideas carry over from the last one.</p>'
+  return '<p class="addr">Makes the board meeting agenda by copying the last one, logos and notes included, then changing the dates and filling in speakers and sponsors. Go through the action items and reports afterward: they come over as they were.</p>'
     +'<div class="ct"><div class="ct-2">'+field('ag-date','Meeting date','date',st.date)+(made?'':field('ag-time','Time','text',st.time)+field('ag-place','Place','text',st.place))+'</div></div>'
     +'<div class="b">'+(made?agendaLink(made,'Open agenda')+btn('update','Update luncheons'):btn('make','Make agenda'))+'</div>'+said
-    +'<p class="small">'+(made?'Update luncheons adds speakers marked Scheduled and sponsors marked Confirmed or Paid. It changes only the luncheon table, so notes are safe.':'Speakers marked Scheduled and sponsors marked Confirmed or Paid are added to the luncheon table.')+'</p>'
+    +'<p class="small">'+(made?'Update luncheons adds speakers marked Scheduled and sponsors marked Confirmed or Paid. It changes only the speaker and sponsor lists and the lines that repeat them, so notes are safe.':'Speakers marked Scheduled and sponsors marked Confirmed or Paid are added to the lists.')+'</p>'
     +(older.length?'<h2>Other agendas</h2>'+older.map(a=>'<div class="sp"><div class="co">'+esc(certDay(a.date))+'</div><div class="b">'+agendaLink(a,'Open')+'</div></div>').join(''):'');
 }
 async function agendaDo(st,what){
   if(st.busy)return;
   st.err=st.msg='';
   if(what!=='list'&&!st.date){st.err='Choose the meeting date.';return agendaDraw(st)}
-  st.busy=what==='make'?'Making the agenda. This takes about half a minute…':what==='update'?'Updating the luncheon table…':'Loading agendas…';
+  st.busy=what==='make'?'Making the agenda. This takes about half a minute…':what==='update'?'Updating the speaker and sponsor lists…':'Loading agendas…';
   agendaDraw(st);
   try{
     const months=SP_MONTHS.map(m=>({id:m.id,end:m.end}));
-    const j=await call('agenda',what==='list'?{do:what}:what==='update'?{do:what,date:st.date,months}:{do:what,date:st.date,time:st.time,place:st.place,months,officers:OFFICERS});
+    const j=await call('agenda',what==='list'?{do:what}:what==='update'?{do:what,date:st.date,months}:{do:what,date:st.date,time:st.time,place:st.place,months});
     if(!j.ok)throw new Error(j.error||'unknown');
     if(what==='list')st.agendas=j.agendas||[];
     else{
       st.agendas=[j.agenda].concat(st.agendas.filter(a=>a.date!==j.agenda.date)).sort((a,b)=>a.date<b.date?1:-1);
-      st.msg=what==='make'?'Agenda made.'+(j.carried?' '+certN(j.carried,'open action item')+' carried over.':''):(j.changed||[]).length?'Updated: '+j.changed.join(', ')+'.':'The luncheon table was already up to date.';
+      st.msg=what==='make'?'Agenda made from the '+certDay(j.from)+' one.'+((j.check||[]).length?' Please check: '+j.check.join('; ')+'.':''):(j.changed||[]).length?'Updated: '+j.changed.join(', ')+'.':'The lists were already up to date.';
       if(what==='make'){store(AG_PLACE,st.place);store(AG_TIME,st.time)}
     }
   }catch(e){
