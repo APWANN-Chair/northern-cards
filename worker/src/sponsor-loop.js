@@ -20,6 +20,7 @@ import {
   isPngBytes,
   jsonResponse,
   normalizeEmail,
+  sha256Hex,
   utf8Decode,
   utf8Encode,
 } from './utils.js';
@@ -151,7 +152,7 @@ async function resolveSquareLocationId(env, deps) {
   return firstId;
 }
 
-async function findOrCreateSquareCustomer(env, { email, company, contact, phone, sponsorId }, deps) {
+async function findOrCreateSquareCustomer(env, { email, company, contact, phone, sponsorId, idempotencyKey }, deps) {
   const searchRes = await squareFetch(
     env,
     '/customers/search',
@@ -172,7 +173,7 @@ async function findOrCreateSquareCustomer(env, { email, company, contact, phone,
     env,
     '/customers',
     {
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: idempotencyKey,
       company_name: company || undefined,
       given_name: given || undefined,
       family_name: family || undefined,
@@ -245,11 +246,14 @@ async function createAndPublishSquareInvoice(env, {
   amountDollars,
   dueDate,
   invoice = null,
+  day,
 }, deps) {
+  // The same request on the same day gets the same key, so a retry or a second click returns the first invoice.
+  const idemKey = async (kind, body) => (await sha256Hex(JSON.stringify([kind, sponsorId, day, body]))).slice(0, 40);
   const locationId = await resolveSquareLocationId(env, deps);
   const customerId = await findOrCreateSquareCustomer(
     env,
-    { email, company, contact, phone, sponsorId },
+    { email, company, contact, phone, sponsorId, idempotencyKey: await idemKey('customer', email) },
     deps,
   );
 
@@ -258,7 +262,7 @@ async function createAndPublishSquareInvoice(env, {
     env,
     '/orders',
     {
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: await idemKey('order', [amountCents, luncheon]),
       order: {
         location_id: locationId,
         customer_id: customerId,
@@ -287,11 +291,11 @@ async function createAndPublishSquareInvoice(env, {
     throw new Error('Square order creation returned no id');
   }
 
-  const create = (number) => squareFetch(
+  const create = async (number) => squareFetch(
     env,
     '/invoices',
     {
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: await idemKey('invoice', [orderId, number, dueDate]),
       invoice: {
         ...(number ? { invoice_number: number } : {}),
         location_id: locationId,
@@ -339,7 +343,7 @@ async function createAndPublishSquareInvoice(env, {
     `/invoices/${encodeURIComponent(draftInvoice.id)}/publish`,
     {
       version: draftInvoice.version ?? 0,
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: await idemKey('publish', draftInvoice.id),
     },
     deps,
   );
@@ -449,9 +453,13 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
   const luncheon = stripQuote(matchedRow[SP_C.Luncheon]).trim();
   const eventId = stripQuote(matchedRow[SP_C['Event ID']]).trim();
   const existingSponsorId = stripQuote(matchedRow[SP_C['Sponsor ID']]).trim();
-  const resolvedSponsorId = existingSponsorId || `SP-${crypto.randomUUID().replace(/-/g, '').slice(0, 8)}`;
+  // Made from the row, so trying again after a failure uses the same ID (and the same Square invoice).
+  const resolvedSponsorId = existingSponsorId || `SP-${(await sha256Hex(sponsorRowKey(matchedRow))).slice(0, 8)}`;
   const resolvedRowKey = rowKey || sponsorRowKey(matchedRow);
 
+  if (paymentMethod === 'square' && stripQuote(matchedRow[SP_C['Invoice ID']]).trim()) {
+    return jsonResponse({ ok: false, error: 'already_invoiced' }, 409, BOARD_HEADERS);
+  }
   if (paymentMethod === 'square' && !email) {
     return jsonResponse({ ok: false, error: 'Missing sponsor email for Square invoice' }, 400, BOARD_HEADERS);
   }
@@ -496,6 +504,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
           amountDollars: amount,
           dueDate,
           invoice,
+          day: new Date(nowMs).toISOString().slice(0, 10),
         },
         deps,
       );

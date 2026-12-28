@@ -1089,6 +1089,7 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
               amount: body.amount || 500,
               invoiceId: 'INV-9001',
               publicUrl: 'https://squareup.com/pay-invoice/INV-9001',
+              emailSent: false,
               logoUploadUrl: 'https://apwann.org/sponsor/logo?token=tok1',
             };
           },
@@ -1150,13 +1151,26 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   assert.equal(confirmBtns.length, 4, 'Inquiry and uninvoiced Confirmed rows each have Square + Check confirm buttons');
   assert.doesNotMatch(initialHtml, /data-sp-confirm="2"/, 'Paid invoiced row has no confirm bar');
 
-  // Confirm row 0 via Square Invoice with custom amount
+  // Confirm row 0 via Square Invoice with custom amount: asks first, and never sends without an amount
+  let asked = '';
+  ctx.confirm = (q) => { asked = q; return false; };
+  for (const bad of ['', '0']) {
+    getEl('#sp-amt-0').value = bad;
+    await confirmBtns.find(x => x.dataset.spConfirm === '0' && x.dataset.pm === 'square').onclick();
+    assert.match(getEl('[data-sp-msg="0"]').textContent, /Enter the sponsorship amount first/);
+  }
+  assert.equal(asked, '');
   getEl('#sp-amt-0').value = '650';
+  await confirmBtns.find(x => x.dataset.spConfirm === '0' && x.dataset.pm === 'square').onclick();
+  assert.equal(asked, 'Send a $650 Square invoice to Acme <Eng> at a@acme.test?');
+  assert.equal(calls.length, 0, 'Cancel sends nothing');
+  ctx.confirm = () => true;
   const sqBtn = confirmBtns.find(x => x.dataset.spConfirm === '0' && x.dataset.pm === 'square');
   await sqBtn.onclick();
   const sqCall = calls.find(c => c.url === '/api/board/sponsors/confirm');
   assert.deepEqual(JSON.parse(sqCall.init.body), { row: '1|a@acme.test|EV1', sponsorId: 'SP-1', paymentMethod: 'square', amount: 650 });
   assert.match(slEl.innerHTML, /title="INV-9001">Square invoice</);
+  assert.match(slEl.innerHTML, /the email to the sponsor did not go out\. Send them this link: https:\/\/squareup\.com\/pay-invoice\/INV-9001/);
   assert.match(slEl.innerHTML, /https:\/\/squareup\.com\/pay-invoice\/INV-9001/);
   assert.match(slEl.innerHTML, /token=tok1"[^>]*>Replace logo</, 'the logo can still be replaced');
   assert.doesNotMatch(slEl.innerHTML, />Upload logo</);

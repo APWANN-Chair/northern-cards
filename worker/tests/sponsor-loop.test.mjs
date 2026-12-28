@@ -225,6 +225,20 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.match(sentEmails[0].text, /https:\/\/squareup\.com\/pay-invoice\/INV_SP_1/);
   assert.match(sentEmails[0].text, /https:\/\/apwann\.org\/sponsor\/logo\/\?token=/);
 
+  // Trying again the same day (the Sheet did not save, say) uses the same Square keys, so no second invoice is made
+  const keysOf = (calls) => calls.filter((c) => c.body?.idempotency_key).map((c) => [c.path, c.body.idempotency_key]);
+  const firstKeys = keysOf(squareCalls);
+  assert.equal(firstKeys.length, 4);
+  sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1] = acmeRow.slice();
+  squareCalls.length = 0;
+  const retry = await (await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
+    method: 'POST', headers: authHeaders, body: JSON.stringify({ rowKey: sponsorRowKey(acmeRow), paymentMethod: 'square', dueDate: '2027-03-01' }),
+  }), env)).json();
+  assert.equal(retry.sponsorId, sqData.sponsorId);
+  assert.deepEqual(keysOf(squareCalls), firstKeys);
+  assert.ok(firstKeys.every(([, k]) => k.length <= 45));
+  sentEmails.length = 1;
+
   // 2. Check flow (preserves existing Sponsor ID, emails CHECK_MAILING_ADDRESS + Logo Upload link)
   const chkRes = await handler.fetch(new Request('https://apwann.org/api/board/sponsors/confirm', {
     method: 'POST',
@@ -269,6 +283,7 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.match((await invFile(invRes.invoiceNumber, authHeaders)).headers.get('Content-Disposition'), /^attachment; filename="APWA Invoice .*Beta Geo\.docx"$/);
 
   // 2c. Square: the same number and PDF go on the Square invoice; a number Square already has gets -2
+  sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[1][SP_C['Invoice ID']] = ''; // the mock reuses INV_SP_1, real invoice IDs are unique
   const numbers = [];
   const attached = [];
   const pdfLock = { async dispatch(op, p) { return op === 'invoice-pdf' ? { ok: true, pdf: 'JVBERg==' } : new RosterLock({}, invEnv, { sheets }).dispatch(op, p); } };
@@ -290,6 +305,10 @@ test('POST /api/board/sponsors/confirm supports Square Invoice (excluded from ti
   assert.equal(invMails.at(-1).attachments[0].mimeType, 'application/pdf');
   assert.match(invMails.at(-1).text, /is attached\.[\s\S]*Pay online via Square Invoice: https/);
   attachFails = true;
+  // One invoice per sponsor: a second is refused until the Invoice ID is cleared
+  const made = numbers.length;  const second = await sendSquare();
+  assert.deepEqual([second.ok, second.error, numbers.length], [false, 'already_invoiced', made]);
+  sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C['Invoice ID']] = '';
   assert.equal((await sendSquare()).ok, true, 'still sent when Square refuses the PDF');
   sheets.sheets.get(`sponsors!${SHEET_SPONSORS}`)[2][SP_C['Invoice ID']] = '';
 

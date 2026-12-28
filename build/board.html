@@ -400,36 +400,39 @@ function sponsors(){
     const si=+btn.dataset.spConfirm,pm=btn.dataset.pm,s=(SP.sponsors||[])[si];
     if(!s)return;
     const amtEl=document.getElementById('sp-amt-'+si);
-    const rawAmt=amtEl?String(amtEl.value||'').trim():'';
-    const amount=rawAmt&&Number.isFinite(Number(rawAmt))&&Number(rawAmt)>0?Number(rawAmt):undefined;
-    if(spWasEmailed(s)&&!confirm((s.company||'This sponsor')+' was already sent a confirmation email. Send it again?'))return;
+    const amount=Number(amtEl?String(amtEl.value||'').trim():'');
     const msgEl=document.querySelector('[data-sp-msg="'+si+'"]')||document.getElementById('m-'+s.key);
+    if(!(amount>0)){if(msgEl){msgEl.className='small err';msgEl.textContent='Enter the sponsorship amount first. Nothing was sent.'}return}
+    const who=s.company||'This sponsor',sentBefore=spWasEmailed(s)?who+' was already sent a confirmation email. ':'';
+    if(pm==='square'){if(!confirm(sentBefore+'Send a $'+amount+' Square invoice to '+(s.company||s.contact||'this sponsor')+(s.email?' at '+s.email:'')+'?'))return}
+    else if(sentBefore&&!confirm(sentBefore+'Send it again?'))return;
     const rowBtns=document.querySelectorAll('button[data-sp-confirm="'+si+'"]');
     rowBtns.forEach(b=>{b.disabled=true});
     if(msgEl){msgEl.className='small';msgEl.textContent=pm==='square'?'Sending Square Invoice…':'Confirming check payment…'}
     PENDING++;EDITS++;
     try{
-      const payload={row:s.key,sponsorId:s.sponsorId||undefined,paymentMethod:pm};
-      if(amount!==undefined)payload.amount=amount;
+      const payload={row:s.key,sponsorId:s.sponsorId||undefined,paymentMethod:pm,amount};
       const res=await call('sponsors-confirm',payload);
       if(!res.ok)throw new Error(res.error||'Confirm failed');
       s.status=res.status||'Confirmed';
       if(res.emailSent)s._emailed=true;
       if(res.amount!=null&&res.amount!=='')s.amount=String(res.amount);
-      else if(amount!==undefined)s.amount=String(amount);
+      else s.amount=String(amount);
       if(res.invoiceId)s.invoiceId=res.invoiceId;
       if(res.publicUrl||res.invoiceUrl)s.invoiceUrl=res.publicUrl||res.invoiceUrl;
       if(res.logoUploadUrl)s.logoUploadUrl=res.logoUploadUrl;
       if(res.logo)s.logo=res.logo;
       if(res.sponsorId)s.sponsorId=res.sponsorId;
       if(res.invoiceNumber&&spInvoice(s)!==res.invoiceNumber)s.notes=(s.notes?s.notes+'; ':'')+'Invoice '+res.invoiceNumber;
-      s._confirmMsg=pm==='square'?'Square Invoice sent.'+(res.invoiceNumber?' Number '+res.invoiceNumber+'.':''):'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
+      const num=res.invoiceNumber?' Number '+res.invoiceNumber+'.':'';
+      s._confirmMsg=pm==='square'?(res.emailSent===false?'The Square invoice was made, but the email to the sponsor did not go out.'+num+(s.invoiceUrl?' Send them this link: '+s.invoiceUrl:' Open it in Square to get the link.'):'Square Invoice sent.'+num)
+        :res.emailSent===false?'Confirmed, but the email to the sponsor did not go out. Contact them yourself. Set to Paid when the check arrives.':'Confirmed. '+(res.invoiceNumber&&res.emailSent?'Invoice '+res.invoiceNumber+' emailed':'Paying by check; no invoice was emailed')+'; set to Paid when the check arrives.';
       if(res.invoiceProblem)s._confirmMsg+=' The invoice went out as a Word file because the PDF failed: '+res.invoiceProblem;
       saveCache();
       sponsors();
     }catch(e){
       rowBtns.forEach(b=>{b.disabled=false});
-      if(msgEl){msgEl.className='small err';msgEl.textContent='Could not confirm: '+e.message}
+      if(msgEl){msgEl.className='small err';msgEl.textContent=e.message==='already_invoiced'?'This sponsor already has a Square invoice, so no new one was sent. Reload to see it.':'Could not confirm: '+e.message}
     }finally{PENDING--}
   });
   document.querySelectorAll('button[data-sp-copy-logo]').forEach(btn=>btn.onclick=async()=>{

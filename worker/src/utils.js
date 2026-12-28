@@ -146,3 +146,10 @@ export function decodeBase64Image(rawInput, maxBytes = 200 * 1024) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return { ok: true, bytes };
 }
+
+/** SHA-256 of text or bytes, as hex. */
+export async function sha256Hex(input) {
+  const bytes = typeof input === 'string' ? utf8Encode(input) : input;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
