@@ -169,7 +169,7 @@ export async function handlePostBoardSpeakerDraft(request, env, deps = {}) {
 /**
  * POST /api/public/speak: validates speaker proposal + optional <=200KB PNG/JPEG headshot,
  * stores headshot in KV under `speakers/${speakerId}.png`, records proposal via RosterLock,
- * and emails Chair (Reply-To speaker) when SES emailer is configured.
+ * and emails Chair (Reply-To speaker) when email is set up.
  */
 export async function handlePublicSpeak(request, env, deps = {}) {
   if (request.method !== 'POST') {

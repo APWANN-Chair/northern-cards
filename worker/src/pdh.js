@@ -127,7 +127,7 @@ async function readPdhIndexRows(env, deps = {}) {
 
 /**
  * POST /api/public/pdh: enforces bot/Turnstile/KV rate limits and sends a 15-min signed
- * magic link via SES if matching certificates exist. Always returns 200 { ok: true }
+ * magic link by email if matching certificates exist. Always returns 200 { ok: true }
  * after validation so email existence is never enumerated (503 for everyone if the secret or email sending is missing).
  */
 export async function handlePdhRequest(request, env, deps = {}) {

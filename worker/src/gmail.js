@@ -1,10 +1,35 @@
-import { createSesEmailer, expandListservMessage } from './ses.js';
+const DEFAULT_SITE_ORIGIN = 'https://apwann.org';
 
 function addressList(v) {
   return (Array.isArray(v) ? v : String(v ?? '').split(','))
     .map((s) => String(s || '').trim())
     .filter(Boolean)
     .join(',');
+}
+
+/**
+ * Turns the listserv { kind: 'Join' | 'Leave', email, name, token } shape into a plain message;
+ * any other message is returned as it is.
+ */
+function expandListservMessage(msg = {}, env = {}, deps = {}) {
+  if (msg.kind !== 'Join' && msg.kind !== 'Leave') return msg;
+  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
+  const joining = msg.kind === 'Join';
+  const actionUrl = `${siteOrigin}/#${joining ? 'ls-confirm' : 'ls-bye'}=${encodeURIComponent(msg.token || '')}`;
+  return {
+    to: msg.email,
+    subject: joining
+      ? 'Confirm your APWA Northern Nevada listserv subscription'
+      : 'Confirm leaving the APWA Northern Nevada listserv',
+    text: [
+      msg.name ? `Hello ${msg.name},` : 'Hello,',
+      '',
+      `Please confirm your request to ${joining ? 'join' : 'leave'} the APWA Northern Nevada Branch mailing list:`,
+      actionUrl,
+      '',
+      'This confirmation link expires in 7 days. If you did not request this, you can ignore this email.',
+    ].join('\n'),
+  };
 }
 
 /**
@@ -159,7 +184,7 @@ async function post(url, body, deps, what) {
   throw new Error(`Gmail ${what} failed: ${problem}`);
 }
 
-/** Amazon SES when its keys are set, otherwise the chapter Gmail, otherwise `null`. */
+/** The Worker's email sender: the chapter Gmail, or `null` when it is not set up. */
 export function createEmailer(env, deps = {}) {
-  return createSesEmailer(env, deps) || createGmailEmailer(env, deps);
+  return createGmailEmailer(env, deps);
 }

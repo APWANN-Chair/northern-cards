@@ -5,13 +5,11 @@ import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { fileLogos } from './logo-library.js';
-import { handleSesWebhook } from './sns-webhook.js';
 import { handlePublicSpeak } from './speakers.js';
 import { fileInvoices } from './invoice.js';
 import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSponsorLogoGet, handlePublicSponsorLogoPost } from './sponsor-loop.js';
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { runNightlyStats } from './stats.js';
-import { handleUnsubscribe } from './unsubscribe.js';
 import { jsonResponse } from './utils.js';
 
 export { RosterLock };
@@ -81,14 +79,6 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/webhooks/square') {
         return handleSquareWebhook(request, env, ctx, effectiveDeps);
-      }
-
-      if (path === '/api/webhooks/ses') {
-        return handleSesWebhook(request, env, effectiveDeps);
-      }
-
-      if (path === '/api/public/unsubscribe') {
-        return handleUnsubscribe(request, env, effectiveDeps);
       }
 
       if (path === '/api/public/pdh') {
