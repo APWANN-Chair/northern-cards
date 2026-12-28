@@ -438,6 +438,17 @@ function extractInvoicePaidAmount(invoice) {
   return cents > 0 ? Number((cents / 100).toFixed(2)) : undefined;
 }
 
+/** callRosterLock answers { ok: false } instead of throwing; here that must count as a failure, so the change is tried again. */
+async function saveOrThrow(env, op, payload, deps) {
+  const res = await callRosterLock(env, op, payload, deps);
+  if (res?.ok === false) {
+    const err = new Error(`${op} not saved: ${res.error || 'unknown error'}`);
+    err.code = res.error;
+    throw err;
+  }
+  return res;
+}
+
 export async function processSquareEvent(payload, env, deps = {}) {
   const meta = extractWebhookMeta(payload);
   const dirtyKey = meta.resourceId ? `sq:dirty:${meta.resourceType}:${meta.resourceId}` : '';
@@ -452,13 +463,15 @@ export async function processSquareEvent(payload, env, deps = {}) {
       const sponsorId = extractSponsorIdFromInvoice(invoice);
       const amount = extractInvoicePaidAmount(invoice);
       const paidDate = new Date().toISOString().slice(0, 10);
-      await callRosterLock(env, 'sponsor-status', {
+      await saveOrThrow(env, 'sponsor-status', {
         sponsorId: sponsorId || invoiceId,
         invoiceId,
         status: 'Paid',
         amount,
         noteAppend: `Square Invoice paid ${paidDate}`,
-      }, deps);
+      }, deps).catch((err) => {
+        if (err.code !== 'missing') throw err;   // an invoice for something else, or a sponsor since deleted
+      });
     } else if (
       meta.type.startsWith('order.')
       || meta.type.startsWith('refund.')
@@ -514,7 +527,7 @@ export async function processSquareEvent(payload, env, deps = {}) {
       }
 
       if (touchedEvents.length > 0) {
-        await callRosterLock(env, 'roster-upsert', { events: touchedEvents, orderPrefix }, deps);
+        await saveOrThrow(env, 'roster-upsert', { events: touchedEvents, orderPrefix }, deps);
       }
     }
 
@@ -677,7 +690,7 @@ export async function reconcileSquare(env, deps = {}) {
   }));
 
   if (eventPayloads.length > 0) {
-    await callRosterLock(env, 'roster-upsert', { events: eventPayloads }, deps);
+    await saveOrThrow(env, 'roster-upsert', { events: eventPayloads }, deps);
   }
 
   // Heal any dirty records recorded from partial webhook failures.
@@ -688,8 +701,10 @@ export async function reconcileSquare(env, deps = {}) {
       if (key.name.startsWith('sq:dirty:invoice:')) {
         const rec = await env.APWA_KV.get(key.name, 'json').catch(() => null);
         if (rec?.payload) {
-          await processSquareEvent(rec.payload, env, deps);
-          healedDirty++;
+          await processSquareEvent(rec.payload, env, deps).then(
+            () => { healedDirty++; },
+            (err) => console.error(`${key.name} still not saved:`, err?.message || err),   // kept for the next hour
+          );
         }
       } else {
         await env.APWA_KV.delete(key.name);

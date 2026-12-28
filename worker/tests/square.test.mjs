@@ -660,3 +660,47 @@ test('Square trouble other than a missing item still stops the sync', async () =
   const env = { APWA_KV: createMemoryKV(), SQUARE_TOKEN: 'sq-tok' };
   await assert.rejects(resolveEventsAndVariations(env, { events: EVENTS, fetchImpl: async () => new Response('{}', { status: 500 }) }), /returned 500/);
 });
+
+const paidInvoice = (id, sponsor) => ({ event_id: `evt-${id}`, type: 'invoice.payment_made', data: { object: { invoice: {
+  id, version: 3, updated_at: '2027-01-12T09:00:00Z', status: 'PAID', metadata: { apwa_sponsor_id: sponsor },
+  payment_requests: [{ total_completed_amount_money: { amount: 40000 } }] } } } });
+
+test('a payment that could not be saved is kept and saved by the next hourly sync', async () => {
+  const kv = createMemoryKV();
+  const env = { APWA_KV: kv, SQUARE_WEBHOOK_URL: WEBHOOK_URL, SQUARE_WEBHOOK_SIGNATURE_KEY: SIG_KEY, SQUARE_TOKEN: 'sq-tok' };
+  let down = true;
+  const saved = [];
+  const rosterLock = { dispatch: async (op, p) => {
+    if (down) return { ok: false, error: 'Sheets API error: HTTP 503' };
+    if (op === 'sponsor-status') saved.push(p.sponsorId);
+    return { ok: true };
+  } };
+  const req = await makeSignedRequest(paidInvoice('inv_1', 'sp_1'))();
+  await handleSquareWebhook(req, env, null, { rosterLock });
+  assert.match((await kv.get('sq:dirty:invoice:inv_1', 'json')).error, /503/);
+
+  const fetchImpl = async (url) => (url.endsWith('/locations') ? JSON_OK({ locations: [{ id: 'L' }] }) : JSON_OK({ orders: [] }));
+  const deps = { rosterLock, fetchImpl, events: EVENTS, eventVariationMap: VARIATION_MAP };
+  await assert.rejects(reconcileSquare(env, deps), /503/, 'a sync that saved nothing does not count as done');
+  assert.equal(await kv.get('reconcile:last'), null);
+
+  down = false;
+  await reconcileSquare(env, deps);
+  assert.deepEqual(saved, ['sp_1']);
+  assert.equal(await kv.get('sq:dirty:invoice:inv_1'), null);
+});
+
+test('a paid invoice that belongs to no sponsor is dropped, and one that fails does not hold up the others', async () => {
+  const kv = createMemoryKV();
+  const env = { APWA_KV: kv, SQUARE_TOKEN: 'sq-tok' };
+  for (const [id, sp] of [['inv_a', 'none'], ['inv_b', 'bad'], ['inv_c', 'good']]) {
+    await kv.put(`sq:dirty:invoice:${id}`, JSON.stringify({ payload: paidInvoice(id, sp) }));
+  }
+  const rosterLock = { dispatch: async (op, p) => ({
+    none: { ok: false, status: 404, error: 'missing' }, bad: { ok: false, status: 500, error: 'quota' },
+  }[p.sponsorId] || { ok: true }) };
+  const fetchImpl = async (url) => (url.endsWith('/locations') ? JSON_OK({ locations: [{ id: 'L' }] }) : JSON_OK({ orders: [] }));
+  const summary = await reconcileSquare(env, { rosterLock, fetchImpl, events: EVENTS, eventVariationMap: VARIATION_MAP });
+  assert.equal(summary.healedDirty, 2);
+  assert.deepEqual((await kv.list({ prefix: 'sq:dirty:' })).keys.map((k) => k.name), ['sq:dirty:invoice:inv_b']);
+});
