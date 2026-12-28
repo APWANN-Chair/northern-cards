@@ -16,7 +16,7 @@ function page(answer) {
     location: { hostname: 'apwann.org', hash: '#email', protocol: 'https:', assign() {} }, history: { replaceState() {} },
     document: { querySelector: $, getElementById: (id) => $('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
     navigator: { clipboard: { writeText: async (t) => { calls.copied = t; } } }, localStorage: { getItem: () => null, setItem: (k, v) => { calls.stored = v; }, removeItem() {}, length: 0 },
-    crypto: globalThis.crypto, TextEncoder, TextDecoder, Response, Blob, DecompressionStream, URL, confirm: () => true,
+    crypto: globalThis.crypto, TextEncoder, TextDecoder, Response, Blob, DecompressionStream, URL, confirm: (q) => { (calls.asked ||= []).push(q); return calls.say !== false; },
     addEventListener() {}, removeEventListener() {}, setInterval, clearInterval, setTimeout, clearTimeout,
     fetch: async (url, init) => {
       if (url === '../events.json') return { ok: true, status: 200, json: async () => [{ id: 'EV9', name: 'March Luncheon', start: '2027-03-18T18:30:00Z', when: 'Mar 18' }] };
@@ -60,10 +60,29 @@ test('people come out of CSV, pasted text and Excel files with their names, once
     'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Notes</t></is></c></row></sheetData></worksheet>',
     'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" s="1"/><c r="C2" t="str"><f>x</f><v>ana@x.gov</v></c></row></sheetData></worksheet>',
   });
-  const sheets = await p.xlsxSheets(book);
-  assert.deepEqual(plain(sheets[1]), [['Member', '', 'E-mail'], ['Ana R&D', '', 'ana@x.gov']]);
-  assert.deepEqual(plain(p.peopleFrom(sheets[1]).people), [{ email: 'ana@x.gov', name: 'Ana R&D' }]);
+  const { sheets, hidden } = await p.xlsxSheets(book);
+  assert.equal(hidden, 0);
+  assert.deepEqual(plain(sheets[1].rows), [['Member', '', 'E-mail'], ['Ana R&D', '', 'ana@x.gov']]);
+  assert.deepEqual(plain(p.peopleFrom(sheets[1].rows).people), [{ email: 'ana@x.gov', name: 'Ana R&D' }]);
   await assert.rejects(p.xlsxSheets(new ArrayBuffer(100)), /not a spreadsheet/);
+});
+
+test('no address is joined to its neighbour, quietly dropped, or taken from a hidden row or sheet', async () => {
+  const p = page(), mails = (rows) => plain(p.peopleFrom(rows).people.map((x) => x.email));
+  assert.deepEqual(mails(p.textRows('email\rjane@x.com\rbob@y.org\ral@z.org')), ['jane@x.com', 'bob@y.org', 'al@z.org']);
+  const mixed = p.peopleFrom([['a@b.com, jane@gmail'], ['c@d.com/e@f.com|-g@h.com'], ['\u{201c}i@j.com\u{201d}\u{200b}'], ['mailto:k@l.com.']]);
+  assert.deepEqual(plain(mixed.people.map((x) => x.email)), ['a@b.com', 'c@d.com', 'e@f.com', 'g@h.com', 'i@j.com', 'k@l.com']);
+  assert.deepEqual(plain(mixed.bad), ['jane@gmail']);
+  assert.deepEqual(plain(p.peopleFrom([['"Smith, Lee" <lee@x.org>']]).people), [{ email: 'lee@x.org', name: 'Smith, Lee' }]);
+
+  const cell = (v) => `<c r="A1" t="inlineStr"><is><t>${v}</t></is></c>`;
+  const got = await p.xlsxSheets(xlsx({
+    'xl/workbook.xml': '<workbook><sheets><sheet name="Board &amp; Co" sheetId="1" r:id="rId2"/><sheet name="Old" sheetId="2" state="hidden" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': `<sheetData><row r="1">${cell('old@x.org')}</row></sheetData>`,
+    'xl/worksheets/sheet2.xml': `<sheetData><row r="1" spans="1:1"/><row r="2">${cell('in@x.org')}</row><row r="3" hidden="1">${cell('filtered@x.org')}</row></sheetData>`,
+  }));
+  assert.deepEqual(plain(got), { sheets: [{ name: 'Board & Co', rows: [['in@x.org']] }, { name: 'Old', rows: [] }], hidden: 2 });
 });
 
 async function choosing(answer) {
@@ -117,7 +136,13 @@ test('a split list saves one draft after another, goes on after a failure, and s
   assert.match($('#em-draft-msg').innerHTML, /3 drafts saved[\s\S]*#drafts\/t0[\s\S]*#drafts\/t2/);
   assert.equal($('#em-draft').disabled, true);
 
+  // Saving the same message again is a second copy for everyone, so it asks
   await $('#em-preview').onclick();
+  calls.say = false;
+  await $('#em-draft').onclick();
+  assert.match(calls.asked.at(-1), /3 drafts with this subject and audience were already saved/);
+  assert.equal(parts().length, 4);
+  calls.say = true;
   change = true;
   await $('#em-draft').onclick();
   assert.deepEqual(parts().slice(4), [0], 'the rest are not saved from a changed message');
@@ -133,4 +158,41 @@ test('Registered for a Luncheon asks which luncheon, and an announcement can car
   await $('#em-preview').onclick();
   const sent = calls.at(-1)[1];
   assert.deepEqual([sent.audience, sent.eventId, sent.recipients, sent.photos.length], ['registered', 'EV9', undefined, 1]);
+});
+
+test('the draft names the list that was previewed, and a change while the preview loads drops it', async () => {
+  let edit = false;
+  const { $, calls } = await choosing((op, body, $) => {
+    if (op !== 'preview') return null;
+    if (edit) $('#em-subj').oninput();
+    return { audienceCount: 1, listId: 'abc', html: '<p>x</p>' };
+  });
+  type($, 'a@y.org');
+  await $('#em-preview').onclick();
+  await $('#em-draft').onclick();
+  assert.equal(calls.at(-1)[1].listId, 'abc');
+  edit = true;
+  await $('#em-preview').onclick();
+  assert.match($('#em-prev-msg').textContent, /something changed while it was loading/);
+  assert.equal($('#em-draft').disabled, true);
+});
+
+test('a saved message never goes to the people or the luncheon of another one by itself', async () => {
+  const saved = [{ name: 'Mine', data: { mode: 'adhoc', fields: { subject: 'Mine', html: '<p>x</p>', audience: 'custom' } } },
+    { name: 'Jan', data: { mode: 'adhoc', fields: { subject: 'Jan', html: '<p>x</p>', audience: 'registered', eventId: 'OVER' } } }];
+  const { $, calls } = await choosing((op) => (op === 'saved' ? { messages: saved } : null));
+  const load = (name) => { $('#em-msgs').value = name; $('#em-msgs').onchange(); };
+  const previews = () => calls.filter((c) => c[0] === 'preview').length;
+  type($, 'a@y.org');
+  load('Mine');
+  assert.match($('#em-msg-note').textContent, /Choose the people again/);
+  assert.match($('#em-pick-count').textContent, /^0 of/);
+  load('Jan');
+  assert.match($('#em-msg-note').textContent, /Choose the luncheon/);
+  assert.match($('#em-form').innerHTML, /<option value="">Choose a luncheon/);
+  await $('#em-preview').onclick();
+  assert.equal(previews(), 0);
+  $('#em-ev').value = 'EV9'; $('#em-ev').onchange();
+  await $('#em-preview').onclick();
+  assert.equal(calls.at(-1)[1].eventId, 'EV9');
 });

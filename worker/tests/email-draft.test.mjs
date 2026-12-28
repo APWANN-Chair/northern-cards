@@ -120,6 +120,13 @@ test('a list split over several drafts: everyone once, the same jobs on each, an
   assert.deepEqual([a.bcc, b.bcc], [['m1@nv.gov'], ['m2@nv.gov']]);
   assert.match(a.body, /- Engineer /);
   assert.equal(a.body, b.body);
+  const { listId } = await post('preview', NEWS);
+  assert.equal((await post('draft', { ...NEWS, expectedCount: 2, listId, part: { index: 0, size: 2 } })).ok, true);
+  assert.deepEqual(asked.pop().bcc, ['m1@nv.gov', 'm2@nv.gov']);
+  // One person swapped for another: the same count, but not the list that was previewed
+  const custom = { mode: 'adhoc', audience: 'custom', subject: 'S', bodyText: 'x', recipients: ['b@x.gov', 'a@x.gov'] };
+  const seen = (await post('preview', custom)).listId;
+  assert.equal((await post('draft', { ...custom, recipients: ['c@x.gov', 'a@x.gov'], expectedCount: 2, listId: seen })).status, 409);
   for (const [i, n] of [[2, 1], [-1, 1], [0, 0], [0.5, 1], ['x', 1]]) assert.equal((await part(i, n)).status, 400);
   assert.equal(asked.filter((x) => x.op === 'bulk-draft').length, 2);
 });

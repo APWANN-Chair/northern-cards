@@ -785,6 +785,7 @@ async function handlePostEmailPreview(request, env, deps) {
     mode: composed.mode,
     audience,
     audienceCount: recipients.length,
+    listId: await listId(recipients),
     subject: composed.subject,
     // The preview frame cannot load cid: pictures, so they are written into the page.
     html: (composed.inline || []).reduce((h, p) => h.replaceAll(`"cid:${p.cid}"`, () => `"data:${p.type};base64,${p.data}"`), composed.html),
@@ -792,6 +793,12 @@ async function handlePostEmailPreview(request, env, deps) {
     notes: composed.notes || [],
     ...(composed.meta ? { meta: composed.meta } : {}),
   });
+}
+
+/** A short fingerprint of who is on a list, whatever the order. */
+async function listId(recipients) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(recipients.map((r) => r.email).sort().join('\n')));
+  return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** The people of an audience, for the page's list to choose from and its Copy Addresses button. */
@@ -827,13 +834,18 @@ async function handlePostEmailDraft(request, env, deps) {
     return boardJson({ ok: false, error: `the list changed to ${recipients.length} recipients; preview again` }, 409);
   }
 
-  // A long list can go out as several drafts: the page asks for them one at a time.
+  // One person for another keeps the count, so the list itself is compared with the previewed one.
+  if (body.listId != null && body.listId !== await listId(recipients)) {
+    return boardJson({ ok: false, error: 'the list changed; preview again' }, 409);
+  }
+  // A long list can go out as several drafts: the page asks for them one at a time. Sorted, so each part is the same every time.
   const size = body.part == null ? recipients.length : Number(body.part.size);
   const from = body.part == null ? 0 : Number(body.part.index) * size;
   if (!Number.isInteger(size) || size < 1 || !Number.isInteger(from) || from < 0 || from >= recipients.length) {
     return boardJson({ ok: false, error: 'invalid_part' }, 400);
   }
-  const emails = recipients.slice(from, from + size).map((r) => r.email);
+  const all = recipients.map((r) => r.email);
+  const emails = body.part == null ? all : all.sort().slice(from, from + size);
   let m;
   try {
     m = await composeBoardEmail(body, env, deps, emails);

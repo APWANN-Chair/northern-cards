@@ -1447,6 +1447,8 @@ function initEmailState(){
     ann:{subject:'',html:'',photos:[],audience:'all',eventId:''},
     people:null,   // for People I Choose: [{email,name,on,member}]. Kept only while this page is open
     find:'',
+    made:{key:'',n:0},   // drafts saved so far for one subject and audience, to warn before making them again
+    turn:0,   // goes up with every change, so a slow preview of older text is not used
     split:0,parts:[],   // at most this many on each draft (0 = one draft); the drafts already saved
     cal:emailCalBlank(),
     files:[],
@@ -1478,7 +1480,7 @@ function emailCalFrom(ev){
 }
 function emailPayload(em){
   const cur=em.mode==='newsletter'?em.nl:em.ann;
-  const evId=cur.eventId||(em.events&&em.events[0]&&em.events[0].id)||'';
+  const evId=cur.eventId||(!cur.eventGone&&em.events&&em.events[0]&&em.events[0].id)||'';
   const payload={mode:em.mode,audience:cur.audience,subject:String(cur.subject||'').trim()};
   if(emailByEvent(cur.audience)&&evId)payload.eventId=evId;
   if(cur.audience==='custom')payload.recipients=(em.people||[]).filter(p=>p.on).map(p=>p.email);
@@ -1531,6 +1533,7 @@ const PEOPLE_MAX=2000;
 const xmlText=s=>String(s).replace(/&#x([0-9a-f]+);/gi,(_,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\d+);/g,(_,d)=>String.fromCodePoint(Number(d))).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
 // Rows of cells from CSV or tab-separated text, quotes included.
 function textRows(text){
+  text=text.replace(/\r\n?/g,'\n');   // older Mac files end lines with a bare return
   const first=text.slice(0,2000).split(/\r?\n/)[0]||'',sep=first.includes('\t')?'\t':first.includes(';')&&!first.includes(',')?';':',';
   const rows=[[]];let cell='',q=false;
   const put=()=>{rows[rows.length-1].push(cell.trim());cell=''};
@@ -1540,12 +1543,12 @@ function textRows(text){
     else if(c==='"'&&!cell.trim()){q=true;cell=''}
     else if(c===sep)put();
     else if(c==='\n'){put();rows.push([])}
-    else if(c!=='\r')cell+=c;
+    else cell+=c;
   }
   put();
   return rows;
 }
-// The sheets of an .xlsx file as rows of cells. The file is a zip of XML parts.
+// The visible rows of an .xlsx file's visible sheets: {sheets:[{name,rows}],hidden}. The file is a zip of XML parts.
 async function xlsxSheets(buf){
   const v=new DataView(buf),bytes=new Uint8Array(buf),dec=new TextDecoder();
   let e=buf.byteLength-22;
@@ -1566,9 +1569,15 @@ async function xlsxSheets(buf){
   };
   const plainT=x=>xmlText((x.replace(/<rPh[\s\S]*?<\/rPh>/g,'').match(/<t(?: [^>]*)?>[\s\S]*?<\/t>/g)||[]).map(t=>t.replace(/<[^>]*>/g,'')).join(''));
   const shared=((await read('xl/sharedStrings.xml')).match(/<si>[\s\S]*?<\/si>/g)||[]).map(plainT);
-  const out=[];
-  for(const name of Object.keys(parts).filter(n=>/^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort()){
-    out.push(((await read(name)).match(/<row[ >][\s\S]*?<\/row>/g)||[]).map(r=>{
+  const attr=(tag,k)=>xmlText((new RegExp('[ :]'+k+'="([^"]*)"').exec(tag)||[])[1]||'');
+  const files={};
+  for(const t of (await read('xl/_rels/workbook.xml.rels')).match(/<Relationship [^>]*>/g)||[])files[attr(t,'Id')]=attr(t,'Target').replace(/^\/?(xl\/)?/,'xl/');
+  let list=((await read('xl/workbook.xml')).match(/<sheet [^>]*>/g)||[]).map(t=>({name:attr(t,'name'),file:files[attr(t,'r:id')||attr(t,'id')],off:/ state="(hidden|veryHidden)"/.test(t)})).filter(s=>parts[s.file]);
+  if(!list.length)list=Object.keys(parts).filter(n=>/^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort().map(n=>({name:n.split('/').pop().replace('.xml',''),file:n}));
+  const out={sheets:[],hidden:0};
+  for(const s of list){
+    const rows=((await read(s.file)).replace(/<row[^>]*\/>/g,'').match(/<row[ >][\s\S]*?<\/row>/g)||[]).filter(r=>{const off=s.off||/^<row[^>]* hidden="(1|true)"/.test(r);if(off)out.hidden++;return !off});
+    out.sheets.push({name:s.name,rows:rows.map(r=>{
       const cells=[];
       for(const m of r.matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
         const ref=/ r="([A-Z]+)/.exec(m[1]),type=(/ t="(\w+)"/.exec(m[1])||[])[1],val=(/<v[^>]*>([\s\S]*?)<\/v>/.exec(m[2]||'')||[])[1];
@@ -1576,15 +1585,16 @@ async function xlsxSheets(buf){
         if(col<200)cells[col]=(type==='s'?shared[Number(val)]||'':type==='inlineStr'?plainT(m[2]||''):xmlText(val||'')).trim();
       }
       return Array.from(cells,x=>x||'');
-    }));
+    })});
   }
   return out;
 }
 // Everyone with an address in the rows, once each. The name comes from a Name or Contact column, else the first cell that looks like one.
 function peopleFrom(rows){
-  const NAME=/^(full ?name|name|member|member name|contact|contact name|attendee|nombre)$/i,MAIL=/[^\s@<>(),;:"[\]\\]+@[^\s@<>(),;:"[\]\\]+\.[a-z]{2,}/gi;
+  const NAME=/^(full ?name|name|member|member name|contact|contact name|attendee|nombre)$/i,MAIL=/^[a-z0-9.!#$%&*+=?^_{}~'-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
   const people=new Map(),bad=[];let same=0,nameCol=-1,firstCol=-1,lastCol=-1;
-  for(const r of rows){
+  for(const row of rows){
+    const r=row.map(c=>c.replace(/\p{Cf}/gu,'').replace(/\s+/g,' ').trim());   // no invisible characters
     if(!r.some(c=>c.includes('@'))){
       if(nameCol>=0||firstCol>=0)continue;   // the headings were found already
       const find=re=>r.findIndex(c=>re.test(c.trim())),n=find(NAME),f=find(/^first( ?name)?$/i),l=find(/^last( ?name)?$/i);
@@ -1597,10 +1607,14 @@ function peopleFrom(rows){
     let inRow=0;
     for(const c of r){
       if(!c.includes('@'))continue;
-      const found=c.match(MAIL)||[];
-      if(!found.length)bad.push(c.slice(0,80));
-      for(const x of found){
-        const email=x.toLowerCase().replace(/^mailto:/,'').replace(/^['.]+/,''),own=/^\s*"?([^"<@]+?)"?\s*</.exec(c.slice(Math.max(0,c.lastIndexOf(',',c.indexOf(x))+1)));
+      let at=0;
+      for(const x of c.split(/[\s,;:|\/<>()[\]"“”\\]+/)){
+        if(!x.includes('@'))continue;
+        const email=x.toLowerCase().replace(/^[-'‘’.*•]+|[-'‘’.*]+$/g,'');
+        if(!MAIL.test(email)){bad.push(x.slice(0,80));continue}
+        at=c.indexOf(x,at);
+        const before=c.slice(0,at),own=/"([^"]+)"\s*<\s*$/.exec(before)||/([^,;|<>"]+)<\s*$/.exec(before);
+        at+=x.length;
         if(people.has(email)){same++;continue}
         people.set(email,{email,name:(own?own[1]:inRow?'':rowName).trim()});inRow++;
       }
@@ -1718,7 +1732,7 @@ function renderEmail(em){
   function resetPreview(typed){
     em.typed=typed!==false&&hasText();
     store(EM_DRAFT,em.typed?JSON.stringify({at:Date.now(),mode:em.mode,nl:Object.assign({},em.nl,{photos:[]}),ann:Object.assign({},em.ann,{photos:[]}),cal:em.cal,sendTo:em.sendTo}):null);
-    em.preview=null;
+    em.preview=null;em.turn++;
     em.saved=false;em.parts=[];
     const fr=$('#em-frame');if(fr)fr.srcdoc='';
     const pm=$('#em-prev-msg');if(pm){pm.className='small';pm.textContent=''}
@@ -1775,11 +1789,17 @@ function renderEmail(em){
     }catch(e){if(cur().audience==='custom')pickNote('Could not load the members list: '+plain(e)+' Choose the audience again to retry.',true)}
     em.membersBusy=false;
   }
-  function takeRows(sheets,from){
-    const best=sheets.map(peopleFrom).sort((a,b)=>b.people.length-a.people.length)[0];
-    if(!best||!best.people.length){pickNote('No email addresses found in '+from+'.',true);return}
+  function takeRows(sheets,from,hidden){
+    const best={people:[],same:0,bad:[]},used=[],have=new Set();
+    for(const s of sheets){
+      const g=peopleFrom(s.rows);
+      best.same+=g.same;best.bad.push(...g.bad);if(g.people.length)used.push(s.name);
+      for(const p of g.people)if(have.has(p.email))best.same++;else{have.add(p.email);best.people.push(p)}
+    }
+    if(!best.people.length){pickNote('No email addresses found in '+from+'.'+(hidden?' Hidden rows and sheets were skipped.':'')+(best.bad.length?' Not valid: '+best.bad.slice(0,5).join(', ')+'.':''),true);return}
     addPeople(best.people,true,false);drawPeople();resetPreview();
-    pickNote(best.people.length+' address'+(best.people.length===1?'':'es')+' from '+from+' ticked.'+(best.same?' '+best.same+' repeated.':'')+(best.bad.length?' Not valid: '+best.bad.slice(0,5).join(', ')+(best.bad.length>5?' and '+(best.bad.length-5)+' more':'')+'.':''));
+    if(used.length>1)from+=' ('+used.length+' sheets: '+used.join(', ')+')';
+    pickNote(best.people.length+' address'+(best.people.length===1?'':'es')+' from '+from+' ticked.'+(best.same?' '+best.same+' repeated.':'')+(hidden?' '+hidden+' hidden row'+(hidden===1?' was':'s were')+' skipped.':'')+(best.bad.length?' Not valid: '+best.bad.slice(0,5).join(', ')+(best.bad.length>5?' and '+(best.bad.length-5)+' more':'')+'.':''));
   }
   function renderPick(){
     const box=$('#em-pick'),on=cur().audience==='custom';
@@ -1795,16 +1815,16 @@ function renderEmail(em){
     $('#em-pick-list').onchange=e=>{const p=em.people.find(x=>x.email===e.target.dataset.mail);if(!p)return;p.on=Boolean(e.target.checked);drawPeople();resetPreview()};
     const tick=v=>()=>{shownPeople().forEach(p=>{p.on=v});drawPeople();resetPreview()};
     $('#em-pick-all').onclick=tick(true);$('#em-pick-none').onclick=tick(false);
-    $('#em-pick-add').onclick=()=>{const t=$('#em-pick-text');takeRows([t.value.split(/[\n;]+/).map(l=>[l])],'the pasted text');if(!/\berr\b/.test($('#em-pick-msg').className))t.value=''};
+    $('#em-pick-add').onclick=()=>{const t=$('#em-pick-text');takeRows([{name:'',rows:t.value.split(/\n+/).map(l=>[l])}],'the pasted text');if(!/\berr\b/.test($('#em-pick-msg').className))t.value=''};
     $('#em-pick-file').onchange=async()=>{
       const el=$('#em-pick-file'),f=(el.files||[])[0];if(!f)return;
       pickNote('Reading '+f.name+'…');
       try{
         if(f.size>10*1048576)throw new Error('the file is over 10 MB');
-        const buf=await f.arrayBuffer();let sheets;
-        if(/\.xlsx$/i.test(f.name))sheets=await xlsxSheets(buf);
-        else{let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(_){t=new TextDecoder('windows-1252').decode(buf)}sheets=[textRows(t)]}
-        if(cur().audience==='custom')takeRows(sheets,f.name);
+        const buf=await f.arrayBuffer();let sheets,hidden=0;
+        if(/\.xlsx$/i.test(f.name))({sheets,hidden}=await xlsxSheets(buf));
+        else{let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(_){t=new TextDecoder('windows-1252').decode(buf)}sheets=[{name:'',rows:textRows(t)}]}
+        if(cur().audience==='custom')takeRows(sheets,f.name,hidden);
       }catch(e){pickNote('Could not read '+f.name+': '+plain(e),true)}
       el.value='';
     };
@@ -1812,10 +1832,10 @@ function renderEmail(em){
   }
   function renderEmailFields(){
     const c=cur(),isNl=em.mode==='newsletter';
-    if(!c.eventId&&em.events&&em.events[0]&&em.events[0].id)c.eventId=em.events[0].id;
+    if(!c.eventId&&!c.eventGone&&em.events&&em.events[0]&&em.events[0].id)c.eventId=em.events[0].id;
     const audOpts=EMAIL_AUDIENCES.map(a=>'<option value="'+esc(a[0])+'"'+(c.audience===a[0]?' selected':'')+'>'+esc(a[1])+'</option>').join('');
     const evOpts=(em.events&&em.events.length)
-      ?em.events.map(e=>'<option value="'+esc(e.id)+'"'+(c.eventId===e.id?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>').join('')
+      ?(c.eventId?'':'<option value="">Choose a luncheon…</option>')+em.events.map(e=>'<option value="'+esc(e.id)+'"'+(c.eventId===e.id?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>').join('')
       :'<option value="">No upcoming events found</option>';
     $('#em-mode-nl').setAttribute('aria-pressed',isNl?'true':'false');
     $('#em-mode-ann').setAttribute('aria-pressed',isNl?'false':'true');
@@ -1860,7 +1880,7 @@ function renderEmail(em){
       renderPick();
       resetPreview();
     };
-    $('#em-ev').onchange=()=>{cur().eventId=$('#em-ev').value;resetPreview()};
+    $('#em-ev').onchange=()=>{cur().eventId=$('#em-ev').value;cur().eventGone=!cur().eventId;resetPreview()};
   }
 
   // Showing addresses to everyone (the To line, RSVP) is offered only for the board and the test.
@@ -2008,12 +2028,14 @@ function renderEmail(em){
     em.mode=d.mode==='adhoc'?'adhoc':'newsletter';
     if(em.mode==='newsletter')Object.assign(em.nl,emailExtras());else em.ann.photos=[];   // not kept from the message before
     Object.assign(cur(),d.fields||{});
-    if(!(em.events||[]).some(e=>e.id===cur().eventId))cur().eventId='';   // saved for an earlier luncheon
+    const byEvent=emailByEvent(cur().audience),gone=byEvent&&!(em.events||[]).some(e=>e.id===cur().eventId);
+    cur().eventGone=gone;if(gone||!byEvent)cur().eventId='';   // saved for an earlier luncheon: never moved to the next one by itself
+    (em.people||[]).forEach(p=>{p.on=false});   // ticked for the message before
     Object.assign(em.cal,emailCalBlank(),d.cal||{});
     if(d.cal&&!d.cal.reminders&&d.cal.reminder!=null)em.cal.reminders=d.cal.reminder===''?[]:[d.cal.reminder];   // saved when only one could be chosen
     em.sendTo=d.sendTo==='to'?'to':'bcc';
     renderEmailFields();renderCal();resetPreview(false);
-    msgNote(['Loaded.'].concat(em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));
+    msgNote(['Loaded.'].concat(gone?['Choose the luncheon: the one it was saved for is over.']:[],cur().audience==='custom'?['Choose the people again: they are not saved with a message.']:[],em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));
   }
   // Loading a message replaces the text on the page.
   const mayReplace=()=>!em.typed||confirm('Replace the message you are writing? What you typed is not saved.');
@@ -2061,6 +2083,7 @@ function renderEmail(em){
     if(!chosen||chosen>PEOPLE_MAX){pm.className='small err';pm.textContent=chosen?'Choose at most '+PEOPLE_MAX+' people.':'Choose at least one person first.';return}
     em.saved=false;em.parts=[];$('#em-draft-msg').textContent='';
     em.busy=true;updateEmailGates();
+    const turn=em.turn;
     pm.className='small';pm.textContent='Rendering preview…';
     try{
       const res=await call('email-preview',emailPayload(em));
@@ -2069,7 +2092,8 @@ function renderEmail(em){
       const count=Math.max(0,Math.floor(Number(rawCnt)||0));
       const html=String(res.html!=null?res.html:(res.htmlBody!=null?res.htmlBody:(res.previewHtml!=null?res.previewHtml:'')));
       if(!html.trim())throw new Error('the message came back empty. Please try again');
-      em.preview={count,html,note:[count?'Preview ready.':'No recipients match this audience.'].concat(res.notes||[]).join(' ')};
+      if(em.turn!==turn)throw new Error('something changed while it was loading. Preview again');
+      em.preview={count,html,listId:res.listId||'',note:[count?'Preview ready.':'No recipients match this audience.'].concat(res.notes||[]).join(' ')};
     }catch(e){
       em.preview=null;
       pm.className='small err';pm.textContent='Could not preview: '+plain(e);
@@ -2098,7 +2122,10 @@ function renderEmail(em){
     const link=res=>'https://mail.google.com/mail/?'+(res.gmailAccount?'authuser='+encodeURIComponent(res.gmailAccount):'')+'#drafts'+(/^[a-z0-9]+$/i.test(res.threadId||'')?'/'+res.threadId:'');
     const people=c=>c+' recipient'+(c===1?'':'s');
     // Taken once: a change while the drafts are being saved stops the rest instead of mixing two messages.
-    const parts=em.parts,msg=Object.assign(emailPayload(em),withFiles(),{expectedCount:em.preview.count}),size=em.split;
+    const parts=em.parts,msg=Object.assign(emailPayload(em),withFiles(),{expectedCount:em.preview.count},em.preview.listId?{listId:em.preview.listId}:{}),size=em.split;
+    const key=[msg.subject,msg.audience,msg.eventId].join('|');
+    if(em.made.key!==key)em.made={key,n:0};
+    if(!parts.length&&em.made.n&&!confirm((em.made.n===1?'A draft':em.made.n+' drafts')+' with this subject and audience '+(em.made.n===1?'was':'were')+' already saved. If both are sent, people get it twice. Delete the earlier one in Gmail first. Save again?'))return;
     em.busy=true;updateEmailGates();
     try{
       while(parts.length<n){
@@ -2107,7 +2134,7 @@ function renderEmail(em){
         sm.className='small';sm.textContent=n>1?'Saving draft '+(i+1)+' of '+n+'…':'Saving the draft…';
         const res=await call('email-draft',Object.assign({},msg,n>1?{part:{index:i,size}}:{}));
         if(!res.ok)throw new Error(res.error||'Draft not saved');
-        parts.push(res);
+        parts.push(res);em.made.n++;
       }
       if(em.parts===parts){em.typed=false;store(EM_DRAFT,null);em.saved=true}   // a change or a new preview allows another one
       const res=parts[0],notes=res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'';
