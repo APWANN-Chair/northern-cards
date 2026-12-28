@@ -298,6 +298,20 @@ test('saved messages are shared, replaced by name, and deleted', async () => {
   assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });
 
+test('an imported copy keeps the message and nothing else; it is not saved', async () => {
+  const { post } = await setup();
+  const png = 'iVBORw0KGgo=';
+  const data = { mode: 'adhoc', sendTo: 'to', fields: { subject: 'S', html: '<p>Hi <b>all</b></p><img src=x onerror=evil()><script>evil()</script>', audience: 'board', photos: [{ type: 'text/html', data: png, caption: 'Us' }], extra: 'x' },
+    cal: { on: true, title: 'T', date: '2027-03-01', count: 8, reminders: ['30', '<b>'], months: [1, 13, '"><img>'], skip: ['2027-04-15', '2027-99-99', 'x'], other: 1 } };
+  const r = await post('import', { name: 'Tour', data });
+  assert.deepEqual([r.status, r.name, r.data.mode, r.data.sendTo, r.data.fields.subject, r.data.fields.audience, r.data.fields.photos[0].type], [200, 'Tour', 'adhoc', 'to', 'S', 'board', 'image/png']);
+  assert.match(r.data.fields.html, /Hi <(b|strong)>all/);
+  assert.doesNotMatch(JSON.stringify(r.data), /evil|onerror|extra|other/);
+  assert.deepEqual(r.data.cal, { title: 'T', date: '2027-03-01', count: '8', on: true, reminders: ['30'], months: [1], skip: ['2027-04-15'] });
+  for (const bad of [{}, { data: [] }, { data: { mode: 'x', fields: {} } }, { data: { mode: 'adhoc' } }, { data: { mode: 'adhoc', fields: { photos: [{ type: 'image/png', data: 'PGI+aGk8L2I+' }] } } }]) assert.equal((await post('import', bad)).status, 400);
+  assert.deepEqual((await post('saved')).messages, []);
+});
+
 test('test audience drafts go only to the chapter address and leave the jobs unannounced; with no address set there is no audience', async () => {
   const { post, asked, env } = await setup();
   const r = await post('draft', { ...NEWS, audience: 'test', sendTo: 'to', expectedCount: 1 });

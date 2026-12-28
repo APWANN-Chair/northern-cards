@@ -16,7 +16,7 @@ import { agendaRequest } from './agenda.js';
 import { certificateRequest } from './certificates.js';
 import { copyEmails, countUncopied, inlinePictures, noteDraft } from './email-copies.js';
 import { emailFiles } from './email-files.js';
-import { changeSavedMessage, listSavedMessages } from './email-saved.js';
+import { changeSavedMessage, listSavedMessages, readMessageCopy } from './email-saved.js';
 import {
   buildVenueEmail,
   getHeadcount,
@@ -951,6 +951,10 @@ async function routeBoardApi(request, env, ctx, deps) {
   if (path === '/api/board/email/saved' && request.method === 'POST') {
     const res = await changeSavedMessage(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
     if (res.ok) copySoon(env, ctx, deps);
+    return boardJson(res, res.ok ? 200 : 400);
+  }
+  if (path === '/api/board/email/import' && request.method === 'POST') {
+    const res = readMessageCopy(await request.json().catch(() => null));   // opened in the editor, not saved
     return boardJson(res, res.ok ? 200 : 400);
   }
   if (path === '/api/board/email/look' && request.method === 'GET') {
