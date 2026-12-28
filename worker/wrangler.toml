@@ -39,15 +39,11 @@ SPONSOR_BENEFITS = "Publicity in luncheon announcements; Public acknowledgement 
 CHECK_PAYABLE_TO = "APWA Northern Nevada"
 # Copied (Cc) on every sponsor confirmation email, separated by commas (at most 4); the sponsor can see them. Empty = no copy.
 SPONSOR_CC_EMAIL = "apwann.admin@gmail.com, apwann.treasurer@gmail.com"
-# Copied (Cc) when luncheon feedback includes an email address; the main copy goes to CHAIR_EMAIL. Empty = no copy.
-# The live form posts to build/checkin.gs, which has its own FB_NOTIFY_CC: change both.
-FEEDBACK_CC_EMAIL = "apwann.admin@gmail.com"
 # Sponsor thank-yous, the morning after the luncheon: "draft" saves them in the chapter Gmail's Drafts; "send" emails them.
 SPONSOR_THANKS_MODE = "draft"
 CHECK_MAILING_ADDRESS = "Kelly Dustin, Branch Treasurer, 5301 Longley Lane, Bldg H, Suite 116, Reno, NV 89511"
 VENUE_NAME = ""
 VENUE_NOTES = ""
-CHAPTER_SOCIAL_EMAIL = ""
 # The last line of the luncheon description written on the board's Speakers tab.
 LUNCHEON_COST = "Member Cost - $35 Non-Member Cost - $45"
 # The board's Send to Square button. "" = off, "on" = updates the speaker's luncheon listing, or a Square item ID =
@@ -58,11 +54,6 @@ SQUARE_TEMPLATE_EVENT = "ETOXZ2QXSDJ4REM7QDIOETGO"
 # Same address as checkin_url in officers.yml. With the DRAFT_API_KEY secret it lets the Worker send single emails
 # (reminders, PDH links, confirmations) and create drafts in the chapter Gmail. Empty = no Gmail sending.
 CHECKIN_URL = "https://script.google.com/macros/s/AKfycbxat5gHLB3MlUqsLBQRv3sLnTLWgJUDdQDBLuCuaYKy0u9A97d1Hk0vCRt1d2CD1jM/exec"
-# Amazon SES (optional, not in use): only needed for bulk sending from the board's Email tab.
-SES_REGION = "us-west-2"
-SES_FROM_EMAIL = "news@apwann.org"
-# Required in production for POST /api/webhooks/ses: expected AWS SNS Topic ARN (or comma-separated ARNs) for SES bounce/complaint notifications
-SNS_TOPIC_ARN = ""
 # Phase 6 stats (optional): GoatCounter page views also need the GOATCOUNTER_API_TOKEN secret
 # GOATCOUNTER_SITE = "apwann-chair"
 # JOBS_JSON_URL = "https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json"
@@ -77,7 +68,6 @@ SNS_TOPIC_ARN = ""
 # - LOGO_TOKEN_SECRET
 # - VENUE_EMAIL, VENUE_CONTACT (who gets the headcount; secrets because this repo is public)
 # - LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET (the chapter's LinkedIn app, for posting from the board's Promo tab)
-# Only for Amazon SES bulk sending: SES_ACCESS_KEY, SES_SECRET_KEY, UNSUB_SECRET
 # Optional: GOATCOUNTER_API_TOKEN (read-only statistics). SQUARE_TOKEN needs PAYOUTS_READ to show payouts.
 
 [[kv_namespaces]]

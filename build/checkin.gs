@@ -111,7 +111,7 @@ function handle_(e) {
   }
   if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
   if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
-  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });   // the Board page (cards site /board/)
+  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });
   if (b.op === 'fb-board') return out_({ ok: true, luncheons: fbBoard_() });
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -448,7 +448,7 @@ function spList_() {
   return out;
 }
 
-// ---- Board page (cards site /board/): the Sponsors and Feedback tabs, passphrase only ----
+// ---- Sponsor and feedback lists (ops sp-board, sp-status and fb-board; Worker key only) ----
 // A row is named by when it arrived plus its email and luncheon id, so a row moved by sorting is still found.
 function spRowKey_(r) {
   const at = r[SP_C.Received], dt = lsDate_(at);
@@ -576,7 +576,7 @@ function spInquire_(b) {
 const SHEET_FEEDBACK = 'Feedback', SHEET_FB_SUMMARY = 'Feedback summary';
 const FB_HEAD = ['Received', 'Event ID', 'Luncheon', 'Overall', 'Speaker/topic', 'Comment', 'Topics wanted', 'Name', 'Email'];
 // Feedback that is not about a luncheon: the key goes in Event ID as "topic-<key>" (a Square ID never has a hyphen), the label
-// in Luncheon, and Overall stays blank, which keeps it out of the averages. Keep the same as FB_TOPICS in worker/src/constants.js.
+// in Luncheon, and Overall stays blank, which keeps it out of the averages.
 const FB_TOPICS = { board: 'Branch board', website: 'Website', events: 'Other events and activities', other: 'Something else' };
 const FB_DAILY_MAX = 300;
 const FB_NOTIFY = 'apwann.chair@gmail.com', FB_NOTIFY_CC = 'apwann.admin@gmail.com', FB_NOTIFY_DAILY_MAX = 20;   // capped: Gmail's daily limit is shared with the sign-up emails

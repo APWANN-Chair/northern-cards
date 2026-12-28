@@ -11,9 +11,9 @@ const person = (name, x = {}) => ({ row: 2, rowKey: 'EV2|' + name, name, email: 
 const list = (people = [], waiting = [], x = {}) => ({ ok: true, ready: true, gmailAccount: 'chapter+x', event: EV, people, waiting,
   events: [{ id: 'EV2', name: EV.name, date: EV.date, checkedIn: 3, rows: people.length, made: 0, left: people.length }, { id: 'EV1', name: 'November Luncheon', date: '2026-11-19', checkedIn: 1, rows: 0, made: 0, left: 0 }], ...x });
 
-function board(answers, { ck = '/api/board', yes = true } = {}) {
+function board(answers, { yes = true } = {}) {
   const asked = [], confirms = [], v = { innerHTML: '' }, root = {};
-  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', JSON.stringify(ck))
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"')
     .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nTAB="certificates";this.t={showCertificates,certDo,certHtml,state:()=>CERT,leave(){TAB="stats"}};');
   const ctx = vm.createContext({
     location: { hash: '', protocol: 'https:', assign() {} }, history: { replaceState() {} }, navigator: {},
@@ -204,7 +204,7 @@ test('make stops when a batch makes nothing, on an error, when asked, and when t
   assert.equal(r.makes, 0);
 });
 
-test('a lost sign-in, an unreachable script, no check-ins and the old passphrase mode each say what to do', async () => {
+test('a lost sign-in, an unreachable script and no check-ins each say what to do', async () => {
   let b = board(() => ({ status: 401 }));
   await b.t.showCertificates();
   assert.match(b.html(), /Your sign-in has expired/);
@@ -214,8 +214,4 @@ test('a lost sign-in, an unreachable script, no check-ins and the old passphrase
   b = board(() => ({ ok: true, ready: true, events: [] }));
   await b.t.showCertificates();
   assert.match(b.html(), /No one is checked in for a luncheon yet/);
-  b = board(() => ({}), { ck: 'https://script.google.com/macros/s/x/exec' });
-  await b.t.showCertificates();
-  assert.match(b.html(), /APWA PDH/);
-  assert.equal(b.asked.length, 0);
 });

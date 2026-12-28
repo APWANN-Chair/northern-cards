@@ -11,16 +11,16 @@ const cards = fs.readFileSync(path.join(BUILD, 'template.html'), 'utf8');
 const builder = fs.readFileSync(path.join(BUILD, 'build.mjs'), 'utf8');
 const swTemplate = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
 
-test('board page: tabs, passphrase from the cards, no data embedded, not indexed', () => {
+test('board page: tabs, no passphrase form, no data embedded, not indexed', () => {
   assert.match(src, /<meta name="robots" content="noindex">/);
-  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Certificates', 'Headcount', 'Promo', 'Email', 'Speakers', 'Stats', 'Lock']) assert.ok(src.includes(t), t);
-  assert.match(src, /const PASS='apwa-att-pass'/, 'shares the passphrase the Attendees tab remembers');
+  for (const t of ['Sponsors', 'Feedback', 'Attendees', 'Certificates', 'Headcount', 'Promo', 'Email', 'Speakers', 'Stats', 'Sign out']) assert.ok(src.includes(t), t);
+  assert.doesNotMatch(src, /type="password"|crypto\.subtle|script\.google\.com/, 'the board sign-in is the only way in');
   for (const op of ["'sp-board'", "'sp-status'", "'fb-board'"]) assert.ok(src.includes(op), op);
   assert.doesNotMatch(src, /@[a-z0-9-]+\.(com|org|net)/i, 'no addresses in the page');
 });
 
-test('board page: the script parses cleanly and the check-in address is filled in by the build', () => {
-  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"https://example.test/exec"');
+test('board page: the script parses cleanly and the board address is filled in by the build', () => {
+  const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"');
   execFileSync(process.execPath, ['--check', '--input-type=commonjs'], { input: js });
   assert.doesNotThrow(() => new Function(js), 'inline script parses cleanly via new Function');
   assert.ok(src.includes('/*CHECKIN*/""'), 'template has the placeholder');
@@ -29,13 +29,11 @@ test('board page: the script parses cleanly and the check-in address is filled i
 test('board page: Attendees tab lives here, with the same storage keys and check-in ops as before', () => {
   assert.doesNotMatch(src, /\.\.\/#attendees/, 'no longer links to the cards');
   assert.match(src, /TABS=\['sponsors','speakers','feedback','attendees','headcount','certificates','promo','email','agenda','stats'\]/);
-  assert.match(src, /fetch\('\.\.\/attendees\.enc\.json'/, 'reads the encrypted list from the site root');
-  assert.match(src, /name:'PBKDF2'[\s\S]*name:'AES-GCM'/);
   // Keys kept from the cards so saved ticks, unsent offline ticks and settings survive the move.
-  for (const k of ["'apwa-ck-q'", "'apwa-ck-name'", "'apwa-in-'", "'apwa-att-ev'", "'apwa-att-sort'", "'apwa-att-cut'"]) assert.ok(src.includes(k), k);
+  for (const k of ["'apwa-ck-q'", "'apwa-att-ev'", "'apwa-att-sort'", "'apwa-att-cut'"]) assert.ok(src.includes(k), k);
   assert.match(src, /op:'set',event:ev,changes:q/);
   assert.match(src, /op:'get',event:ev/);
-  for (const id of ['acsv', 'aname', 'ae', 'aq', 'at', 'ao', 'ac', 'ad', 'an']) assert.ok(src.includes('id="' + id + '"'), id);
+  for (const id of ['acsv', 'ae', 'aq', 'at', 'ao', 'ac', 'ad', 'an']) assert.ok(src.includes('id="' + id + '"'), id);
   assert.match(src, /serviceWorker\.register\('\.\.\/sw\.js'\)/, 'registers the site service worker for offline use');
 });
 
@@ -116,7 +114,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setKey: k => { KEY = k; }, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -141,35 +139,15 @@ function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirm
   return ctx.__test;
 }
 
-test('board.html: ACCESS_MODE is gated solely on CK.startsWith("/api/board"), never hostname, and GAS redirects do not 401', async () => {
-  assert.doesNotMatch(src, /ACCESS_MODE[^\n]*location\.hostname/);
-  const calls = [];
-  const gasUrl = 'https://script.google.com/macros/s/AKfycb123/exec';
-  const b = loadBoardHelpers(gasUrl, {
-    hostname: 'apwann.org',
-    fetchImpl: async (url, init) => {
-      calls.push({ url, init });
-      return {
-        ok: true,
-        status: 200,
-        redirected: true,
-        async json() { return { ok: true, sponsors: [], statuses: [] }; },
-        async text() { return JSON.stringify({ ok: true, checks: {} }); },
-      };
-    },
+test('board.html: an answer redirected to the sign-in page counts as an expired sign-in', async () => {
+  const b = loadBoardHelpers('/api/board', {
+    fetchImpl: async () => ({ ok: true, status: 200, redirected: true, async json() { return { ok: true }; }, async text() { return '<html>Sign in</html>'; } }),
   });
-  b.setKey('hash-key');
-  assert.equal(b.ACCESS_MODE, false);
-  await b.call('sp-board');
-  await b.api({ op: 'get', event: 'EV1' });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].url, gasUrl);
-  assert.equal(calls[0].init.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { op: 'sp-board', key: 'hash-key' });
-  assert.deepEqual(JSON.parse(calls[1].init.body), { key: 'hash-key', op: 'get', event: 'EV1' });
+  await assert.rejects(b.call('sp-board'), (e) => e.status === 401);
+  await assert.rejects(b.api({ op: 'get', event: 'EV1' }), (e) => e.status === 401);
 });
 
-test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints', async () => {
+test('board.html: board calls map cleanly to Worker REST endpoints', async () => {
   const calls = [];
   const b = loadBoardHelpers('/api/board', {
     hostname: 'apwann.org',
@@ -184,7 +162,6 @@ test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints'
       };
     },
   });
-  assert.equal(b.ACCESS_MODE, true);
   assert.match(b.nav(), />Sign out</);
   await b.call('sp-board');
   await b.call('sp-status', { row: '1|a@b.com|EV1', status: 'Paid' });
@@ -206,14 +183,15 @@ test('board.html: ACCESS_MODE maps board calls cleanly to Worker REST endpoints'
   assert.deepEqual(JSON.parse(calls[4].init.body), { event: 'EV 1', changes: [{ id: 'a1', in: true }] });
 });
 
-test('build.mjs: checkin_url validation accepts GAS exec URLs and /api/board', () => {
+test('build.mjs: checkin_url accepts only GAS exec URLs, and board_api_url only /api/board', () => {
   const m = /if \(checkin && !\/(.+)\/\.test\(checkin\)\)/.exec(builder);
   assert.ok(m, 'checkin_url validation regex present');
   const re = new RegExp(m[1]);
   assert.equal(re.test('https://script.google.com/macros/s/AKfycb123_abc-XYZ/exec'), true);
-  assert.equal(re.test('/api/board'), true);
+  assert.equal(re.test('/api/board'), false, 'the public forms do not post to the board API');
   assert.equal(re.test('https://evil.example.com/exec'), false);
   assert.equal(re.test('/api/public'), false);
+  assert.match(builder, /if \(boardApi !== '\/api\/board'\) throw/);
 });
 
 test('board page: home-screen icon and web-app meta tags match the cards page', () => {
@@ -224,7 +202,7 @@ test('board page: home-screen icon and web-app meta tags match the cards page', 
   assert.match(src, /<link rel="icon" href="\.\.\/assets\/icon-board-180\.png">/);
 });
 
-test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-email endpoints', async () => {
+test('board.html: Headcount and Promo tabs exist with Worker REST endpoints', async () => {
   for (const needle of [
     "['headcount','Headcount']",
     "['promo','Promo']",
@@ -290,30 +268,6 @@ test('board.html: Headcount and Promo tabs exist with Worker REST and GAS draft-
     audience: 'all',
     subject: 'News',
     expectedCount: 12,
-  });
-
-  const gasCalls = [];
-  const gasUrl = 'https://script.google.com/macros/s/AKfycb123/exec';
-  const g = loadBoardHelpers(gasUrl, {
-    fetchImpl: async (url, init) => {
-      gasCalls.push({ url, init });
-      return {
-        ok: true,
-        status: 200,
-        redirected: true,
-        async json() { return { ok: true, draftId: 'd1' }; },
-      };
-    },
-  });
-  g.setKey('hash-key');
-  await g.call('draft-email', { to: 'social@chapter.test', subject: 'Promo', body: 'Caption' });
-  assert.equal(gasCalls[0].url, gasUrl);
-  assert.deepEqual(JSON.parse(gasCalls[0].init.body), {
-    op: 'draft-email',
-    key: 'hash-key',
-    to: 'social@chapter.test',
-    subject: 'Promo',
-    body: 'Caption',
   });
 });
 
@@ -619,7 +573,7 @@ test('board.html: Headcount lists past luncheons after the upcoming ones without
   assert.equal(b.hcSplitEvents(meta, Date.parse('2099-01-22T00:00:00Z'))[0].past, true);
 });
 
-test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed iframe, input-change reset, and legacy notice', async () => {
+test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed iframe, and input-change reset', async () => {
   const mkEl = () => ({
     innerHTML: '',
     textContent: '',
@@ -641,45 +595,6 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   const frame = () => Object.assign(mkEl(), { cloneNode: frame, replaceWith: (n) => elements.set('#em-frame', n) });
   elements.set('#em-frame', frame());
 
-  // Legacy GAS mode notice
-  const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', {
-    fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
-  });
-  {
-    const legacyEls = new Map();
-    const gEl = (k) => { if (!legacyEls.has(k)) legacyEls.set(k, mkEl()); return legacyEls.get(k); };
-    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
-      .replace('/*CHECKIN*/""', '"https://script.google.com/macros/s/AKfycb123/exec"')
-      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showEmail };');
-    const lctx = vm.createContext({
-      location: { hostname: 'apwann.org', hash: '#email', protocol: 'https:', assign() {} },
-      history: { replaceState() {} },
-      document: { querySelector: (s) => gEl(s), getElementById: (id) => gEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
-      navigator: {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
-      crypto: globalThis.crypto,
-      TextEncoder,
-      TextDecoder,
-      fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
-      addEventListener() {},
-      removeEventListener() {},
-      setInterval,
-      clearInterval,
-      setTimeout,
-      clearTimeout,
-      URL,
-      encodeURIComponent,
-    });
-    vm.runInContext(js, lctx);
-    await lctx.__test.showEmail();
-    const html = gEl('#v').innerHTML;
-    assert.match(html, /\/api\/board/);
-    assert.doesNotMatch(html, /APWA Newsletter/, 'the retired Sheet menu is not offered');
-    assert.doesNotMatch(html, /id="em-draft"/);
-  }
-  assert.equal(legacy.ACCESS_MODE, false);
-
-  // Worker ACCESS_MODE full flow
   let audienceCount = 42, draftFails = false, savedMsgs = [];
   const calls = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
@@ -1010,7 +925,7 @@ test('board.html: Phase 5 Worker REST route mappings for speakers and sponsor co
   assert.deepEqual(JSON.parse(calls[3].init.body), { row: '1|s@corp.test|EV1', sponsorId: 'SP-01', amount: 500, paymentMethod: 'square' });
 });
 
-test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview, and ACCESS_MODE Square/Check confirm bar', async () => {
+test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview, and Square/Check confirm bar', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
   const elements = new Map();
   const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
@@ -1313,48 +1228,11 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
   await change('select.st', { k: 'k0' }, 'Declined');
   assert.match(getEl('#m-k0').textContent, /Could not save/);
   assert.match(getEl('#ss').innerHTML, /<b>1<\/b><span>Paid/);
-
-  // Legacy GAS mode hides confirmation bar
-  const legacy = loadBoardHelpers('https://script.google.com/macros/s/AKfycb123/exec', { fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }) });
-  assert.equal(legacy.ACCESS_MODE, false);
 });
 
-test('board.html: Speakers tab renders proposals, luncheon description, Send to Square, and legacy notice', async () => {
+test('board.html: Speakers tab renders proposals, luncheon description, and Send to Square', async () => {
   const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
 
-  // 1. Legacy GAS mode notice
-  {
-    const legacyEls = new Map();
-    const gEl = (k) => { if (!legacyEls.has(k)) legacyEls.set(k, mkEl()); return legacyEls.get(k); };
-    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
-      .replace('/*CHECKIN*/""', '"https://script.google.com/macros/s/AKfycb123/exec"')
-      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers };');
-    const lctx = vm.createContext({
-      location: { hostname: 'apwann.org', hash: '#speakers', protocol: 'https:', assign() {} },
-      history: { replaceState() {} },
-      document: { querySelector: (s) => gEl(s), getElementById: (id) => gEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
-      navigator: {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
-      crypto: globalThis.crypto,
-      TextEncoder,
-      TextDecoder,
-      fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
-      addEventListener() {},
-      removeEventListener() {},
-      setInterval,
-      clearInterval,
-      setTimeout,
-      clearTimeout,
-      URL,
-      encodeURIComponent,
-    });
-    vm.runInContext(js, lctx);
-    await lctx.__test.showSpeakers();
-    assert.match(gEl('#v').innerHTML, /\/api\/board/);
-    assert.match(gEl('#v').innerHTML, /Speakers/);
-  }
-
-  // 2. Worker ACCESS_MODE full flow
   const elements = new Map();
   const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
   const calls = [];
@@ -1555,12 +1433,11 @@ test('board.html: Speakers tab renders proposals, luncheon description, Send to 
   assert.match(icsStr, /LOCATION:Atlantis Casino/);
 });
 
-test('board.html: ACCESS_MODE Attendees loads directly from /api/board/attendees without passphrase and caches offline', async () => {
-  assert.doesNotMatch(src, /ACCESS_MODE&&TAB!=='attendees'/);
+test('board.html: Attendees loads directly from /api/board/attendees and caches offline', async () => {
   const storeMap = new Map();
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify('/api/board'))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { ACCESS_MODE, loadAttendeesWorker, mergeAttendeeEvents };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { loadAttendeesWorker, mergeAttendeeEvents };');
   let mode = 'online';
   const ctx = vm.createContext({
     location: { hostname: 'apwann.org', hash: '#attendees', protocol: 'https:', assign() {} },
@@ -1621,7 +1498,6 @@ test('board.html: ACCESS_MODE Attendees loads directly from /api/board/attendees
     encodeURIComponent,
   });
   vm.runInContext(js, ctx);
-  assert.equal(ctx.__test.ACCESS_MODE, true);
 
   const loaded = await ctx.__test.loadAttendeesWorker();
   assert.equal(loaded.events.length, 2);
@@ -1639,7 +1515,7 @@ test('board.html: ACCESS_MODE Attendees loads directly from /api/board/attendees
   await assert.rejects(() => ctx.__test.loadAttendeesWorker(), /auth/);
 });
 
-test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe rendering, SVG aria-labels, print escaping, and legacy notice', async () => {
+test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe rendering, SVG aria-labels, and print escaping', async () => {
   // 1. Worker REST mappings and currentFyPac boundary checks
   const calls = [];
   const b = loadBoardHelpers('/api/board', {
@@ -1672,42 +1548,7 @@ test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe ren
   assert.equal(calls[2].init.method, 'POST');
   assert.deepEqual(JSON.parse(calls[2].init.body), { fy: '2026-2027' });
 
-  // 2. Legacy GAS passphrase mode notice
-  {
-    const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', style: {}, dataset: {} });
-    const legacyEls = new Map();
-    const gEl = (k) => { if (!legacyEls.has(k)) legacyEls.set(k, mkEl()); return legacyEls.get(k); };
-    const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
-      .replace('/*CHECKIN*/""', '"https://script.google.com/macros/s/AKfycb123/exec"')
-      .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showStats };');
-    const lctx = vm.createContext({
-      location: { hostname: 'apwann.org', hash: '#stats', protocol: 'https:', assign() {} },
-      history: { replaceState() {} },
-      document: { querySelector: (s) => gEl(s), getElementById: (id) => gEl('#' + id), querySelectorAll: () => [], visibilityState: 'visible' },
-      navigator: {},
-      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0 },
-      crypto: globalThis.crypto,
-      TextEncoder,
-      TextDecoder,
-      fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true }; } }),
-      addEventListener() {},
-      removeEventListener() {},
-      setInterval,
-      clearInterval,
-      setTimeout,
-      clearTimeout,
-      URL,
-      encodeURIComponent,
-    });
-    vm.runInContext(js, lctx);
-    await lctx.__test.showStats();
-    const html = gEl('#v').innerHTML;
-    assert.match(html, /\/api\/board/);
-    assert.match(html, /Stats/);
-    assert.doesNotMatch(html, /id="st-refresh"/);
-  }
-
-  // 3. Full ACCESS_MODE stats render, null-safe fields, currency formatting, SVG aria-labels, export URL encoding, refresh & print XSS escaping
+  // 2. Full stats render, null-safe fields, currency formatting, SVG aria-labels, export URL encoding, refresh & print XSS escaping
   {
     const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', disabled: false, style: {}, dataset: {} });
     const elements = new Map();

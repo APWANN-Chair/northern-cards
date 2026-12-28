@@ -27,7 +27,6 @@ import { createLookKit, readLook, saveLook } from './email-look.js';
 import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit, createTemplateReader } from './gmail.js';
 import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
-import { sendBulkEmail, sendSingleEmail } from './ses.js';
 import * as defaultSheets from './sheets.js';
 import { isCurrentOfficer } from './officers.js';
 import { readTab } from './sheets.js';
@@ -42,8 +41,7 @@ import {
 import { cancelSquareInvoice, handleGetBoardSponsorInvoice, handleGetBoardSponsorLogo, handlePostBoardSponsorConfirm, logoUploadLink, shortLuncheon } from './sponsor-loop.js';
 import { resolveEventsAndVariations } from './square.js';
 import { currentFy, forgetStats, getStats, isValidFy, refreshStats, statsToCsv } from './stats.js';
-import { signUnsubToken } from './unsubscribe.js';
-import { base64Encode, cleanText, jsonResponse, normalizeEmail } from './utils.js';
+import { cleanText, jsonResponse, normalizeEmail } from './utils.js';
 
 const DEFAULT_PROMO_JSON_URL = 'https://apwann-chair.github.io/northern-cards/promo.json';
 
@@ -349,7 +347,7 @@ async function feedbackKey(r) {
   return Array.from(new Uint8Array(hash).slice(0, 12), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Feedback about the board, the website and so on, not a luncheon (FB_TOPICS). */
+/** Feedback about the board, the website and so on, not a luncheon (FB_TOPICS in build/checkin.gs). */
 const isTopicRow = (r) => String(r[1] || '').startsWith('topic-');
 
 /** The start of a reply to someone who left an email with their feedback. */
@@ -574,123 +572,6 @@ async function fetchSitePicture(key, env, deps) {
   return res?.ok ? res : null;
 }
 
-async function resolveDraftAttachments(body, env, deps) {
-  const attachments = [];
-  const rawList = [];
-  if (Array.isArray(body.r2Keys) && body.r2Keys.length > 0) {
-    rawList.push(...body.r2Keys);
-  } else {
-    const derived = [body.linkedinUrl, body.squareUrl]
-      .map((u) => extractR2KeyFromUrl(u, env?.R2_PUBLIC_BASE))
-      .filter(Boolean);
-    for (const k of new Set(derived)) rawList.push(k);
-  }
-  if (Array.isArray(body.attachmentKeys)) rawList.push(...body.attachmentKeys);
-  if (Array.isArray(body.attachments)) rawList.push(...body.attachments);
-
-  for (const item of rawList) {
-    if (typeof item === 'string') {
-      const key = extractR2KeyFromUrl(item, env?.R2_PUBLIC_BASE);
-      if (!key) continue;
-      const obj = env?.APWA_R2
-        ? await env.APWA_R2.get(key).catch(() => null)
-        : await fetchSitePicture(key, env, deps);
-      if (!obj) continue;
-      const buf = await obj.arrayBuffer();
-      const baseName = key.split('/').pop() || 'promo.png';
-      const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
-      attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
-      continue;
-    }
-
-    if (item && typeof item === 'object') {
-      const r2Key = String(item.r2Key || item.key || '').trim();
-      if (r2Key && env?.APWA_R2) {
-        const obj = await env.APWA_R2.get(r2Key).catch(() => null);
-        if (!obj) continue;
-        const buf = await obj.arrayBuffer();
-        const baseName = String(item.filename || r2Key.split('/').pop() || 'promo.png').trim();
-        const filename = /\.png$/i.test(baseName) ? baseName : `${baseName}.png`;
-        attachments.push({ filename, mimeType: 'image/png', data: base64Encode(new Uint8Array(buf)) });
-      } else if (item.data && item.filename) {
-        attachments.push({
-          filename: String(item.filename),
-          mimeType: String(item.mimeType || 'image/png'),
-          data: String(item.data),
-        });
-      }
-    }
-  }
-  return attachments;
-}
-
-async function handlePostPromoDraft(request, auth, env, deps) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
-  }
-
-  const checkinUrl = String(env?.CHECKIN_URL || env?.GAS_CHECKIN_URL || env?.checkin_url || '').trim();
-  if (!checkinUrl) {
-    return boardJson({ ok: false, error: 'checkin_url_unconfigured' }, 503);
-  }
-  const draftApiKey = String(env?.DRAFT_API_KEY || '').trim();
-  if (!draftApiKey) {
-    return boardJson({ ok: false, error: 'draft_key_unconfigured' }, 503);
-  }
-  const to = String(env?.CHAPTER_SOCIAL_EMAIL || body?.to || '').trim();
-  // With no address set, the draft is still made, with To left blank to fill in.
-
-  const subject = String(
-    body?.subject || (body?.eventName ? `APWA NN Social Promo: ${body.eventName}` : ''),
-  ).trim();
-  if (!subject) {
-    return boardJson({ ok: false, error: 'Missing subject' }, 400);
-  }
-
-  const textBody = String(body?.body ?? body?.text ?? body?.caption ?? '');
-  const htmlBody = body?.htmlBody != null ? String(body.htmlBody) : undefined;
-  const eventKey = String(body?.eventKey || body?.eventId || '').trim();
-  const attachments = await resolveDraftAttachments(body || {}, env, deps);
-
-  const gasPayload = {
-    op: 'draft-email',
-    key: draftApiKey,
-    to,
-    subject,
-    body: textBody,
-    ...(htmlBody ? { htmlBody } : {}),
-    ...(eventKey ? { eventKey } : {}),
-    ...(attachments.length ? { attachments } : {}),
-    replyTo: String(body?.replyTo || auth.email || '').trim(),
-  };
-
-  const fetchImpl = deps.fetchImpl || globalThis.fetch;
-  const upstream = await fetchImpl(checkinUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(gasPayload),
-  });
-  const data = await upstream.json().catch(() => ({}));
-  if (!upstream.ok || data?.ok === false) {
-    return boardJson(
-      { ok: false, error: data?.error || `GAS draft-email failed (${upstream.status})` },
-      upstream.ok ? 400 : 502,
-    );
-  }
-
-  return boardJson({
-    ok: true,
-    draftId: data.draftId || '',
-    updated: Boolean(data.updated),
-    ...(to ? {} : { needsTo: true }),
-    ...(data.eventKey ? { eventKey: data.eventKey } : {}),
-  });
-}
-
-const usesSes = (env) => Boolean(env?.SES_ACCESS_KEY && env?.SES_SECRET_KEY);
 const LEAVE_URL = 'https://apwann.org/join/?leave';
 const WHY = {
   registered: 'You are receiving this email because you registered for a luncheon of the APWA Northern Nevada Branch.',
@@ -698,8 +579,8 @@ const WHY = {
 };
 
 /**
- * Builds the message. Through the chapter Gmail everyone gets the same copy, so it carries the chapter's signature and
- * pictures and the general "leave the listserv" link; Amazon SES fills in a personal link per recipient.
+ * Builds the message. Everyone gets the same copy, so it carries the chapter's signature and pictures and the general
+ * "leave the listserv" link.
  */
 async function composeBoardEmail(rawBody, env, deps, attendees = []) {
   // The test audience is the chapter's own address, so it can try what the board gets.
@@ -716,7 +597,6 @@ async function composeBoardEmail(rawBody, env, deps, attendees = []) {
 }
 
 async function composeWithFooter(body, env, deps) {
-  if (usesSes(env)) return composeMessage(body, env, deps);
   const newsletterKit = deps.newsletterKit || createLookKit(env, createNewsletterKit(env, deps));
   const m = await composeMessage(body, env, { ...deps, newsletterKit });
   const why = WHY[String(body?.audience || '').trim().toLowerCase()] || MEMBER_LINE;
@@ -746,14 +626,13 @@ async function composeMessage(body, env, deps) {
       includeJobs: body?.includeJobs !== false,
       includeSpeaker: body?.includeSpeaker !== false,
       newsHtml: body?.newsHtml || '',
-      photos: usesSes(env) ? [] : body?.photos,
+      photos: body?.photos,
       yp: body?.yp || null,
       now: deps?.now ?? deps?.nowMs,
       event: body?.event,
     },
     deps,
   );
-  if (usesSes(env) && body?.photos?.length) res.notes.push('Photos are left out of email sent through Amazon SES.');
   return { mode: 'newsletter', ...res };
 }
 
@@ -890,34 +769,20 @@ async function handlePostEmailTest(request, auth, env, deps) {
   } catch (err) {
     return boardJson({ ok: false, error: err.message }, 400);
   }
-  const siteOrigin = String(env?.SITE_ORIGIN || deps?.siteOrigin || 'https://apwann.org').replace(/\/+$/, '');
-  const unsubSecret = String(env?.UNSUB_SECRET || deps?.unsubSecret || '').trim();
-  let unsubUrl = `${siteOrigin}/api/public/unsubscribe?token=preview`;
-  if (unsubSecret) {
-    const tok = await signUnsubToken(auth.email, unsubSecret);
-    unsubUrl = `${siteOrigin}/api/public/unsubscribe?token=${encodeURIComponent(tok)}`;
-  }
-
-  const html = composed.html.replace(/\{\{unsubUrl\}\}/g, unsubUrl);
-  const text = composed.text.replace(/\{\{unsubUrl\}\}/g, unsubUrl);
   const subject = `[TEST] ${composed.subject}`;
 
-  const sender = typeof deps.sendEmail === 'function'
-    ? deps.sendEmail
-    : (msg) => sendSingleEmail(env, msg, deps);
-
-  if (typeof deps.sendEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
+  if (typeof deps.sendEmail !== 'function') {
     return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
   }
 
   let sendRes;
   try {
-    sendRes = await sender({
+    sendRes = await deps.sendEmail({
       to: auth.email,
       replyTo: String(body?.replyTo || auth.email).trim(),
       subject,
-      html,
-      text,
+      html: composed.html,
+      text: composed.text,
       inline: composed.inline,
       attachments: composed.attachments,
     });
@@ -929,165 +794,6 @@ async function handlePostEmailTest(request, auth, env, deps) {
     ok: true,
     to: auth.email,
     subject,
-    messageId: sendRes?.messageId || '',
-  });
-}
-
-async function handlePostEmailSend(request, auth, env, deps) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
-  }
-
-  if (body?.confirmed !== true) {
-    return boardJson({ ok: false, error: 'confirmation_required' }, 400);
-  }
-  if (body?.expectedCount === undefined || body?.expectedCount === null || body?.expectedCount === '') {
-    return boardJson({ ok: false, error: 'expected_count_required' }, 400);
-  }
-
-  const expectedCount = Number(body.expectedCount);
-  if (!Number.isInteger(expectedCount) || expectedCount < 0) {
-    return boardJson({ ok: false, error: 'invalid_expected_count' }, 400);
-  }
-
-  const audience = String(body?.audience || 'all').trim().toLowerCase();
-  let recipients;
-  try {
-    recipients = await resolveAudience(audience, body?.eventId || '', env, deps, body?.recipients);
-  } catch (err) {
-    if (err?.sheetsRead) throw err;
-    return boardJson({ ok: false, error: err?.message || 'Invalid audience' }, 400);
-  }
-
-  if (expectedCount !== recipients.length) {
-    return boardJson({
-      ok: false,
-      error: 'count_mismatch',
-      expectedCount,
-      actualCount: recipients.length,
-    }, 409);
-  }
-
-  const bulkSender = typeof deps.sendBulkEmail === 'function' ? deps.sendBulkEmail : sendBulkEmail;
-  if (typeof deps.sendBulkEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
-    return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
-  }
-
-  let composed;
-  try {
-    composed = await composeBoardEmail(body, env, deps);
-  } catch (err) {
-    return boardJson({ ok: false, error: err.message }, 400);
-  }
-  let result;
-  try {
-    result = await bulkSender(
-      env,
-      {
-        replyTo: String(body?.replyTo || auth.email).trim(),
-        subject: composed.subject,
-        textTemplate: composed.text,
-        htmlTemplate: composed.html,
-        recipients,
-        batchId: body?.batchId,
-      },
-      deps,
-    );
-  } catch (err) {
-    return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
-  }
-
-  if (result?.ok === false) {
-    return boardJson({
-      ...result,
-      error: result.error || 'email_send_failed',
-      audience,
-      sentBy: auth.email,
-    }, 502);
-  }
-
-  return boardJson({
-    ...result,
-    audience,
-    sentBy: auth.email,
-  });
-}
-
-async function handlePostHeadcountSend(request, auth, env, deps) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
-  }
-
-  const eventId = String(body?.eventId || '').trim();
-  if (!eventId) {
-    return boardJson({ ok: false, error: 'Missing eventId' }, 400);
-  }
-
-  const hc = await getHeadcount(eventId, env, { ...deps, bypassCache: true });
-  if (body.expectedRevision !== undefined && body.expectedRevision !== null) {
-    const expected = Number(body.expectedRevision);
-    if (!Number.isInteger(expected) || expected !== hc.revision) {
-      return boardJson({
-        ok: false,
-        status: 409,
-        error: 'conflict',
-        currentRevision: hc.revision,
-        expectedRevision: expected,
-      }, 409);
-    }
-  }
-
-  const email = buildVenueEmail(hc, env);
-  if (!email.to) {
-    return boardJson({ ok: false, error: 'venue_email_unconfigured' }, 400);
-  }
-
-  const sender = typeof deps.sendEmail === 'function'
-    ? deps.sendEmail
-    : (msg) => sendSingleEmail(env, msg, deps);
-
-  if (typeof deps.sendEmail !== 'function' && (!env?.SES_ACCESS_KEY || !env?.SES_SECRET_KEY)) {
-    return boardJson({ ok: false, error: 'email_unconfigured' }, 503);
-  }
-
-  let sendRes;
-  try {
-    sendRes = await sender({
-      to: email.to,
-      cc: email.cc,
-      replyTo: auth.email,
-      subject: email.subject,
-      text: email.fullText,
-    });
-  } catch (err) {
-    return boardJson({ ok: false, error: err?.message || 'email_send_failed' }, 502);
-  }
-
-  const sentRes = await markHeadcountSent(eventId, auth.email, env, {
-    ...deps,
-    expectedRevision: body.expectedRevision ?? hc.revision,
-    eventName: body.eventName,
-    eventDate: body.eventDate,
-    headcountDueAt: body.headcountDueAt,
-    sentTotal: hc.finalTotal,
-  });
-
-  if (sentRes.ok === false) {
-    return boardJson(sentRes, sentRes.status || 400);
-  }
-
-  return boardJson({
-    ...sentRes,
-    to: email.to,
-    cc: email.cc,
-    replyTo: auth.email,
-    subject: email.subject,
     messageId: sendRes?.messageId || '',
   });
 }
@@ -1215,9 +921,6 @@ async function routeBoardApi(request, env, ctx, deps) {
   if (path === '/api/board/headcount/sent' && request.method === 'POST') {
     return handlePostHeadcountSent(request, auth, env, deps);
   }
-  if (path === '/api/board/headcount/send' && request.method === 'POST') {
-    return handlePostHeadcountSend(request, auth, env, deps);
-  }
   if (path === '/api/board/certificates' && request.method === 'POST') {
     const res = await certificateRequest(await request.json().catch(() => null), env, deps);
     return boardJson(res.data, res.status);
@@ -1265,9 +968,6 @@ async function routeBoardApi(request, env, ctx, deps) {
   if (path === '/api/board/email/draft' && request.method === 'POST') {
     return handlePostEmailDraft(request, env, deps);
   }
-  if (path === '/api/board/email/send' && request.method === 'POST') {
-    return handlePostEmailSend(request, auth, env, deps);
-  }
   if ((path === '/api/board/stats' || path === '/api/board/stats/export') && request.method === 'GET') {
     return handleStats(request, url, env, deps);
   }
@@ -1282,9 +982,6 @@ async function routeBoardApi(request, env, ctx, deps) {
   }
   if (path === '/api/board/promo' && request.method === 'GET') {
     return handleGetPromo(env, deps);
-  }
-  if (path === '/api/board/promo/draft' && request.method === 'POST') {
-    return handlePostPromoDraft(request, auth, env, deps);
   }
 
   return boardJson({ ok: false, error: 'Not found' }, 404);

@@ -65,7 +65,7 @@ const pick=past.find(e=>e.id===q.get('e'))||past[0];
 const fmt=s=>new Date(s+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const scale=(name,label,opt)=>'<label>'+label+(opt?' <span class="opt">(optional)</span>':'')+'</label><div class="rate" role="radiogroup" aria-label="'+esc(label)+'">'+
   [1,2,3,4,5].map(n=>'<label><input type="radio" name="'+name+'" value="'+n+'"><span>'+n+'</span></label>').join('')+'</div><div class="ends"><span>1 = poor</span><span>5 = excellent</span></div>';
-// What the feedback is about. The keys match FB_TOPICS in checkin.gs and worker/src/constants.js; only a luncheon has ratings.
+// What the feedback is about. The keys match FB_TOPICS in checkin.gs; only a luncheon has ratings.
 const ABOUT=[['luncheon','A luncheon'],['board','The branch board'],['website','The website'],['events','Other events and activities'],['other','Something else']];
 // For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
 const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};

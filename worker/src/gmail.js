@@ -1,5 +1,3 @@
-import { createSesEmailer, expandListservMessage } from './ses.js';
-
 function addressList(v) {
   return (Array.isArray(v) ? v : String(v ?? '').split(','))
     .map((s) => String(s || '').trim())
@@ -17,8 +15,7 @@ export function createGmailEmailer(env, deps = {}) {
   const key = String(env?.DRAFT_API_KEY || '').trim();
   if (!url || !key) return null;
 
-  return async function sendEmail(rawMsg = {}) {
-    const msg = expandListservMessage(rawMsg, env, deps);
+  return async function sendEmail(msg = {}) {
     const to = addressList(msg.to);
     if (!to) throw new Error('Missing valid recipient address');
     const cc = addressList(msg.cc);
@@ -159,7 +156,7 @@ async function post(url, body, deps, what) {
   throw new Error(`Gmail ${what} failed: ${problem}`);
 }
 
-/** Amazon SES when its keys are set, otherwise the chapter Gmail, otherwise `null`. */
+/** The Worker's email sender: the chapter Gmail, or `null` when it is not set up. */
 export function createEmailer(env, deps = {}) {
-  return createSesEmailer(env, deps) || createGmailEmailer(env, deps);
+  return createGmailEmailer(env, deps);
 }

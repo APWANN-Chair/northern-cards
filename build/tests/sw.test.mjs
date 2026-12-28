@@ -244,11 +244,11 @@ test('sw: install caches board/ non-fatally when reachable with 200 non-redirect
   assert.equal(cached?.has('https://apwann.org/board/'), true);
 });
 
-test('board.html: lock() wipes board caches/IDB, logs out on ACCESS_MODE, and preserves offline check-ins on 401', () => {
+test('board.html: lock() wipes board caches/IDB, logs out of Access, and preserves offline check-ins on 401', () => {
   assert.match(boardSrc, /type:'WIPE_BOARD_CACHE'/);
   assert.match(boardSrc, /apwa-board-/);
   assert.match(boardSrc, /\/cdn-cgi\/access\/logout/);
-  assert.match(boardSrc, /ACCESS_MODE/);
+  assert.match(boardSrc, /wipeCaches\(\)\.then\(\(\)=>\{location\.assign/, 'the wipe finishes before the sign-out page');
   assert.match(boardSrc, /r\.status===401/);
 });
 
@@ -267,7 +267,7 @@ test('sw: of the board data, only attendees and sponsors are kept on the device'
 test('board.html: behind the sign-in, the old saved passphrase and an attendee list over 14 days old are deleted', () => {
   const fn = /function dropOldSaved\(now\)\{[\s\S]*?\n\}/.exec(boardSrc);
   assert.ok(fn);
-  assert.match(boardSrc, /if\(ACCESS_MODE\)\{\n    dropOldSaved\(Date\.now\(\)\);/);
+  assert.match(boardSrc, /\(async\(\)=>\{\n  dropOldSaved\(Date\.now\(\)\);/);
   const run = (updated) => {
     const saved = { 'apwa-att-pass': 'old', 'apwa-ck-q': '[1]', ...(updated === undefined ? {} : { 'apwa-att-cache': updated }) };
     vm.runInNewContext(fn[0] + ';dropOldSaved(now)', {

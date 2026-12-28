@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitSeats } from '../seats.mjs';
+import { splitSeats } from '../src/square.js';
 
 const reg = o => ({ id: 'abc', name: 'Ann Lee', extra: '', qty: 1, buyer: '', dietary: '', other: '', email: 'ann@x.com', paid: '2026-12-01T10:00:00Z', ...o });
 

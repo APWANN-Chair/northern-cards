@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickEmail } from '../square-email.mjs';
+import { pickEmail } from '../src/square.js';
 
 test('the attendee\'s own Email answer on the form wins', () => {
   const f = [['Attendee Name', 'Ann Lee'], ['Attendee Email', ' ann@city.gov ']];

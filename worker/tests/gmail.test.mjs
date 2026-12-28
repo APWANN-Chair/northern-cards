@@ -23,9 +23,8 @@ test('createGmailEmailer needs both settings and relays one message to the scrip
     op: 'send-email', key: 'send-key', to: 'a@nv.gov,b@nv.gov', replyTo: 'c@nv.gov', subject: 'Headcount', body: 'Total: 40',
   });
 
-  await send({ kind: 'Leave', email: 'd@nv.gov', token: 'f'.repeat(32) });
-  assert.equal(calls[1].body.to, 'd@nv.gov');
-  assert.match(calls[1].body.body, /#ls-bye=f{32}/);
+  await send({ to: 'venue@example.com', cc: 'chair@apwann.org', subject: 'Headcount', text: 'Total: 40' });
+  assert.equal(calls[1].body.cc, 'chair@apwann.org');
   await assert.rejects(send({ subject: 'No one' }), /recipient/);
 });
 
@@ -46,12 +45,10 @@ test('createGmailEmailer retries an outage once with the same id, and never retr
   await assert.rejects(down({ to: 'a@nv.gov', subject: 'S' }), /offline/);
 });
 
-test('createEmailer prefers SES when its keys are set, then Gmail, then null', async () => {
+test('createEmailer uses the chapter Gmail, or null when it is not set up', async () => {
   const urls = [];
-  const deps = { fetchImpl: async (url) => { urls.push(String(url)); return reply({ ok: true, MessageId: 'm' }); } };
-  await createEmailer({ ...ENV, SES_ACCESS_KEY: 'a', SES_SECRET_KEY: 'b' }, deps)({ to: 'a@nv.gov', subject: 'S', text: 'T' });
+  const deps = { fetchImpl: async (url) => { urls.push(String(url)); return reply({ ok: true }); } };
   await createEmailer(ENV, deps)({ to: 'a@nv.gov', subject: 'S', text: 'T' });
-  assert.match(urls[0], /amazonaws/);
-  assert.equal(urls[1], ENV.CHECKIN_URL);
+  assert.deepEqual(urls, [ENV.CHECKIN_URL]);
   assert.equal(createEmailer({}), null);
 });

@@ -1,18 +1,13 @@
 import {
-  BOUNCED_HEAD,
   CK_HEAD,
   FY_SUMMARY_HEAD,
   HC_C,
   HC_HEAD,
-  MB_HEAD,
   RO_HEAD,
-  SHEET_BOUNCED,
   SHEET_CHECKINS,
   SHEET_FY_SUMMARY,
   SHEET_HEADCOUNT,
-  SHEET_MEMBERS,
   SHEET_ROSTER,
-  SHEET_SIGNUPS,
   SHEET_SPEAKERS,
   SHEET_SPONSORS,
   SP_C,
@@ -21,17 +16,13 @@ import {
   SPK_C,
   SPK_HEAD,
   SPK_STATUSES,
-  SU_C,
-  SU_HEAD,
   sheetIds,
   sponsorRowKey,
 } from './constants.js';
 import { convertInvoicePdf, invoiceNumber } from './invoice.js';
 import { companyLogoUrl } from './logo-library.js';
 import * as defaultSheets from './sheets.js';
-import { cleanText, jsonResponse, normalizeEmail, sheetText } from './utils.js';
-
-const LINK_TTL_MS = 7 * 86400 * 1000;
+import { jsonResponse, normalizeEmail, sheetText } from './utils.js';
 
 function padRow(row, width) {
   const out = (row || []).slice(0, width);
@@ -131,15 +122,6 @@ export class RosterLock {
     }
     if (op === 'headcount-sent') {
       return this.handleHeadcountSent(payload, sheets, opts);
-    }
-    if (op === 'member-unsubscribe') {
-      return this.handleMemberUnsubscribe(payload, sheets, opts);
-    }
-    if (op === 'member-bounce') {
-      return this.handleMemberBounce(payload, sheets, opts);
-    }
-    if (op === 'member-confirm') {
-      return this.handleMemberConfirm(payload, sheets, opts);
     }
     if (op === 'speaker-submit') {
       return this.handleSpeakerSubmit(payload, sheets, opts);
@@ -664,227 +646,6 @@ export class RosterLock {
       sentBy: sentBy || null,
       sentTotal: Number.isFinite(payload.sentTotal) ? payload.sentTotal : null,
     };
-  }
-
-  async handleMemberUnsubscribe(payload, sheets, opts) {
-    const email = normalizeEmail(payload.email);
-    if (!email) {
-      return { ok: false, status: 400, error: 'Invalid email' };
-    }
-
-    const ids = sheetIds(this.env);
-    const nowIso = String(payload.nowIso || new Date().toISOString());
-    const [mbRows, suRows] = await Promise.all([
-      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts),
-      sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts),
-    ]);
-
-    let removedCount = 0;
-    let removedName = '';
-    const kept = [];
-    if (mbRows.length > 0) {
-      kept.push(mbRows[0]);
-      for (let i = 1; i < mbRows.length; i++) {
-        if (normalizeEmail(mbRows[i][1]) === email) {
-          removedCount++;
-          if (!removedName) {
-            removedName = String(mbRows[i][0] || '').replace(/^'/, '').trim();
-          }
-        } else {
-          kept.push(mbRows[i]);
-        }
-      }
-    }
-
-    if (removedCount > 0) {
-      await sheets.batchClearAndWrite(
-        this.env,
-        ids.members,
-        `${SHEET_MEMBERS}!A:B`,
-        `${SHEET_MEMBERS}!A1`,
-        kept.length ? kept : [MB_HEAD],
-        opts,
-      );
-    }
-
-    if (!suRows.length) {
-      await sheets.updateValues(
-        this.env,
-        ids.members,
-        `${SHEET_SIGNUPS}!A1:H1`,
-        [SU_HEAD],
-        opts,
-      );
-    }
-    await sheets.appendValues(
-      this.env,
-      ids.members,
-      `${SHEET_SIGNUPS}!A:H`,
-      [[email, removedName, '', 'Leave', 'Done', nowIso, nowIso, '']],
-      opts,
-    );
-
-    return { ok: true, email, removed: removedCount };
-  }
-
-  async handleMemberBounce(payload, sheets, opts) {
-    const rawEntries = Array.isArray(payload.entries) ? payload.entries : [payload];
-    const nowIso = new Date().toISOString();
-    const seen = new Set();
-    const entries = [];
-    for (const item of rawEntries) {
-      const email = normalizeEmail(item?.email);
-      if (!email || seen.has(email)) continue;
-      seen.add(email);
-      entries.push({
-        email,
-        name: String(item?.name || '').trim(),
-        reason: String(item?.reason || '').trim(),
-        type: String(item?.type || 'Bounce').trim(),
-        date: String(item?.date || nowIso).trim(),
-      });
-    }
-
-    if (entries.length === 0) {
-      return { ok: false, status: 400, error: 'No valid bounced emails' };
-    }
-
-    const ids = sheetIds(this.env);
-    await this.ensureTab(sheets, ids.members, SHEET_BOUNCED, BOUNCED_HEAD);
-    const [mbRows, bouncedRows] = await Promise.all([
-      sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts),
-      sheets.getValues(this.env, ids.members, `${SHEET_BOUNCED}!A:E`, opts),
-    ]);
-
-    const nameByEmail = new Map();
-    let removedCount = 0;
-    const kept = [];
-    if (mbRows.length > 0) {
-      kept.push(mbRows[0]);
-      for (let i = 1; i < mbRows.length; i++) {
-        const rowEmail = normalizeEmail(mbRows[i][1]);
-        if (rowEmail && seen.has(rowEmail)) {
-          removedCount++;
-          if (!nameByEmail.has(rowEmail)) {
-            nameByEmail.set(rowEmail, String(mbRows[i][0] || '').replace(/^'/, '').trim());
-          }
-        } else {
-          kept.push(mbRows[i]);
-        }
-      }
-    }
-
-    if (removedCount > 0) {
-      await sheets.batchClearAndWrite(
-        this.env,
-        ids.members,
-        `${SHEET_MEMBERS}!A:B`,
-        `${SHEET_MEMBERS}!A1`,
-        kept.length ? kept : [MB_HEAD],
-        opts,
-      );
-    }
-
-    if (!bouncedRows.length) {
-      await sheets.updateValues(
-        this.env,
-        ids.members,
-        `${SHEET_BOUNCED}!A1:E1`,
-        [BOUNCED_HEAD],
-        opts,
-      );
-    }
-
-    const rowsToAppend = entries.map((e) => [
-      e.email,
-      nameByEmail.get(e.email) || e.name || '',
-      e.reason,
-      e.type,
-      e.date,
-    ]);
-
-    await sheets.appendValues(
-      this.env,
-      ids.members,
-      `${SHEET_BOUNCED}!A:E`,
-      rowsToAppend,
-      opts,
-    );
-
-    return { ok: true, movedCount: removedCount, bouncedCount: rowsToAppend.length };
-  }
-
-  async handleMemberConfirm(payload, sheets, opts) {
-    const token = String(payload?.token || '').trim().toLowerCase();
-    const kind = String(payload?.kind || '').trim();
-    const nowMs = typeof payload?.nowMs === 'number' ? payload.nowMs : Date.now();
-    if (!/^[a-f0-9]{32}$/.test(token) || (kind !== 'Join' && kind !== 'Leave')) {
-      return { ok: false, status: 400, error: 'link' };
-    }
-
-    const ids = sheetIds(this.env);
-    const suRows = await sheets.getValues(this.env, ids.members, `${SHEET_SIGNUPS}!A:H`, opts);
-    let matchIdx = -1;
-    for (let i = 1; i < suRows.length; i++) {
-      if (String(suRows[i][SU_C.Token] || '').trim().toLowerCase() === token) {
-        matchIdx = i;
-        break;
-      }
-    }
-    if (matchIdx < 1 || suRows[matchIdx][SU_C.Status] !== 'Pending' || suRows[matchIdx][SU_C.Request] !== kind) {
-      return { ok: false, status: 400, error: 'link' };
-    }
-
-    const reqMs = Date.parse(String(suRows[matchIdx][SU_C.Requested] || ''));
-    if (!Number.isFinite(reqMs) || nowMs - reqMs > LINK_TTL_MS) {
-      await sheets.updateValues(
-        this.env,
-        ids.members,
-        `${SHEET_SIGNUPS}!E${matchIdx + 1}`,
-        [['Expired']],
-        opts,
-      );
-      return { ok: false, status: 400, error: 'expired' };
-    }
-
-    const email = normalizeEmail(suRows[matchIdx][SU_C.Email]);
-    const mbRows = await sheets.getValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, opts);
-    const matches = [];
-    for (let i = 1; i < mbRows.length; i++) {
-      if (normalizeEmail(mbRows[i][1]) === email) matches.push(i);
-    }
-
-    if (kind === 'Join') {
-      if (matches.length === 0) {
-        const cleanName = cleanText(suRows[matchIdx][SU_C.Name], 100) || email;
-        if (!mbRows.length) {
-          await sheets.updateValues(this.env, ids.members, `${SHEET_MEMBERS}!A1:B1`, [MB_HEAD], opts);
-        }
-        await sheets.appendValues(this.env, ids.members, `${SHEET_MEMBERS}!A:B`, [[cleanName, email]], opts);
-      }
-    } else if (matches.length > 0) {
-      const remaining = mbRows.filter((_, idx) => idx === 0 || !matches.includes(idx));
-      if (remaining.length === 0) remaining.push(MB_HEAD);
-      await sheets.batchClearAndWrite(
-        this.env,
-        ids.members,
-        `${SHEET_MEMBERS}!A:B`,
-        `${SHEET_MEMBERS}!A1`,
-        remaining,
-        opts,
-      );
-    }
-
-    const doneIso = new Date(nowMs).toISOString();
-    await sheets.updateValues(
-      this.env,
-      ids.members,
-      `${SHEET_SIGNUPS}!E${matchIdx + 1}:H${matchIdx + 1}`,
-      [['Done', suRows[matchIdx][SU_C.Requested], doneIso, '']],
-      opts,
-    );
-
-    return { ok: true, status: kind === 'Join' ? 'subscribed' : 'left' };
   }
 
   async handleSpeakerSubmit(payload, sheets, opts) {

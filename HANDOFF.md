@@ -24,7 +24,6 @@ For each Google, GitHub and Cloudflare account, before handing over:
 
 | Secret | What it is | How to replace it |
 |---|---|---|
-| `SQUARE_TOKEN` | Square access token. Here it is only used by the build's manual **inspect** option. The Worker has its own copy, which does the real work (next table) | Square Developer dashboard > the app > Credentials > Production access token. Paste it in **both** places. Needed again if the Square account owner changes or the token is revoked |
 | `ATTENDEES_PASSPHRASE` | Lets the build read the sponsor list for the table tents. Nobody types it; the board signs in by email instead | Make a long random one each term and put the same value in the script property below |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Lets GitHub update the board's sign-in list when `officers.yml` changes | Cloudflare > My Profile > API Tokens |
 | `CLASPRC_JSON`, `GAS_CHECKIN_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID`, `GAS_CERTIFICATES_SCRIPT_ID` | Lets GitHub publish the Google Apps Script files | Section 7 |
@@ -35,7 +34,7 @@ The build also reads `R2_BUCKET`, `R2_PUBLIC_BASE`, `GAS_DRAFT_URL`, `DRAFT_API_
 
 | Secret | What stops without it |
 |---|---|
-| `SQUARE_TOKEN` | Registrations, sponsor invoices and sending descriptions to Square (scopes: section 7) |
+| `SQUARE_TOKEN` | Registrations, sponsor invoices and sending descriptions to Square (scopes: section 7). From the Square Developer dashboard > the app > Credentials > Production access token; needed again if the Square account owner changes or the token is revoked |
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Instant updates from Square; the hourly update still runs |
 | `GOOGLE_SA_KEY` | Everything read from or written to the Google Sheets and Drive |
 | `DRAFT_API_KEY` | All email and Gmail drafts, PDH certificates and agendas made from the board. Same value as the script property |
@@ -118,7 +117,7 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 | `VENUE_NAME` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Fixed luncheon venue & caterer name shown on `/board/#headcount` and in the headcount email |
 | `VENUE_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars or secret) | Venue/caterer contact address pre-filled in `To:` for **Open Venue Email (Treasurer)** |
 | `VENUE_NOTES` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Default AV/setup notes (podium, lavalier mic, projector screen) pre-filled for new events |
-| `CHAPTER_SOCIAL_EMAIL` | Cloudflare Worker vars & `APWA Check-In` Script Properties | Nevada Chapter social media contact address pre-filled in `To:` on Promo Gmail drafts |
+| `CHAPTER_SOCIAL_EMAIL` | `APWA Check-In` Script Properties | Nevada Chapter social media contact address pre-filled in `To:` on Promo Gmail drafts |
 | `DRAFT_API_KEY` | Cloudflare Worker Secret (`wrangler secret put DRAFT_API_KEY`) & `APWA Check-In` Script Properties | Shared secret authenticating Worker `POST` calls to `APWA Check-In` : `op: 'draft-email'` creates/updates Gmail drafts and `op: 'send-email'` sends single emails from `APWANN.Chair@gmail.com` (section 9) |
 | `CHECKIN_URL` | Cloudflare Worker (`wrangler.toml`) | The `APWA Check-In` web app address; must match `checkin_url` in `officers.yml` (a build test checks) |
 | `R2_PUBLIC_BASE` | Cloudflare Worker vars & GitHub Actions vars/secrets | Public HTTPS base URL for the `apwa-nn-assets` Cloudflare R2 bucket serving generated social promo PNGs |
@@ -136,15 +135,15 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 ### Social cards and LinkedIn (`/board/#promo`)
 
 - **Card generation:** `build/social.mjs` (hash-gated) renders `1200×628` (LinkedIn/Facebook) and `1080×1080` (Square/Instagram) PNG cards for the upcoming Luncheon and weekly Jobs highlights into `social/` (published at `apwann.org/social/`; also uploaded to R2 if that is set up), and writes `promo.json` with image links and ready-to-paste captions.
-- **Promo Gmail drafts:** the **Create Chapter Email Draft** button was removed on 2026-12-26 because the chair runs social media. The Worker route (`POST /api/board/promo/draft`) and the Apps Script op `draft-email` remain; the op is also used for other Gmail drafts.
+- **Promo Gmail drafts:** the **Create Chapter Email Draft** button was removed on 2026-12-26 because the chair runs social media. The Apps Script op `draft-email` is still used for other Gmail drafts.
 - **Posting as the chapter's LinkedIn Page:** **Post as APWA Northern Nevada** downloads the square card, copies the caption and opens the Page; a Page admin adds them and posts. Doing it through the API needs LinkedIn's Community Management API, which is reviewed, limited to registered legal organizations with a commercial use, and requested on a separate app.
 - **Posting to an officer's own LinkedIn:** **Connect my LinkedIn** (once, about every 60 days) then **Post to my own LinkedIn now**, which asks first and posts the square card and caption through LinkedIn's API (`worker/src/linkedin.js`). It needs the Worker secrets `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` from the chapter's LinkedIn app (products: Share on LinkedIn, and Sign In with LinkedIn using OpenID Connect; redirect URL `https://apwann.org/api/board/linkedin/callback`). Without them, **Post on my own LinkedIn** downloads the picture and copies the caption instead. LinkedIn retires API versions after about a year: raise `LINKEDIN_VERSION` (YYYYMM) if posting starts failing.
 
-## 9. Email: chapter Gmail now, Amazon SES optional
+## 9. Email: the chapter Gmail
 
-**How email goes out now.** No Amazon account is needed.
+**How email goes out.**
 
-- **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send to Venue**, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
+- **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
 - **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
 - **Sponsor thank-yous** are saved as drafts in the chapter Gmail at 9 AM the morning after the luncheon, for sponsors marked **Paid**. Review, send, then mark them Thanked. `SPONSOR_THANKS_MODE = "send"` in `worker/wrangler.toml` sends them instead (README: Sponsors).
 - **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. The **Test** audience puts only the chapter address on the draft. **Import from List Sender** opens the `.lstmpl` files in the **ListSender Premade Emails** Drive folder. Gmail allows about 500 recipients a day; the page warns from 450.
@@ -162,45 +161,12 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page says the lookup is not available and gives the chair's email.
 - **To stop website email,** set `CHECKIN_URL = ""` in `worker/wrangler.toml` and merge.
 
-The rest of this section applies only if the branch later chooses Amazon SES. Once `SES_ACCESS_KEY` and `SES_SECRET_KEY` are set, SES takes over all Worker email.
-
-### Amazon SESv2 bulk email (optional, not in use)
-
-Bulk member newsletters, ad-hoc announcements, and optional direct-to-venue headcount emails send from **`apwann.org`** via **Amazon SESv2** in AWS region **`us-west-2`** (Oregon), controlled from `/board/#email` (and optionally **Send to Venue (Treasurer)** on `/board/#headcount`).
-
-### AWS SES domain verification & DNS (`us-west-2`)
-
-1. **Verify `apwann.org` in SES (`us-west-2`):** Create a verified Domain identity for `apwann.org` with Easy DKIM (2048-bit RSA) enabled.
-2. **Publish DNS records in Cloudflare DNS** (DNS-only / gray-clouded):
-   - **DKIM:** The three `*_domainkey.apwann.org` `CNAME` records generated by SES.
-   - **SPF (and custom `MAIL FROM`):** Configure a custom `MAIL FROM` subdomain (e.g. `mail.apwann.org` with SES `MX` priority 10 and `TXT` `v=spf1 include:amazonses.com ~all`) and ensure the root `apwann.org` `TXT` SPF record includes `include:amazonses.com`.
-   - **DMARC:** Publish `_dmarc.apwann.org` `TXT` (e.g. `v=DMARC1; p=quarantine; rua=mailto:apwann.chair@gmail.com; adkim=r; aspf=r`) aligned with the verified DKIM/SPF domain.
-3. **Production sandbox exit:** New AWS SES accounts start in the SES Sandbox (verified recipients only, 200 messages/24h). Request **Production access** in AWS SES (`us-west-2`) describing the branch's opt-in member listserv, monthly newsletters/luncheon announcements, and automated SNS bounce/complaint + one-click unsubscribe handling.
-
-### Deliverability & SNS bounce/complaint webhook
-
-- **Zero open/click tracking (`.gov` deliverability):** Do **not** enable SES open-tracking pixels or click-tracking link rewriting on any Configuration Set used for branch mail. Municipal, county, state, and federal `.gov` mail gateways frequently quarantine or strip messages containing tracking pixels or rewritten third-party click URLs. Send clean multipart HTML + plain text with direct `https://apwann.org/...` links and signed RFC 8058 `List-Unsubscribe` / `List-Unsubscribe-Post` headers.
-- **SNS webhook (`POST https://apwann.org/api/webhooks/ses`):**
-  1. Create an Amazon SNS topic in `us-west-2` and route SES **Bounce** and **Complaint** notifications (not opens or clicks) for `apwann.org` to that topic.
-  2. Set **`SNS_TOPIC_ARN`** in `worker/wrangler.toml` (or Cloudflare Worker variables; comma-separated if multiple topics) to that SNS topic ARN. In production, `/api/webhooks/ses` fails closed with HTTP `403` if `SNS_TOPIC_ARN` is unset or does not match `TopicArn`.
-  3. Add an HTTPS subscription pointing to **`https://apwann.org/api/webhooks/ses`**. The Worker automatically confirms the SNS `SubscriptionConfirmation` handshake, verifies SNS message signatures on `Notification` deliveries, and suppresses bounced/complained addresses from future bulk sends.
-
-### Worker secrets (`wrangler secret put <NAME>`, never commit)
-
-| Secret | What it is |
-|---|---|
-| `SES_ACCESS_KEY` | IAM access key ID scoped to `ses:SendEmail` and `ses:SendBulkEmail` in `us-west-2` for `apwann.org` |
-| `SES_SECRET_KEY` | Corresponding IAM secret access key used by the Worker to SigV4-sign SESv2 requests |
-| `UNSUB_SECRET` | HMAC-SHA256 signing secret for stateless one-click unsubscribe links and RFC 8058 `List-Unsubscribe` headers |
-
 ### Board UI safety workflow (`/board/#email`)
 
 - **Preview, test, draft:**
   1. **Preview** (`POST /api/board/email/preview`) renders the email inside a script-disabled `<iframe sandbox="" srcdoc="...">` and displays the exact `N recipients` count badge.
   2. **Send Test to Myself** (`POST /api/board/email/test`) unlocks after Preview and sends a single test copy only to the signed-in officer's Cloudflare Access email.
   3. **Save Draft in Chapter Gmail** (`POST /api/board/email/draft` with `{ expectedCount }`) unlocks after Preview and locks again when any form input changes. It never sends. If the list changed since the preview, it asks for a new one.
-- The Amazon SES batch route (`POST /api/board/email/send`) remains in the Worker but has no button on the board.
-- In legacy GAS passphrase mode (before Worker `/api/board` is connected), `#email` only says that the tab needs the Worker.
 
 ## 10. Phase 5: PDH lookup, Speaker portal, and Sponsor invoicing/logos
 
@@ -221,7 +187,6 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 | `SPONSOR_BENEFITS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | What a sponsor gets, listed in the Square invoice's description; separate with semicolons |
 | `CHECK_PAYABLE_TO` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Who sponsor checks are made out to (`APWA Northern Nevada`), on Square invoices and check confirmations |
 | `SPONSOR_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Addresses copied (Cc) on every sponsor confirmation email, separated by commas (`apwann.admin@gmail.com`, `apwann.treasurer@gmail.com`); the sponsor can see them |
-| `FEEDBACK_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars), and `FB_NOTIFY_CC` in `build/checkin.gs` (the one the live form uses) | Address copied (Cc) when luncheon feedback includes an email address (`apwann.admin@gmail.com`); the main copy goes to the chair |
 | `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
 | `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | Signs the logo upload links in sponsor confirmation emails and on the board. Any long random text; changing it cancels links already sent. Without it, emails ask the sponsor to reply with the logo. Uploaded logos are kept in the Worker's KV storage (`APWA_KV`), shown at `/api/public/logos/`, and copied hourly to the **Sponsor Logos** folder beside the invoices in Drive (README: Sponsors) |
 
@@ -259,6 +224,6 @@ Phase 6 adds the **`/board/#stats`** Executive Dashboard and printable Annual / 
 
 | Name | Where it lives | What it configures |
 |---|---|---|
-| `SQUARE_TOKEN` (`PAYOUTS_READ`) | GitHub Actions secret & Cloudflare Worker secret | Must include **`PAYOUTS_READ`** scope for Treasurer payout reconciliation. `payoutsTotal` is shown on `/board/#stats` and in the printable report **only if `PAYOUTS_READ` is granted**; if omitted, payout reconciliation degrades gracefully without blocking other stats |
+| `SQUARE_TOKEN` (`PAYOUTS_READ`) | Cloudflare Worker secret | Must include **`PAYOUTS_READ`** scope for Treasurer payout reconciliation. `payoutsTotal` is shown on `/board/#stats` and in the printable report **only if `PAYOUTS_READ` is granted**; if omitted, payout reconciliation degrades gracefully without blocking other stats |
 | `GOATCOUNTER_API_TOKEN` | Cloudflare Worker secret (`wrangler secret put GOATCOUNTER_API_TOKEN`) | Optional read-only GoatCounter API token used to fetch fiscal-year page views (`gcViews`). When unset, the Page Views KPI tile is hidden |
 | `GOATCOUNTER_SITE` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Optional GoatCounter site code (for example `apwann-chair`) paired with `GOATCOUNTER_API_TOKEN` |

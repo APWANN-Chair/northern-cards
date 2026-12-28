@@ -81,6 +81,14 @@ test('LinkedIn: an officer connects, posts the picture and caption, and disconne
   assert.equal(sent.commentary, 'Join us {hashtag|\\#|APWA}');
   assert.deepEqual(sent.content.media, { id: 'urn:li:image:I1', altText: 'January Luncheon' });
 
+  // The picture is found from its R2 address or its path alone, too
+  s.env.R2_PUBLIC_BASE = 'https://cdn.apwann.org/assets/';
+  for (const picture of ['https://cdn.apwann.org/assets/social/jan-sq.png', '/social/jan-sq.png?v=1']) {
+    s.calls.length = 0;
+    assert.equal((await s.as('a@apwann.org', '/post', { body: { caption: 'x', picture } })).status, 200, picture);
+    assert.ok(s.calls.some((c) => c.url.endsWith('/social/jan-sq.png')), picture);
+  }
+
   await s.as('a@apwann.org', '/disconnect', { body: {} });
   assert.equal((await s.as('a@apwann.org', '/post', { body: { caption: 'x', picture: PIC } })).status, 409);
 });

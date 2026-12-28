@@ -174,7 +174,7 @@ function certBuildRows_(eventId, ck, ro) {
     const id = String(c[2] || '');
     const r = reg[id];
     const clean = function (s) { s = String(s || '').trim(); return s === '(no name)' || /^Guest \d+ of /.test(s) ? '' : s; };
-    const guest = /\+\d+$/.test(id);   // an extra seat on someone else's purchase (build/seats.mjs)
+    const guest = /\+\d+$/.test(id);   // an extra seat on someone else's purchase (splitSeats in worker/src/square.js)
     const name = (r && clean(r[3])) || clean(c[3]) || (!guest && r && clean(r[8])) || '';
     const email = r ? String(r[9] || '').trim() : '';
     let note = '';

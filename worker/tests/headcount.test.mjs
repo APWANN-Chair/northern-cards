@@ -274,7 +274,7 @@ test('buildVenueEmail keeps mailtoUrl strictly < 1800 chars even with 50 long di
   assert.equal(email.mailtoUrl.includes('+'), false); // uses %20 instead of + for spaces
 });
 
-test('board API headcount & promo/draft routes enforce Access JWT, return 409 on conflict, and relay to GAS draft-email', async () => {
+test('board API headcount & promo routes work with an Access JWT and return 409 on conflict', async () => {
   clearJwksCache();
   const { privateKey, publicJwk } = await generateRsaKeyPair('hc-k1');
   const nowSec = 1_780_000_000;
@@ -288,21 +288,11 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
   });
   const r2 = createMemoryR2({
     'promo.json': JSON.stringify({ eventId: 'EVT1', caption: 'Join us Jan 21!', images: ['promo/jan-li.png'] }),
-    'promo/jan-li.png': new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]),
   });
 
-  const gasCalls = [];
-  const fetchImpl = async (url, init) => {
+  const fetchImpl = async (url) => {
     if (url.includes('/cdn-cgi/access/certs')) {
       return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
-    }
-    if (url === 'https://apwann-chair.github.io/northern-cards/social/luncheon-EVT1-square.png') {
-      return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 });
-    }
-    if (url === 'https://script.google.com/macros/s/MOCK_GAS/exec') {
-      const payload = JSON.parse(init.body);
-      gasCalls.push(payload);
-      return new Response(JSON.stringify({ ok: true, draftId: 'draft-abc-123', updated: false, eventKey: payload.eventKey }), { status: 200 });
     }
     return new Response('{}', { status: 404 });
   };
@@ -316,9 +306,6 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
     VENUE_NAME: 'Atlantis',
     VENUE_EMAIL: 'venue@example.com',
     CHAIR_EMAIL: 'chair@example.com',
-    CHECKIN_URL: 'https://script.google.com/macros/s/MOCK_GAS/exec',
-    DRAFT_API_KEY: 'super-secret-draft-key',
-    CHAPTER_SOCIAL_EMAIL: 'social@apwa-nevada.example',
   };
   const rosterLock = new RosterLock({}, env, { sheets });
   const events = [{ id: 'EVT1', name: 'Jan Luncheon', date: '2027-01-21' }];
@@ -395,66 +382,6 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
   assert.equal(promoRes.status, 200);
   const promoBody = await promoRes.json();
   assert.equal(promoBody.promo.eventId, 'EVT1');
-
-  // POST /api/board/promo/draft relays to GAS draft-email with R2 base64 PNG
-  const draftRes = await handler.fetch(new Request('https://apwann.org/api/board/promo/draft', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      eventId: 'EVT1',
-      subject: 'Jan Luncheon Promo Cards',
-      caption: 'Register now at apwann.org/register!',
-      r2Keys: ['promo/jan-li.png'],
-    }),
-  }), env);
-  assert.equal(draftRes.status, 200);
-  assert.deepEqual(await draftRes.json(), {
-    ok: true,
-    draftId: 'draft-abc-123',
-    updated: false,
-    eventKey: 'EVT1',
-  });
-
-  assert.equal(gasCalls.length, 1);
-  assert.equal(gasCalls[0].op, 'draft-email');
-  assert.equal(gasCalls[0].key, 'super-secret-draft-key');
-  assert.equal(gasCalls[0].to, 'social@apwa-nevada.example');
-  assert.equal(gasCalls[0].replyTo, 'kelly.dustin@ges-west.com');
-  assert.equal(gasCalls[0].attachments.length, 1);
-  assert.equal(gasCalls[0].attachments[0].filename, 'jan-li.png');
-  assert.equal(gasCalls[0].attachments[0].mimeType, 'image/png');
-  assert.equal(gasCalls[0].attachments[0].data, 'iVBORw0KGgoBAgME');
-
-  // No chapter address and no R2: still drafted with To blank, and the pictures come from the published site
-  const blankRes = await handler.fetch(new Request('https://apwann.org/api/board/promo/draft', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ subject: 'Jan Luncheon', caption: 'Hi', squareUrl: 'https://apwann.org/social/luncheon-EVT1-square.png' }),
-  }), { ...env, CHAPTER_SOCIAL_EMAIL: '', APWA_R2: undefined });
-  assert.equal(blankRes.status, 200);
-  assert.equal((await blankRes.json()).needsTo, true);
-  const blankCall = gasCalls.pop();
-  assert.equal(blankCall.to, '');
-  assert.deepEqual(blankCall.attachments.map((a) => a.filename), ['luncheon-EVT1-square.png']);
-
-  // POST /api/board/promo/draft without r2Keys derives R2 keys from linkedinUrl / squareUrl (stripping R2_PUBLIC_BASE and leading '/')
-  r2.bucket.set('social/jan-sq.png', new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6]));
-  const derivedDraftRes = await handler.fetch(new Request('https://apwann.org/api/board/promo/draft', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      eventId: 'EVT1',
-      subject: 'Jan Luncheon Promo Derived',
-      caption: 'See cards!',
-      linkedinUrl: 'https://cdn.apwann.org/assets/promo/jan-li.png',
-      squareUrl: '/social/jan-sq.png',
-    }),
-  }), { ...env, R2_PUBLIC_BASE: 'https://cdn.apwann.org/assets/' });
-  assert.equal(derivedDraftRes.status, 200);
-  assert.equal(gasCalls.length, 2);
-  assert.equal(gasCalls[1].attachments.length, 2);
-  assert.equal(gasCalls[1].attachments[0].filename, 'jan-li.png');
-  assert.equal(gasCalls[1].attachments[1].filename, 'jan-sq.png');
 });
 
 test('a luncheon no longer on sale is counted from the Attendees tab, not as zero', async () => {
