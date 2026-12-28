@@ -1,8 +1,9 @@
 import { callRosterLock } from './roster-lock.js';
 import { base64Encode, base64UrlDecode, constantTimeEqual, jsonResponse, utf8Encode } from './utils.js';
+import { DATA } from './site.js';
 
 const SQUARE_VERSION = '2025-01-23';
-const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
+const DEFAULT_EVENTS_JSON_URL = `${DATA}/events.json`;
 
 export function squareBaseUrl(env = {}) {
   return String(env.SQUARE_ENV || '').toLowerCase() === 'sandbox'

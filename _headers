@@ -1,0 +1,10 @@
+# Security headers Cloudflare adds to every page of apwann.org (project apwa-nn-site). GitHub Pages ignores this file.
+# The first policy is in force. The Report-Only one blocks nothing: the browser only notes in its console (F12) what it
+# would have blocked. A page that loads something from a new address needs that address in it (build/tests/headers.test.mjs).
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: base-uri 'self'; object-src 'none'; frame-ancestors 'self'
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://gc.zgo.at https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://apwann.org https://apwann-chair.goatcounter.com; connect-src 'self' blob: data: https://apwann-chair.goatcounter.com https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com https://gc.zgo.at; frame-src 'self' https://challenges.cloudflare.com; form-action 'self' https://script.google.com

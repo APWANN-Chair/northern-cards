@@ -1,5 +1,6 @@
 // officers.yml, read without a YAML library: who the officers are, and which addresses may use the board.
-export const DEFAULT_OFFICERS_YML_URL = 'https://apwann-chair.github.io/northern-cards/officers.yml';
+import { DATA } from './site.js';
+export const DEFAULT_OFFICERS_YML_URL = `${DATA}/officers.yml`;
 export const ALWAYS_INCLUDE_EMAIL = 'apwann.chair@gmail.com';
 
 const CACHE_KEY = 'officers:access';

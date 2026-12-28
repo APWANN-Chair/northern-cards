@@ -12,6 +12,7 @@ import { handlePublicLogoImage, handlePublicSponsorLogoOriginal, handlePublicSpo
 import { handleSquareWebhook, reconcileSquare } from './square.js';
 import { runNightlyStats } from './stats.js';
 import { jsonResponse } from './utils.js';
+import { JOBS } from './site.js';
 
 export { RosterLock };
 
@@ -42,7 +43,7 @@ async function proxyJobs(request, env, deps = {}) {
       headers: { Location: `/jobs/${reqUrl.search}` },
     });
   }
-  const origin = String(env?.JOBS_ORIGIN || 'https://apwann-chair.github.io/apwa-nn-jobs-board').replace(/\/+$/, '');
+  const origin = String(env?.JOBS_ORIGIN || JOBS).replace(/\/+$/, '');
   const suffix = reqUrl.pathname.replace(/^\/jobs/, '') || '/';
   const targetUrl = `${origin}${suffix}${reqUrl.search}`;
   const fetchImpl = deps.fetchImpl || globalThis.fetch;

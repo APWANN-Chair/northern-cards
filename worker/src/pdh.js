@@ -11,9 +11,10 @@ import {
   utf8Decode,
   utf8Encode,
 } from './utils.js';
+import { SITE } from './site.js';
 
 const DEFAULT_PDH_TTL_MS = 15 * 60 * 1000;
-const DEFAULT_SITE_ORIGIN = 'https://apwann.org';
+const DEFAULT_SITE_ORIGIN = SITE;
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
 function stripQuote(v) {

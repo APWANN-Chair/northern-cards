@@ -18,8 +18,9 @@ import { loadMergedEvents, pacificNowParts } from './runbook.js';
 import { readTab } from './sheets.js';
 import { isPaidTicketOrder, resolveEventsAndVariations, squareFetch } from './square.js';
 import { sheetText } from './utils.js';
+import { JOBS } from './site.js';
 
-const DEFAULT_JOBS_JSON_URL = 'https://apwann-chair.github.io/apwa-nn-jobs-board/jobs.json';
+const DEFAULT_JOBS_JSON_URL = `${JOBS}/jobs.json`;
 const STATS_TTL_SEC = 3600;
 const NIGHTLY_TTL_SEC = 3 * 86400;
 const DAY_MS = 86400_000;

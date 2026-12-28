@@ -11,9 +11,10 @@ import { createEmailer } from './gmail.js';
 import { readTab } from './sheets.js';
 import { moveSpeakersToEvents } from './speakers.js';
 import { runSponsorThanks } from './sponsor-thanks.js';
+import { DATA, SITE } from './site.js';
 
-const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
-const DEFAULT_EVENT_DETAILS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/event-details.json';
+const DEFAULT_EVENTS_JSON_URL = `${DATA}/events.json`;
+const DEFAULT_EVENT_DETAILS_JSON_URL = `${DATA}/event-details.json`;
 const CONFIRMED_SPONSOR_STATUSES = new Set(['confirmed', 'paid', 'thanked']);
 const IDEM_TTL_SEC = 60 * 86400;
 
@@ -212,7 +213,7 @@ async function runT14Audit(ev, env, deps, chairEmail, sendEmail) {
       `Missing items: ${missing.join(', ')}`,
       '',
       'Please update Square event details (Topic:, Speaker:, PDH:) and/or confirm a sponsor:',
-      'https://apwann.org/board/#sponsors',
+      `${SITE}/board/#sponsors`,
     ].join('\n'),
     nudgeType: 't14_audit',
     eventId: ev.id,
@@ -238,7 +239,7 @@ function headcountUnreadEmail(ev, chairEmail, treasurerEmail, nudgeType) {
       `The venue headcount for ${ev.name || ev.id} (${ev.date}) is due today at 5:00 PM PT, but the numbers could not be read just now, so none are given here.`,
       '',
       'Open the Headcount tab for the current total, then send it and mark it sent:',
-      'https://apwann.org/board/#headcount',
+      `${SITE}/board/#headcount`,
     ].join('\n'),
     nudgeType,
     eventId: ev.id,
@@ -269,7 +270,7 @@ async function runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail) {
       `Dietary summary (${hc.dietaryList.length}): ${formatDietarySummary(hc.dietaryList)}`,
       '',
       'Review, adjust, and mark sent at:',
-      'https://apwann.org/board/#headcount',
+      `${SITE}/board/#headcount`,
     ].join('\n'),
     nudgeType: 'due_3pm',
     eventId: ev.id,
@@ -306,7 +307,7 @@ async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
       `Current Final Guaranteed Total: ${hc.finalTotal} (Paid: ${hc.paidSeats}, Comps/Adj: ${hc.effectiveCompCount})`,
       '',
       'Send to venue and click "Mark Sent to Venue" here:',
-      'https://apwann.org/board/#headcount',
+      `${SITE}/board/#headcount`,
     ].join('\n'),
     nudgeType: 'due_430pm',
     eventId: ev.id,
@@ -374,10 +375,10 @@ async function runT1Wrapup(ev, env, deps, chairEmail, sendEmail) {
       `Feedback responses so far: ${feedbackCount}`,
       '',
       'Next steps:',
-      '- PDH certificates: https://apwann.org/board/#certificates',
+      `- PDH certificates: ${SITE}/board/#certificates`,
       '- Sponsor thank-yous: review the drafts in the chapter Gmail, send them, then mark each sponsor Thanked',
-      '- Review feedback: https://apwann.org/board/#feedback',
-      '- Update sponsors: https://apwann.org/board/#sponsors',
+      `- Review feedback: ${SITE}/board/#feedback`,
+      `- Update sponsors: ${SITE}/board/#sponsors`,
     ].join('\n'),
     nudgeType: 't1_wrapup',
     eventId: ev.id,
@@ -408,7 +409,7 @@ export async function tellChair(env, deps, job, now = new Date(), advice = 'Noth
     await sendEmail({
       to: resolveOfficerEmails(env, deps).chairEmail,
       subject: `Did not run: ${job}`,
-      text: [`${job} could not be completed on ${day}.`, '', advice, 'https://apwann.org/board/'].join('\n'),
+      text: [`${job} could not be completed on ${day}.`, '', advice, `${SITE}/board/`].join('\n'),
       nudgeType: 'job_failed',
     });
     await markIdempotentDone(env?.APWA_KV, key);

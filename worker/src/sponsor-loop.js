@@ -24,9 +24,10 @@ import {
   utf8Decode,
   utf8Encode,
 } from './utils.js';
+import { SITE } from './site.js';
 
 const DEFAULT_LOGO_TTL_MS = 30 * 86400 * 1000;
-const DEFAULT_SITE_ORIGIN = 'https://apwann.org';
+const DEFAULT_SITE_ORIGIN = SITE;
 const MAX_LOGO_BYTES = 200 * 1024;
 const MAX_ORIGINAL_BYTES = 10_000_000;
 const BOARD_HEADERS = { 'Cache-Control': 'private, no-store' };

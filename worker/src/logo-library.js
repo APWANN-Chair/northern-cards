@@ -2,6 +2,7 @@
 // newest one when it sponsors again, and copies each upload to the chapter's Drive.
 import { createLogoFiler } from './gmail.js';
 import { base64Encode } from './utils.js';
+import { SITE } from './site.js';
 
 const SUFFIXES = new Set(['inc', 'incorporated', 'llc', 'ltd', 'corp', 'corporation', 'co', 'company', 'pllc', 'pc', 'lp', 'llp']);
 
@@ -30,7 +31,7 @@ export async function companyLogoUrl(env, company) {
   const mine = (await listAll(env, 'logo:')).filter((k) => companyKey(k.metadata?.company) === key);
   if (!mine.length) return '';
   const { name, metadata } = mine.reduce((a, b) => ((b.metadata.at || 0) > (a.metadata.at || 0) ? b : a));
-  const origin = String(env.SITE_ORIGIN || 'https://apwann.org').replace(/\/+$/, '');
+  const origin = String(env.SITE_ORIGIN || SITE).replace(/\/+$/, '');
   return `${origin}/api/public/logos/${name.slice(5)}.png?v=${Number(metadata.at || 0).toString(36)}`;
 }
 
