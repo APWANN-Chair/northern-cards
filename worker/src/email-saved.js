@@ -22,7 +22,7 @@ const CAL_TEXT = ['title', 'date', 'start', 'end', 'endDate', 'place', 'link', '
 const FORMATTED = ['noteHtml', 'html', 'newsHtml', 'ypPastHtml', 'ypNextHtml'];
 const isObject = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
-/** A message from a copy in Drive, for the editor. The file can come from anywhere, so only what the board itself keeps is taken. */
+/** A message from a copy in Drive, for the editor. Anyone who can add to that folder can write one, so only what the board itself keeps is taken. */
 export function readMessageCopy(body) {
   const d = body?.data;
   if (!isObject(d) || !['newsletter', 'adhoc'].includes(d.mode) || !isObject(d.fields)) return { ok: false, error: 'this file has no saved message in it.' };

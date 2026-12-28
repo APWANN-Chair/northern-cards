@@ -74,7 +74,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
   const gs = loadGs(['checkin.gs'], s.g);
   assert.equal(post(gs, { op: 'sp-list', key: hash('pw') }).ok, true);
   assert.deepEqual(post(gs, { op: 'sp-list', key: 'wrong' }), { ok: false, error: 'key' });
-  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'file-logo', 'file-email', 'file-backup', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
+  for (const op of ['get', 'set', 'roster', 'sp-board', 'sp-status', 'fb-board', 'draft-email', 'send-email', 'bulk-draft', 'newsletter-kit', 'file-invoice', 'file-logo', 'file-email', 'email-copies', 'file-backup', 'agenda-list', 'agenda-make', 'agenda-update', 'nope']) {
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
@@ -489,6 +489,35 @@ test('file-email op: a PDF to read and a page to copy from, by kind; the same na
   const n = s.log.files.length;
   assert.deepEqual(post(loadGs(['checkin.gs'], s.g), msg({ name: 'No PDF' })), { ok: true, pdf: false });
   assert.deepEqual(s.log.files.slice(n).map((f) => f.name), ['No PDF.html']);
+});
+
+test('email-copies op: lists the saved messages in the two folders and reads one of them, and no other file', () => {
+  const s = makeServices(new FakeSpreadsheet({}), { props: { DRAFT_API_KEY: 'send-key' } });
+  const home = s.g.DriveApp.createFolder('Any name');
+  s.g.PropertiesService.getScriptProperties().setProperty('EMAILS_FOLDER_ID', home.getId());
+  const gs = loadGs(['checkin.gs'], s.g);
+  const ask = (o) => post(gs, { op: 'email-copies', key: 'send-key', ...o });
+  assert.deepEqual(ask(), { ok: true, files: [] });
+  const file = (o) => post(gs, { op: 'file-email', key: 'send-key', html: '<html><body>Hi</body></html>', ...o });
+  file({ kind: 'template', name: 'Tour', data: '{"name":"Tour <1>"}' });
+  file({ kind: 'newsletter', month: '2027-01', name: 'January', data: '{"name":"January"}' });
+  file({ kind: 'newsletter', month: '2027-01', name: '2027-01-05 News' });
+  file({ kind: 'announcement', month: '2027-01', name: 'Not a template' });
+  // the fake folders record files in one log; put each in its folder
+  const put = (folder, i) => { const f = folder.createFile(s.g.Utilities.newBlob(s.log.files[i].data, '', s.log.files[i].name)); folder.files.push(f); return f; };
+  const at = (...names) => names.reduce((f, n) => f.sub.find((x) => x.name === n), home);
+  const tour = put(at('Ad-Hoc Templates'), 0);
+  put(at('Ad-Hoc Templates'), 1);
+  const jan = put(at('Newsletters', '2027', '01 January'), 2);
+  put(at('Newsletters', '2027', '01 January'), 4);
+  const other = put(at('Ad-Hoc Announcements', '2027', '01 January'), 6), top = put(home, 0);
+  assert.deepEqual(ask().files, [{ id: jan.id, name: 'January', folder: 'Newsletters > 2027 > 01 January' }, { id: tour.id, name: 'Tour', folder: 'Ad-Hoc Templates' }].sort((a, b) => home.sub.findIndex((x) => a.folder.startsWith(x.name)) - home.sub.findIndex((x) => b.folder.startsWith(x.name))));
+  assert.deepEqual(JSON.parse(ask({ id: tour.id }).data), { name: 'Tour <1>' });
+  for (const id of [other.id, top.id, 'file-elsewhere']) assert.equal(ask({ id }).ok, false);
+  tour.data = '<html></html>';
+  assert.deepEqual(ask({ id: tour.id }), { ok: false, error: 'the file holds no saved message' });
+  tour.trashed = true;
+  assert.equal(ask({ id: tour.id }).ok, false);
 });
 
 test('file-backup op: one private folder found by ID, the newest eight weeks kept, headshots in their own folder', () => {

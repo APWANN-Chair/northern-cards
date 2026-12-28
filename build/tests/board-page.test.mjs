@@ -631,8 +631,10 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, messages: savedMsgs, uncopied }; } };
       }
       if (url === '/api/board/email/import') {
-        const b = JSON.parse(init.body);
-        return { ok: true, status: 200, redirected: false, async json() { return { ok: true, ...b }; } };
+        const { id } = JSON.parse(init.body);
+        const answer = !id ? { ok: true, files: [{ id: 'f3', name: 'Tour', folder: 'Ad-Hoc Templates' }, { id: 'f1', name: 'Jan', folder: 'Newsletters > 2027' }, { id: 'f2', name: 'A <b>', folder: 'Ad-Hoc Templates' }] }
+          : id === 'f1' ? { ok: true, name: 'Jan', data: { mode: 'newsletter', fields: { subject: 'From Drive', noteHtml: '<p>Note</p>', audience: 'test' } } } : { ok: false, error: 'the file holds no saved message' };
+        return { ok: true, status: 200, redirected: false, async json() { return answer; } };
       }
       if (url === '/api/board/email/look') {
         const look = init.body ? { saved: true, ...JSON.parse(init.body) } : { saved: false, signature: '<p>Pat Chair</p>', headshot: { type: 'image/png', data: 'QUJD' }, penned: null };
@@ -896,11 +898,14 @@ test('board.html: Email tab saves a Gmail draft only after a preview, sandboxed 
   sent = await lastPreview();
   assert.deepEqual([sent.subject, sent.bodyHtml, sent.audience, sent.event], ['Older', '<p>Hi</p>', 'test', undefined]);
 
-  // Import: a saved message's page from Drive opens under its own type, unsaved; any other file is refused
-  const pick = async (text) => { getEl('#em-imp-file').files = [{ name: 'f.html', text: async () => text }]; await getEl('#em-imp-file').onchange(); return getEl('#em-msg-note').textContent; };
-  assert.match(await pick('<html><body>A draft</body></html>'), /^Could not import f\.html: .*not a saved message/);
-  const kept = { name: 'Jan', data: { mode: 'newsletter', fields: { subject: 'From Drive', noteHtml: '<p>Note</p>', audience: 'test' } } };
-  assert.match(await pick('<html></html>\n<script type="application/json" id="board-message">' + JSON.stringify(kept).replace(/</g, String.fromCharCode(92)+'u003c') + '</script>'), /^Loaded\..*Save as… to keep it/);
+  // Import: a saved message chosen from the Drive list opens under its own type, unsaved
+  await getEl('#em-imp').onclick();
+  assert.equal(getEl('#em-imp-wrap').style.display, 'block');
+  assert.match(getEl('#em-imp-pick').innerHTML, /Choose a message…<\/option><optgroup label="Ad-Hoc Templates"><option value="f2">A &lt;b&gt;<\/option><option value="f3">Tour<\/option><\/optgroup><optgroup label="Newsletters &gt; 2027"><option value="f1">Jan<\/option>/);
+  const pick = async (id) => { getEl('#em-imp-pick').value = id; await getEl('#em-imp-pick').onchange(); return getEl('#em-msg-note').textContent; };
+  assert.match(await pick('f2'), /^Could not open it: .*holds no saved message/);
+  assert.match(await pick('f1'), /^Loaded\..*Save as… to keep it/);
+  assert.equal(getEl('#em-imp-wrap').style.display, 'none');
   assert.equal(getEl('#em-msg-save').disabled, true);
   sent = await lastPreview();
   assert.deepEqual([sent.mode, sent.subject, sent.chairNoteHtml], ['newsletter', 'From Drive', '<p>Note</p>']);
