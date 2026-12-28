@@ -632,7 +632,7 @@ async function loadAttendeesWorker(){
       api({op:'get',event:''}),
       fetch('../events.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[])
     ]);
-    const data={updated:j.now||new Date().toISOString(),events:mergeAttendeeEvents(j.events,meta)};
+    const data={updated:j.now||new Date().toISOString(),squareAt:j.squareAt||'',events:mergeAttendeeEvents(j.events,meta)};
     if(j.eventId&&j.checks)SH={ev:j.eventId,checks:j.checks,status:'Shared check-in · synced '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'})};
     try{store('apwa-att-cache',JSON.stringify(data))}catch(_){}
     return data;
@@ -677,8 +677,8 @@ function showAttendees(){
   let sel=stored('apwa-att-ev');
   if(!evs.some(function(e){return e.id===sel})){const up=evs.find(function(e){return Date.parse(e.end)>now});sel=(up||evs[0]||{}).id}
   const types=[...new Set(evs.flatMap(function(e){return e.rows.map(function(r){return r.type})}).filter(Boolean))].sort();
-  const upd=new Date(ATT.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-  page('<article class="card att'+(ATT.sample?' sample':'')+'"><div class="role">Board only · List updated '+esc(upd)+'</div><h1>Attendees</h1>'
+  const upd=new Date(ATT.squareAt||ATT.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  page('<article class="card att'+(ATT.sample?' sample':'')+'"><div class="role">Board only · '+(ATT.squareAt?'Square last updated ':'List updated ')+esc(upd)+'</div><h1>Attendees</h1>'
     +(evs.length?'':'<p class="addr">No upcoming events.</p>')
     +'<div class="af"><select id="ae" aria-label="Event">'+evs.map(function(e){return '<option value="'+esc(e.id)+'"'+(e.id===sel?' selected':'')+'>'+esc(e.name)+(e.when?' ('+esc(e.when.split(' · ')[0])+')':'')+'</option>'}).join('')+'</select>'
     +'<input type="search" id="aq" placeholder="Search names, email, dietary" aria-label="Search">'

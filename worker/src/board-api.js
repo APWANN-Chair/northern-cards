@@ -142,8 +142,12 @@ async function handleGetAttendees(url, env, deps) {
   const targetEventId = eventId || events[0]?.id || '';
   const checks = targetEventId ? rowsToChecks(ckRows, targetEventId) : {};
 
+  // When the registrations last came in from Square (the hourly job, worker/src/square.js).
+  const synced = await env?.APWA_KV?.get('reconcile:last', 'json').catch(() => null);
+
   return boardJson({
     ok: true,
+    squareAt: synced?.at || '',
     eventId: targetEventId,
     events,
     rows: events[0]?.rows || [],

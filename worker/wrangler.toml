@@ -2,6 +2,10 @@ name = "apwa-nn-api"
 main = "src/index.js"
 compatibility_date = "2026-01-01"
 
+# Keeps the Worker's own log lines for a few days (Cloudflare dashboard > Workers > apwa-nn-api > Logs), to see why a job failed.
+[observability]
+enabled = true
+
 # Same-origin production routing behind Cloudflare Zone:
 routes = [
   { pattern = "apwann.org/api/*", zone_name = "apwann.org" },

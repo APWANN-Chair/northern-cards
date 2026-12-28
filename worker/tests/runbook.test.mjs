@@ -258,3 +258,65 @@ test('resolveOfficerEmails supports env.CHAIR_EMAIL / env.TREASURER_EMAIL and de
     { chairEmail: 'env-chair@apwann.org', treasurerEmail: 'env-chair@apwann.org' },
   );
 });
+
+const SP_ROW_HEAD = ['Received', 'Company', 'Contact', 'Email', 'Phone', 'Luncheon', 'Event ID', 'Status'];
+const READY = { id: 'EVT_JAN', name: 'January Luncheon', date: '2027-01-21', topic: 'Bridges', speaker: 'Jane Doe, PE', pdh: 1 };
+const jobEnv = () => ({ APWA_KV: createMemoryKV(), CHECKIN_SHEET_ID: 'checkin', SPONSORS_SHEET_ID: 'sponsors', CHAIR_EMAIL: 'chair@apwann.org', TREASURER_EMAIL: 'treasurer@apwann.org' });
+
+test('the 14-day check counts a sponsor who chose the month before the event existed', async () => {
+  const run = async (eventId) => {
+    const emails = [];
+    const sheets = createMockSheets({ 'sponsors!Sponsors': [SP_ROW_HEAD, ['', 'Acme', '', '', '', '', eventId, 'Confirmed']] });
+    await runRunbookCrons(new Date('2027-01-07T17:00:00Z'), jobEnv(), { sheets, events: [], eventDetails: [READY], sendEmail: async (m) => emails.push(m) });
+    return emails.map((m) => m.missing);
+  };
+  assert.deepEqual(await run('m202701'), []);
+  assert.deepEqual(await run('m202702'), [['unconfirmed sponsor']]);
+});
+
+test('a job that fails at 9 AM is tried again that day, does not stop the others, and the chair hears once if it never works', async () => {
+  const good = createMockSheets({ 'sponsors!Sponsors': [SP_ROW_HEAD] });
+  let down = true;
+  const sheets = { ...good, getValues: async (e, id, range) => {
+    if (down && id === 'sponsors') throw new Error('Sheets API error: HTTP 503');
+    return good.getValues(e, id, range);
+  } };
+  const past = { id: 'EVT_DEC', name: 'Other Luncheon', date: '2027-01-06' };
+  const emails = [];
+  const env = jobEnv();
+  const deps = { sheets, events: [], eventDetails: [READY, past], sendEmail: async (m) => emails.push(m) };
+  const kinds = () => emails.map((m) => m.nudgeType);
+
+  await runRunbookCrons(new Date('2027-01-07T17:00:00Z'), env, deps);
+  assert.deepEqual(kinds(), ['t1_wrapup'], 'the other luncheon still gets its summary, and no false sponsor alarm goes out');
+  assert.match(emails[0].text, /apwann\.org\/board\/#certificates/);
+  assert.doesNotMatch(emails[0].text, /APWA PDH menu/);
+
+  await runRunbookCrons(new Date('2027-01-08T00:30:00Z'), env, deps);   // 4:30 PM, the last try
+  await runRunbookCrons(new Date('2027-01-08T00:31:00Z'), env, deps);
+  assert.deepEqual(kinds(), ['t1_wrapup', 'job_failed']);
+  assert.equal(emails[1].to, 'chair@apwann.org');
+  assert.match(emails[1].subject, /14-day check for January Luncheon/);
+
+  down = false;
+  await runRunbookCrons(new Date('2027-01-08T00:32:00Z'), env, deps);
+  assert.deepEqual(kinds(), ['t1_wrapup', 'job_failed', 't14_audit']);
+});
+
+test('the chair is told once when registrations have not come in from Square for hours', async () => {
+  const emails = [];
+  const env = { ...jobEnv(), SQUARE_TOKEN: 'x' };
+  const handler = createHandler({ sheets: createMockSheets(), events: [], eventVariationMap: {}, sendEmail: async (m) => emails.push(m), fetchImpl: async () => new Response('{}', { status: 500 }) });
+  const hourly = async (iso) => {
+    const jobs = [];
+    await handler.scheduled({ cron: '15 * * * *', scheduledTime: Date.parse(iso) }, env, { waitUntil: (p) => jobs.push(p) });
+    await Promise.allSettled(jobs);
+  };
+  await env.APWA_KV.put('reconcile:last', JSON.stringify({ ok: true, at: '2027-01-10T10:15:00Z' }));
+  await hourly('2027-01-10T11:15:00Z');
+  assert.equal(emails.length, 0);
+  await hourly('2027-01-10T18:15:00Z');
+  await hourly('2027-01-10T19:15:00Z');
+  assert.equal(emails.length, 1);
+  assert.match(emails[0].subject, /hourly update from Square/);
+});
