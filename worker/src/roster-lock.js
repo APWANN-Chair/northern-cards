@@ -507,7 +507,7 @@ export class RosterLock {
 
     const ids = sheetIds(this.env);
     await this.ensureTab(sheets, ids.checkin, SHEET_HEADCOUNT, HC_HEAD);
-    const rawRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts);
+    const rawRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:K`, opts);
     const hasHeader = rawRows.length > 0 && String(rawRows[0][0] || '').trim() === HC_HEAD[0];
     const startIdx = hasHeader ? 1 : 0;
 
@@ -535,6 +535,10 @@ export class RosterLock {
       }
     }
 
+    if (hasHeader && rawRows[0].length < HC_HEAD.length) {   // a tab from before the last columns were added
+      await sheets.updateValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A1`, [HC_HEAD], opts);
+    }
+
     const strip = (v) => String(v ?? '').replace(/^'/, '');
     const nextRevision = currentRevision + 1;
     const newRow = buildRow(existing, nextRevision, strip);
@@ -544,7 +548,7 @@ export class RosterLock {
       await sheets.updateValues(
         this.env,
         ids.checkin,
-        `${SHEET_HEADCOUNT}!A${rowNumber}:I${rowNumber}`,
+        `${SHEET_HEADCOUNT}!A${rowNumber}:K${rowNumber}`,
         [newRow],
         opts,
       );
@@ -556,7 +560,7 @@ export class RosterLock {
       await sheets.batchClearAndWrite(
         this.env,
         ids.checkin,
-        `${SHEET_HEADCOUNT}!A:I`,
+        `${SHEET_HEADCOUNT}!A:K`,
         `${SHEET_HEADCOUNT}!A1`,
         allRows,
         opts,
@@ -565,7 +569,7 @@ export class RosterLock {
       await sheets.appendValues(
         this.env,
         ids.checkin,
-        `${SHEET_HEADCOUNT}!A:I`,
+        `${SHEET_HEADCOUNT}!A:K`,
         [newRow],
         opts,
       );
@@ -600,8 +604,7 @@ export class RosterLock {
         row[HC_C.Notes] = payload.notes !== undefined
           ? String(payload.notes || '')
           : strip(existing?.[HC_C.Notes]);
-        row[HC_C['Sent At']] = strip(existing?.[HC_C['Sent At']]);
-        row[HC_C['Sent By']] = strip(existing?.[HC_C['Sent By']]);
+        for (const col of ['Sent At', 'Sent By', 'Sent Total', 'Sent Notes']) row[HC_C[col]] = strip(existing?.[HC_C[col]]);
         return row;
       },
       payload.expectedRevision,
@@ -642,6 +645,9 @@ export class RosterLock {
         row[HC_C.Notes] = strip(existing?.[HC_C.Notes]);
         row[HC_C['Sent At']] = sentAt;
         row[HC_C['Sent By']] = sentBy;
+        // What the venue was told, so a later change can be pointed out.
+        row[HC_C['Sent Total']] = Number.isFinite(payload.sentTotal) ? payload.sentTotal : '';
+        row[HC_C['Sent Notes']] = row[HC_C.Notes];
         return row;
       },
       payload.expectedRevision,
@@ -656,6 +662,7 @@ export class RosterLock {
       revision: res.revision,
       sentAt,
       sentBy: sentBy || null,
+      sentTotal: Number.isFinite(payload.sentTotal) ? payload.sentTotal : null,
     };
   }
 
@@ -924,7 +931,7 @@ export class RosterLock {
     const compId = compEntry.id;
     const ids = sheetIds(this.env);
     if (removeOnly) {
-      const hcRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts);
+      const hcRows = await sheets.getValues(this.env, ids.checkin, `${SHEET_HEADCOUNT}!A:K`, opts);
       const hasRow = hcRows.some((r) => String(r[HC_C['Event ID']] || '').trim() === id);
       if (!hasRow) return;
     }
@@ -953,8 +960,7 @@ export class RosterLock {
         row[HC_C.Revision] = nextRevision;
         row[HC_C['Adjustments JSON']] = JSON.stringify(filtered);
         row[HC_C.Notes] = strip(existing?.[HC_C.Notes]);
-        row[HC_C['Sent At']] = strip(existing?.[HC_C['Sent At']]);
-        row[HC_C['Sent By']] = strip(existing?.[HC_C['Sent By']]);
+        for (const col of ['Sent At', 'Sent By', 'Sent Total', 'Sent Notes']) row[HC_C[col]] = strip(existing?.[HC_C[col]]);
         return row;
       },
       undefined,

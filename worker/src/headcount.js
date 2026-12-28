@@ -353,7 +353,7 @@ async function readHeadcountSheetRecord(eventId, env, deps = {}) {
   }
 
   const ids = sheetIds(env);
-  const rows = await readTab(env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, deps);
+  const rows = await readTab(env, ids.checkin, `${SHEET_HEADCOUNT}!A:K`, deps);
   const startIdx = rows.length > 0 && String(rows[0][0] || '').trim() === HC_HEAD[0] ? 1 : 0;
 
   let record = {
@@ -381,6 +381,8 @@ async function readHeadcountSheetRecord(eventId, env, deps = {}) {
       notes: stripQuote(r[HC_C.Notes]),
       sentAt: stripQuote(r[HC_C['Sent At']]).trim() || null,
       sentBy: stripQuote(r[HC_C['Sent By']]).trim() || null,
+      sentTotal: stripQuote(r[HC_C['Sent Total']]).trim() === '' ? null : Number(r[HC_C['Sent Total']]),
+      sentNotes: stripQuote(r[HC_C['Sent Notes']]),
     };
     break;
   }
@@ -472,6 +474,8 @@ export async function getHeadcount(eventId, env, deps = {}) {
     notes: sheetRec.notes,
     sentAt: sheetRec.sentAt,
     sentBy: sheetRec.sentBy,
+    sentTotal: sheetRec.sentTotal ?? null,
+    sentNotes: sheetRec.sentNotes || '',
     chairEmail,
     venue: {
       name: String(env?.VENUE_NAME || ''),
@@ -537,6 +541,7 @@ export async function markHeadcountSent(eventId, officerEmail = '', env = {}, de
       ? deps.eventDate
       : (eventMeta ? parseEventYmd(eventMeta.date || eventMeta.start) : undefined),
     headcountDueAt: deps.headcountDueAt,
+    sentTotal: deps.sentTotal,
   };
 
   const result = await callRosterLock(env, 'headcount-sent', payload, withFallbackRosterLock(env, deps));

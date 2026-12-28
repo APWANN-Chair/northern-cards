@@ -281,7 +281,9 @@ async function runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail) {
 }
 
 async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
-  if (hc.sentAt) {
+  const changed = hc.sentAt && hc.sentTotal !== null
+    && (hc.sentTotal !== hc.finalTotal || String(hc.notes || '').trim() !== String(hc.sentNotes || '').trim());
+  if (hc.sentAt && !changed) {
     return { sent: false, status: 'already-sent', sentAt: hc.sentAt, sentBy: hc.sentBy };
   }
 
@@ -293,9 +295,13 @@ async function runDue430pm(ev, hc, chairEmail, treasurerEmail, sendEmail) {
   await sendEmail({
     to: treasurerEmail,
     cc: chairEmail !== treasurerEmail ? chairEmail : '',
-    subject: `30-Min Reminder: Headcount Not Marked Sent for ${hc.eventName || ev.id}`,
+    subject: changed
+      ? `30-Min Reminder: Headcount Changed After It Was Sent for ${hc.eventName || ev.id}`
+      : `30-Min Reminder: Headcount Not Marked Sent for ${hc.eventName || ev.id}`,
     text: [
-      `Reminder: Headcount for ${hc.eventName || ev.id} (${hc.eventDate}) is due in 30 minutes (5:00 PM PT) and has not been marked sent yet.`,
+      changed
+        ? `Reminder: The headcount for ${hc.eventName || ev.id} (${hc.eventDate}) changed after it was sent to the venue. ${hc.sentTotal !== hc.finalTotal ? `The venue was told ${hc.sentTotal}.` : 'The venue notes are different now.'} It is due in 30 minutes (5:00 PM PT).`
+        : `Reminder: Headcount for ${hc.eventName || ev.id} (${hc.eventDate}) is due in 30 minutes (5:00 PM PT) and has not been marked sent yet.`,
       '',
       `Current Final Guaranteed Total: ${hc.finalTotal} (Paid: ${hc.paidSeats}, Comps/Adj: ${hc.effectiveCompCount})`,
       '',

@@ -518,6 +518,7 @@ async function handlePostHeadcountSent(request, auth, env, deps) {
     eventName: body.eventName,
     eventDate: body.eventDate,
     headcountDueAt: body.headcountDueAt,
+    sentTotal: Number.isInteger(body.sentTotal) && body.sentTotal >= 0 ? body.sentTotal : undefined,
   });
   return boardJson(res, res.ok === false ? (res.status || 400) : 200);
 }
@@ -1038,6 +1039,7 @@ async function handlePostHeadcountSend(request, auth, env, deps) {
     eventName: body.eventName,
     eventDate: body.eventDate,
     headcountDueAt: body.headcountDueAt,
+    sentTotal: hc.finalTotal,
   });
 
   if (sentRes.ok === false) {

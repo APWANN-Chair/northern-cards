@@ -320,3 +320,19 @@ test('the chair is told once when registrations have not come in from Square for
   assert.equal(emails.length, 1);
   assert.match(emails[0].subject, /hourly update from Square/);
 });
+
+test('4:30 PM: a headcount changed after it was sent gets a reminder; an unchanged one does not', async () => {
+  const run = async (row) => {
+    const emails = [];
+    const sheets = createMockSheets({ [`checkin!${SHEET_HEADCOUNT}`]: [HC_HEAD, row], 'checkin!Attendees': [['Reg #']] });
+    await runRunbookCrons(new Date('2027-01-20T00:30:00Z'), { APWA_KV: createMemoryKV(), CHECKIN_SHEET_ID: 'checkin', CHAIR_EMAIL: 'c@example.test', TREASURER_EMAIL: 't@example.test' },
+      { sheets, events: [{ id: 'E1', name: 'Jan', date: '2027-01-21' }], eventDetails: [], sendEmail: async (m) => emails.push(m) });
+    return emails;
+  };
+  const row = (count, sentTotal, notes, sentNotes) => ['E1', 'Jan', '2027-01-21', '', 3, JSON.stringify([{ id: 'x', label: 'Comps', count }]), notes, '2027-01-19T20:00:00Z', 't@example.test', sentTotal, sentNotes];
+  assert.equal((await run(row(4, 4, 'Podium', 'Podium'))).length, 0);
+  const [m] = await run(row(6, 4, 'Podium', 'Podium'));
+  assert.match(m.subject, /Changed After It Was Sent/);
+  assert.match(m.text, /venue was told 4[\s\S]*Total: 6/);
+  assert.match((await run(row(4, 4, 'Podium and mic', 'Podium')))[0].text, /notes are different/);
+});

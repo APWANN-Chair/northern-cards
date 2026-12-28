@@ -380,6 +380,16 @@ test('board API headcount & promo/draft routes enforce Access JWT, return 409 on
   assert.equal(sentBody.sentBy, 'kelly.dustin@ges-west.com');
   assert.equal(Boolean(sentBody.sentAt), true);
 
+  // What the venue was told is kept through later saves, on a tab made before those two columns existed too
+  const post = (path, body) => handler.fetch(new Request('https://apwann.org/api/board/headcount' + path, { method: 'POST', headers, body: JSON.stringify({ eventId: 'EVT1', ...body }) }), env).then((r) => r.json());
+  const hcTab = sheets.sheets.get(`${env.CHECKIN_SHEET_ID}!${SHEET_HEADCOUNT}`);
+  hcTab[0] = hcTab[0].slice(0, 9);
+  await post('/sent', { sentTotal: 4 });
+  await post('', { adjustments: [{ id: 'buffer', label: 'Buffer', count: 5 }], notes: 'AV ready, podium' });
+  const later = await (await handler.fetch(new Request('https://apwann.org/api/board/headcount?eventId=EVT1', { headers }), env)).json();
+  assert.deepEqual([later.sentTotal, later.sentNotes, later.finalTotal, later.notes], [4, 'AV ready', 6, 'AV ready, podium']);
+  assert.deepEqual(sheets.sheets.get(`${env.CHECKIN_SHEET_ID}!${SHEET_HEADCOUNT}`)[0].slice(9), ['Sent Total', 'Sent Notes']);
+
   // GET /api/board/promo reads promo.json from R2
   const promoRes = await handler.fetch(new Request('https://apwann.org/api/board/promo', { headers }), env);
   assert.equal(promoRes.status, 200);

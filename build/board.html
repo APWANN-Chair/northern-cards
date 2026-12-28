@@ -208,6 +208,31 @@ function checkSignIn(r,j){
   else signInNotice(j&&j.code==='not_an_officer'?j.error:'');
 }
 // The header makes Cloudflare Access answer 401 when the sign-in has run out; without it the page sees "no connection".
+// An error in words that say what to do. The Worker's own sentences are shown as they are.
+const PLAIN={
+  conflict:'someone else saved this after you opened it. Reload the page to see their version, then make your change again.',
+  missing:'it is no longer in the Google Sheet. Reload the page.',
+  duplicate:'there is already an entry like this.',
+  square_unconfigured:'Square is not connected. Use Confirm (Check), or tell the branch chair.',
+  square_invoice_failed:'Square did not make the invoice. Try again in a minute.',
+  speakers_unconfigured:'the Speakers sheet is not connected. Tell the branch chair.',
+  venue_email_unconfigured:'the venue\'s email address is not set up. Tell the branch chair.',
+  email_unconfigured:'sending email is not set up. Tell the branch chair.',
+  email_send_failed:'the email did not go out. Try again in a minute.',
+  draft_unconfigured:'Gmail drafts are not set up. Tell the branch chair.',
+  draft_key_unconfigured:'Gmail drafts are not set up. Tell the branch chair.',
+  checkin_url_unconfigured:'Gmail drafts are not set up. Tell the branch chair.',
+  count_mismatch:'the number of recipients changed since the preview. Click Preview Email again.',
+  file_too_large:'the file is too large.',
+  empty_file:'the file is empty.'
+};
+function plain(e){
+  const m=String((e&&e.message)||'');
+  if(e&&e.status===401)return 'your sign-in has expired. Sign in again at the top of the page.';
+  if(e&&e.name==='TypeError')return 'no answer from the server. Check your connection and try again.';
+  if(e&&e.name==='SyntaxError'||/not JSON/.test(m))return 'the server did not give a usable answer. Try again in a minute.';
+  return PLAIN[m]||(m&&!/^(undefined|read|fail|[a-z0-9]+(_[a-z0-9]+)+)$/.test(m)?m:'something went wrong'+(/_/.test(m)?' ('+m+')':'')+'. Try again, or tell the branch chair.');
+}
 function boardFetch(op,payload){
   const send=(url,init)=>ACCESS_MODE?fetch(url,Object.assign({},init,{headers:Object.assign({'X-Requested-With':'XMLHttpRequest'},init&&init.headers)})):fetch(url,init);
   if(!ACCESS_MODE)return send(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({op,key:KEY},payload||{}))});
@@ -246,7 +271,7 @@ function keepNotes(was,now){
 const refreshIfOld=()=>{if(Date.now()-FRESH>300000&&!LOADING)refresh()};
 function loadBoard(){
   const seen=EDITS;
-  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{if(!SP||(PENDING===0&&EDITS===seen)){keepNotes(SP,sp);SP=sp}FB=fb;FRESH=Date.now();saveCache()}).finally(()=>{LOADING=null});
+  if(!LOADING)LOADING=Promise.all([call('sp-board'),call('fb-board')]).then(([sp,fb])=>{for(const x of [sp,fb])if(x.ok===false)throw new Error(x.error||'read');if(!SP||(PENDING===0&&EDITS===seen)){keepNotes(SP,sp);SP=sp}FB=fb;FRESH=Date.now();saveCache()}).finally(()=>{LOADING=null});
   return LOADING;
 }
 async function refresh(){
@@ -290,7 +315,7 @@ async function wipeCaches(){
   }
 }
 function lock(msg){
-  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;FRESH=0;stopPoll();
+  PW=null;KEY=null;SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;HC_DRAFT=null;SPK_TYPED={};EM=null;FRESH=0;stopPoll();
   store(PASS,null);store(CACHE,null);
   const wiping=wipeCaches();
   if(ACCESS_MODE&&!msg){wiping.then(()=>{location.assign('/cdn-cgi/access/logout')});return}
@@ -305,6 +330,7 @@ function wireNav(){
     e.preventDefault();
     const n=pend().length;
     if(n&&!confirm('You have '+n+' offline check-in'+(n===1?'':'s')+' waiting to sync. Sign out anyway? (Your unsent check-ins will stay queued on this device until you sign back in.)'))return;
+    if((HC_DRAFT||Object.keys(SPK_TYPED).length||(EM&&EM.typed))&&!confirm('Something you typed on the board is not saved. Sign out and lose it?'))return;
     lock();
   };
   document.querySelectorAll('nav a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();TAB=a.dataset.t;history.replaceState(null,'','#'+TAB);show()});
@@ -374,12 +400,23 @@ function tally(){
   const n=s=>(SP.sponsors||[]).filter(x=>x.status===s).length;
   $('#ss').innerHTML=[['Inquiries',n('Inquiry')],['Confirmed',n('Confirmed')],['Paid',n('Paid')+n('Thanked')]].map(a=>'<div class="tile2"><b>'+a[1]+'</b><span>'+a[0]+'</span></div>').join('');
 }
+// Soonest luncheon first, then sponsors without one, then luncheons that are over, newest first.
+function spGroupOrder(groups,now){
+  const at=g=>{
+    const s=groups[g][0],e=SP_MONTHS.find(x=>x.id===s.eventId),end=Date.parse((e&&e.end)||'');
+    if(end)return end;
+    const m=/^m(\d{4})(\d{2})$/.exec(s.eventId||''),t=/([A-Z][a-z]+) (\d{4})/.exec(g),d=t?new Date(t[1]+' 1, '+t[2]):null;
+    return m?Date.UTC(+m[1],+m[2],1):d&&!isNaN(d)?Date.UTC(d.getFullYear(),d.getMonth()+1,1):0;
+  };
+  const rank=g=>!groups[g][0].luncheon?1:at(g)>now?0:2;
+  return Object.keys(groups).sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?at(b)-at(a):at(a)-at(b))||a.localeCompare(b));
+}
 function sponsors(){
   const q=($('#q')||{value:''}).value.trim().toLowerCase();
   const all=(SP&&SP.sponsors)||[];
   const list=all.filter(s=>!q||[s.company,s.contact,s.luncheon,s.status,s.email,s.invoiceId,s.sponsorId].join(' ').toLowerCase().includes(q));
   const groups={};list.forEach(s=>{const g=s.luncheon||'Any luncheon / not sure yet';(groups[g]=groups[g]||[]).push(s)});
-  $('#sl').innerHTML=(Object.keys(groups).sort().map(g=>'<h2>'+esc(g)+' <span>'+groups[g].length+'</span></h2>'+groups[g].map(s=>{
+  $('#sl').innerHTML=(spGroupOrder(groups,Date.now()).map(g=>'<h2>'+esc(g)+' <span>'+groups[g].length+'</span></h2>'+groups[g].map(s=>{
     const si=all.indexOf(s);
     const amtTxt=spAmountDisplay(s.amount);
     const invId=String(s.invoiceId||s.invoice_id||'').trim();
@@ -457,7 +494,7 @@ function sponsors(){
       sponsors();
     }catch(e){
       rowBtns.forEach(b=>{b.disabled=false});
-      if(msgEl){msgEl.className='small err';msgEl.textContent=e.message==='already_invoiced'?'This sponsor already has a Square invoice, so no new one was sent. Reload to see it.':'Could not confirm: '+e.message}
+      if(msgEl){msgEl.className='small err';msgEl.textContent=e.message==='already_invoiced'?'This sponsor already has a Square invoice, so no new one was sent. Reload to see it.':'Could not confirm: '+plain(e)}
     }finally{PENDING--}
   });
   document.querySelectorAll('button[data-sp-copy-logo]').forEach(btn=>btn.onclick=async()=>{
@@ -480,8 +517,8 @@ function showSponsors(){
     if(!raw||!(amount>=0&&amount<=100000)){note.className='small err';note.textContent='Enter an amount from 0 to 100000. Not saved.';return}
     note.className='small';note.textContent='Saving…';
     PENDING++;EDITS++;
-    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,amount});if(!j.ok)throw 0;amountSaved(s,amount);note.textContent='Amount saved';saveCache()}
-    catch(_){note.className='small err';note.textContent='Could not save the amount. Check your connection and try again.'}
+    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,amount});if(!j.ok)throw new Error(j.error);amountSaved(s,amount);note.textContent='Amount saved';saveCache()}
+    catch(e){note.className='small err';note.textContent='Could not save the amount: '+plain(e)}
     finally{PENDING--}
   };
   const moveSponsor=async el=>{
@@ -499,7 +536,7 @@ function showSponsors(){
       if(note){note.className='small';note.textContent='Moved to '+(luncheon||'not sure yet')}
     }catch(e){
       sponsors();note=document.getElementById('m-'+s.key);
-      if(note){note.className='small err';note.textContent=e.message==='duplicate'?'Not moved: this sponsor already has an entry for that luncheon.':'Could not move. Check your connection and try again.'}
+      if(note){note.className='small err';note.textContent=e.message==='duplicate'?'Not moved: this sponsor already has an entry for that luncheon.':'Could not move: '+plain(e)}
     }finally{PENDING--}
   };
   const showDelete=s=>{const b=document.getElementById('spd-'+SP.sponsors.indexOf(s));if(b)b.style.display=spCanDelete(s)?'':'none'};
@@ -507,8 +544,8 @@ function showSponsors(){
     const s=SP.sponsors.find(x=>x.key===btn.dataset.spLogo);if(!s)return;
     const logo=s.logo===LOGO_BY_EMAIL?'':LOGO_BY_EMAIL,note=document.getElementById('m-'+s.key);
     btn.disabled=true;note.className='small';note.textContent='Saving…';PENDING++;EDITS++;
-    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,logo});if(!j.ok)throw 0;s.logo=logo;saveCache();sponsors()}
-    catch(_){btn.disabled=false;note.className='small err';note.textContent='Could not save. Check your connection.'}
+    try{const j=await call('sp-status',{row:s.key,sponsorId:s.sponsorId||undefined,logo});if(!j.ok)throw new Error(j.error);s.logo=logo;saveCache();sponsors()}
+    catch(e){btn.disabled=false;note.className='small err';note.textContent='Could not save: '+plain(e)}
     finally{PENDING--}
   };
   $('#sl').onclick=async e=>{
@@ -536,8 +573,8 @@ function showSponsors(){
     s.status=sel.value;sel.dataset.s=sel.value;note.className='small';note.textContent='Saving…';showDelete(s);   // shown at once, saved in the background
     tally();
     PENDING++;EDITS++;
-    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw 0;if(/^https:/.test(j.logo||''))s.logo=j.logo;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+({Thanked:'. Marked as thanked; no email was sent.',Paid:'. A thank-you draft is saved in the chapter Gmail the morning after the luncheon.'}[s.status]||'');delete s._confirmMsg;saveCache()}
-    catch(_){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save. Check your connection.';showDelete(s);tally()}
+    try{const j=await call('sp-status',Object.assign({row:s.key,status:s.status},s.sponsorId?{sponsorId:s.sponsorId}:{},shown>0?{amount:shown}:{}));if(!j.ok)throw new Error(j.error);if(/^https:/.test(j.logo||''))s.logo=j.logo;if(shown>0)amountSaved(s,shown);note.textContent=(shown>0?'Saved with amount $'+shown:'Saved')+({Thanked:'. Marked as thanked; no email was sent.',Paid:'. A thank-you draft is saved in the chapter Gmail the morning after the luncheon.'}[s.status]||'');delete s._confirmMsg;saveCache()}
+    catch(e){s.status=was;sel.value=was;sel.dataset.s=was;note.className='small err';note.textContent='Could not save, so the status is back to '+was+': '+plain(e);showDelete(s);tally()}
     finally{PENDING--}
   };
 }
@@ -562,7 +599,7 @@ function boardTab(){
   if(SP&&FB){if(TAB==='feedback')showFeedback();else showSponsors();refreshIfOld();return}
   page('<p class="card small">Loading…</p>');
   loadBoard().then(()=>{if(TAB==='sponsors'||TAB==='feedback')show()})
-    .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'Could not load. Check your connection and reload.')+'</p>')});
+    .catch(e=>{if(e.message!=='key'&&(TAB==='sponsors'||TAB==='feedback'))page('<p class="card err">'+(e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'Could not load: '+esc(plain(e)))+'</p>')});
 }
 function show(){stopPoll();if(TAB==='attendees')showAttendees();else if(TAB==='certificates')showCertificates();else if(TAB==='headcount')showHeadcount();else if(TAB==='promo')showPromo();else if(TAB==='email')showEmail();else if(TAB==='speakers')showSpeakers();else if(TAB==='agenda')showAgenda();else if(TAB==='stats')showStats();else boardTab()}
 
@@ -639,7 +676,7 @@ async function sync(ev,redraw){
     const expired=e.status===401||/\b401\b/.test(e.message);
     SH.status=e.message==='key'?'Shared check-in is not accepting this passphrase. Ask whoever manages the Sheet.'
       :expired?'Your sign-in has expired'+(n?' · '+n+' check-in'+(n>1?'s':'')+' preserved offline':'')
-      :(navigator.onLine?'Shared check-in: trying again… ('+e.message+')':'No connection')+(n?' · '+n+' check-in'+(n>1?'s':'')+' waiting to send':'');
+      :(navigator.onLine?'Shared check-in: trying again… '+plain(e):'No connection')+(n?' · '+n+' check-in'+(n>1?'s':'')+' waiting to send':'');
   }finally{syncing=false}
   if(redraw)redraw();
 }
@@ -984,10 +1021,12 @@ function hcNormalize(raw,evFallback){
     mailAccount:String((raw&&raw.mailAccount)||''),
     chairEmail:d.chairEmail||(d.email&&d.email.cc)||(raw&&raw.email&&raw.email.cc)||'',
     sentAt:d.sentAt||null,
-    sentBy:d.sentBy||null
+    sentBy:d.sentBy||null,
+    sentTotal:d.sentTotal!=null?Number(d.sentTotal):null,
+    sentNotes:String(d.sentNotes||'')
   };
 }
-let HC_EV='',HC_ALL=null;
+let HC_EV='',HC_ALL=null,HC_DRAFT=null;   // HC_DRAFT: changes not saved yet, kept while looking at another tab
 // Upcoming luncheons first, then the ones that are over (still in the attendee list), newest first.
 function hcSplitEvents(evs,now){
   const isPast=e=>{const t=Date.parse(e.end||e.start||'');return !(t>=now)};
@@ -1021,7 +1060,7 @@ async function showHeadcount(eventId){
       raw=await call('hc-get',HC_EV?{eventId:HC_EV}:undefined);
     }catch(e){
       if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-      legacyNotice='Headcount endpoint unavailable ('+esc(e.message)+'). Showing local data.';
+      legacyNotice='The headcount could not be loaded: '+plain(e)+' Showing what this device has.';
     }
   }else{
     legacyNotice='Legacy GAS-only mode: adjustments calculate and save on this device only. Shared headcount saving, automated Monday nudges, and venue sent tracking require Worker mode (/api/board).';
@@ -1035,6 +1074,14 @@ async function showHeadcount(eventId){
   }
   const st=hcNormalize(raw,fbEvents);
   HC_EV=st.eventId;
+  const d=HC_DRAFT&&HC_DRAFT.eventId===st.eventId?HC_DRAFT:null;
+  if(d&&(legacyNotice||d.revision===st.revision)){
+    Object.assign(st,{adjustments:d.adjustments,notes:d.notes,headcountDueAt:d.headcountDueAt,revision:d.revision,edits:1,kept:true});HC_DRAFT=st;
+    legacyNotice=(legacyNotice?legacyNotice+' ':'')+'Your changes are still here but not saved yet. Click Save adjustments to keep them.';
+  }else if(d){
+    HC_DRAFT=null;
+    legacyNotice='Someone else saved this headcount while you were changing it. This is their version; your unsaved changes were not kept.';
+  }
   renderHeadcount(st,legacyNotice);
 }
 function renderHeadcount(st,notice){
@@ -1043,7 +1090,7 @@ function renderHeadcount(st,notice){
   const btKeys=Object.keys(st.byType||{});
   const dueDisplay=st.headcountDueAt?fmtPacFull(st.headcountDueAt):'Not set';
   shell('Headcount',
-    (notice?'<div class="notice">'+esc(notice)+'</div>':'')
+    (notice?'<div class="notice" id="hc-note">'+esc(notice)+'</div>':'')
     +'<div class="af">'
     +(evOpts?'<select id="hc-ev" aria-label="Event">'+evOpts+'</select>':'<p class="addr">No upcoming events found.</p>')
     +'</div>'
@@ -1099,7 +1146,9 @@ function renderHeadcount(st,notice){
     if(st.sentAt){
       const t=new Date(st.sentAt);
       const tStr=isNaN(t.getTime())?String(st.sentAt):t.toLocaleString('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' PT';
-      sw.innerHTML='<div class="badge-ok">Sent by '+esc(st.sentBy||'Treasurer')+' at '+esc(tStr)+'</div>';
+      const total=st.sentTotal!=null&&st.sentTotal!==calc.total,notes=st.sentTotal!=null&&String(st.notes||'').trim()!==st.sentNotes.trim();
+      sw.innerHTML='<div class="badge-ok">Sent by '+esc(st.sentBy||'Treasurer')+' at '+esc(tStr)+'</div>'
+        +(total||notes?'<div class="notice" style="border-left-color:var(--accent)"><b>Changed since it was sent.</b> '+(total?'The venue was told '+st.sentTotal+'; it is now '+calc.total+'. ':'The venue notes are different now. ')+'Email the venue again, then click Mark Sent to Venue.</div>':'');
     }else{sw.innerHTML=''}
   }
 
@@ -1124,41 +1173,46 @@ function renderHeadcount(st,notice){
   renderAdjRows();
   updateDerived();
 
-  if($('#hc-ev'))$('#hc-ev').onchange=e=>showHeadcount(e.target.value);
-  $('#hc-due').oninput=e=>{st.headcountDueAt=e.target.value?pacInputToIso(e.target.value):'';updateDerived()};
-  $('#hc-notes').oninput=e=>{st.notes=e.target.value;updateDerived()};
+  const edited=()=>{st.edits=(st.edits||0)+1;HC_DRAFT=st};
+  if($('#hc-ev'))$('#hc-ev').onchange=e=>{
+    if(HC_DRAFT&&!confirm('Your headcount changes are not saved. Leave them and switch luncheons?')){e.target.value=st.eventId;return}
+    HC_DRAFT=null;return showHeadcount(e.target.value);
+  };
+  $('#hc-due').oninput=e=>{st.headcountDueAt=e.target.value?pacInputToIso(e.target.value):'';edited();updateDerived()};
+  $('#hc-notes').oninput=e=>{st.notes=e.target.value;edited();updateDerived()};
   $('#hc-adj').oninput=e=>{
     const card=e.target.closest('.adj');if(!card)return;
     const i=+card.dataset.i,f=e.target.dataset.f;
     if(!f||!st.adjustments[i])return;
     st.adjustments[i][f]=f==='count'?Math.max(0,Math.floor(Number(e.target.value)||0)):e.target.value;
     if(f==='email'){st.adjustments[i].deduped=false;st.adjustments[i]._editedEmail=true}
-    updateDerived();
+    edited();updateDerived();
   };
   $('#hc-adj').onclick=e=>{
     const btn=e.target.closest('button[data-rm]');if(!btn)return;
     st.adjustments.splice(+btn.dataset.rm,1);
-    renderAdjRows();updateDerived();
+    edited();renderAdjRows();updateDerived();
   };
   if($('#hc-fill'))$('#hc-fill').onclick=()=>{
     const tb=hcTables(hcCalc(st)),fill=tb.filled?0:tb.fill;   // a second click takes the rounding off
     st.adjustments=st.adjustments.filter(r=>r.id!=='tables');
     if(fill)st.adjustments.push({id:'tables',label:'Open seats to fill tables of 8',count:fill,email:'',dietary:''});
-    renderAdjRows();updateDerived();
+    edited();renderAdjRows();updateDerived();
     const msg=$('#hc-msg');msg.className='small';msg.textContent=(fill?'Rounded to full tables.':'Rounding removed.')+' Click Save adjustments to keep it.';
   };
   $('#hc-add').onclick=()=>{
     st.adjustments.push({id:'custom-'+Date.now(),label:'',count:1,email:'',dietary:''});
-    renderAdjRows();updateDerived();
+    edited();renderAdjRows();updateDerived();
   };
-  $('#hc-save').onclick=async()=>{
-    const msg=$('#hc-msg');
+  // Resolves true once the changes are in the Sheet.
+  async function saveHeadcount(){
+    const msg=$('#hc-msg'),btn=$('#hc-save'),seen=st.edits;
     if(!ACCESS_MODE){
       store('apwa-board-hc-'+st.eventId,JSON.stringify({adjustments:st.adjustments,notes:st.notes,headcountDueAt:st.headcountDueAt}));
       msg.className='small';msg.textContent='Saved locally on this device (shared Sheet save requires Worker mode).';
-      return;
+      HC_DRAFT=null;return true;
     }
-    msg.className='small';msg.textContent='Saving…';
+    btn.disabled=true;msg.className='small';msg.textContent='Saving…';
     try{
       const payload={
         eventId:st.eventId,eventName:st.eventName,eventDate:st.eventDate,
@@ -1170,14 +1224,23 @@ function renderHeadcount(st,notice){
       if(!res.ok)throw new Error(res.error||'Save failed');
       const next=hcNormalize(res,st.events);
       st.revision=next.revision||(st.revision+1);
-      if(res.adjustments||res.headcount&&res.headcount.adjustments)st.adjustments=next.adjustments;
+      const typed=st.edits!==seen;   // changed while it was saving: keep what is on the screen
+      if(!typed){
+        st.edits=0;HC_DRAFT=null;
+        if(st.kept){st.kept=false;$('#hc-note').style.display='none'}
+      }
+      if(!typed&&(res.adjustments||res.headcount&&res.headcount.adjustments))st.adjustments=next.adjustments;
       if(res.paidSeats!=null||res.headcount&&res.headcount.paidSeats!=null)st.paidSeats=next.paidSeats;
-      renderAdjRows();updateDerived();
-      msg.className='small';msg.textContent='Saved to Headcount sheet (rev '+st.revision+').';
+      if(!typed)renderAdjRows();
+      updateDerived();
+      msg.className='small';msg.textContent='Saved to Headcount sheet (rev '+st.revision+').'+(typed?' You made another change since; save again.':'');
+      return !typed;
     }catch(e){
-      msg.className='small err';msg.textContent='Could not save: '+e.message;
-    }
-  };
+      msg.className='small err';msg.textContent='Could not save: '+plain(e);
+      return false;
+    }finally{btn.disabled=false}
+  }
+  $('#hc-save').onclick=saveHeadcount;
   $('#hc-copy').onclick=async()=>{
     const ok=await copyText(hcEmailText(st,hcCalc(st),true));
     const am=$('#hc-act-msg');
@@ -1189,24 +1252,27 @@ function renderHeadcount(st,notice){
     else if(res&&res.headcount&&res.headcount.revision!=null)st.revision=Number(res.headcount.revision);
     st.sentAt=(res&&(res.sentAt||(res.headcount&&res.headcount.sentAt)))||new Date().toISOString();
     st.sentBy=(res&&(res.sentBy||(res.headcount&&res.headcount.sentBy)))||'Treasurer';
+    st.sentTotal=hcCalc(st).total;st.sentNotes=String(st.notes||'');
     updateDerived();
     const am=$('#hc-act-msg');
     am.className='small';am.textContent=msgText;
   }
   $('#hc-sent').onclick=async()=>{
-    const am=$('#hc-act-msg');
+    const am=$('#hc-act-msg'),btn=$('#hc-sent');
     if(!ACCESS_MODE){
       am.className='small';am.textContent='Mark Sent to Venue requires Worker mode (/api/board).';
       return;
     }
-    am.className='small';am.textContent='Recording sent status…';
+    btn.disabled=true;am.className='small';am.textContent='Recording sent status…';
     try{
-      const res=await call('hc-sent',{eventId:st.eventId,expectedRevision:st.revision,revision:st.revision});
+      // What was sent is what is on the screen, so that is saved first.
+      if(st.edits&&!await saveHeadcount()){am.className='small err';am.textContent='Not marked sent: your changes are not saved. See the message under Save adjustments.';return}
+      const res=await call('hc-sent',{eventId:st.eventId,expectedRevision:st.revision,revision:st.revision,sentTotal:hcCalc(st).total});
       if(!res.ok)throw new Error(res.error||'Failed');
       applySent(res,'Marked sent — 4:30 PM PT safety nudge disarmed.');
     }catch(e){
-      am.className='small err';am.textContent='Could not mark sent: '+e.message;
-    }
+      am.className='small err';am.textContent='Could not mark sent: '+plain(e);
+    }finally{btn.disabled=false}
   };
 }
 
@@ -1251,7 +1317,7 @@ async function showPromo(){
     try{data=await call('promo-get')}
     catch(e){
       if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-      errMsg=e.message;
+      errMsg=plain(e);
     }
   }
   if(!data){
@@ -1262,7 +1328,7 @@ async function showPromo(){
   }
   const cards=promoCards(data);
   if(!cards.length){
-    shell('Promo','<p class="addr">'+(errMsg?'Could not load promo cards ('+esc(errMsg)+').':'No social promo cards generated yet. They appear after the next luncheon or jobs build.')+'</p>');
+    shell('Promo','<p class="addr">'+(errMsg?'Could not load promo cards: '+esc(errMsg):'No social promo cards generated yet. They appear after the next luncheon or jobs build.')+'</p>');
     return;
   }
   let li=await liLoad;
@@ -1352,6 +1418,7 @@ const EMAIL_AUDIENCES=[
 const emailOpen=a=>a==='board'||a==='test';   // no member addresses to keep private: may use To and RSVP
 const EMAIL_GMAIL_LIMIT=500,EMAIL_WARN_AT=450;   // a regular Gmail account, per day
 let EM=null;
+const EM_DRAFT='apwa-board-email';   // removed on Sign out with the other board copies
 const emailExtras=()=>({newsHtml:'',photos:[],ypPastHtml:'',ypNextHtml:''});   // the newsletter's optional sections
 const EMAIL_MAX_PHOTOS=4;
 const EMAIL_MAX_MB=10;
@@ -1377,10 +1444,18 @@ function initEmailState(){
     msgs:[],msgName:'',
     preview:null,
     saved:false,
+    typed:false,   // something is written that is not saved anywhere
     busy:false,
     eventsLoaded:false,
     events:[]
   };
+  try{
+    const d=JSON.parse(stored(EM_DRAFT)||'null');
+    if(d&&Date.now()-d.at<14*86400000){
+      Object.assign(EM.nl,d.nl);Object.assign(EM.ann,d.ann);Object.assign(EM.cal,d.cal);
+      Object.assign(EM,{mode:d.mode,sendTo:d.sendTo,typed:true,restored:true});
+    }else if(d)store(EM_DRAFT,null);
+  }catch(_){}
   return EM;
 }
 const EMAIL_REMINDERS=[['0','At the start'],['15','15 minutes before'],['30','30 minutes before'],['60','1 hour before'],['120','2 hours before'],['1440','1 day before'],['2880','2 days before'],['10080','1 week before']];
@@ -1515,6 +1590,7 @@ function renderEmail(em){
   );
 
   const cur=()=>em.mode==='newsletter'?em.nl:em.ann;
+  const hasText=()=>[em.nl.noteHtml,em.nl.newsHtml,em.nl.ypPastHtml,em.nl.ypNextHtml,em.ann.html].some(h=>!emailBlankText(h));
   function updateEmailGates(){
     const hasPrev=Boolean(em.preview);
     const cnt=hasPrev?em.preview.count:0;
@@ -1535,7 +1611,10 @@ function renderEmail(em){
     const f=fr.cloneNode(false);f.srcdoc=em.preview.html;fr.replaceWith(f);
     const pm=$('#em-prev-msg');pm.className='small';pm.textContent=em.preview.note;
   }
-  function resetPreview(){
+  // Every change comes through here. What was typed is kept on this device in case the page closes (not pictures or attachments).
+  function resetPreview(typed){
+    em.typed=typed!==false&&hasText();
+    store(EM_DRAFT,em.typed?JSON.stringify({at:Date.now(),mode:em.mode,nl:Object.assign({},em.nl,{photos:[]}),ann:em.ann,cal:em.cal,sendTo:em.sendTo}):null);
     em.preview=null;
     em.saved=false;
     const fr=$('#em-frame');if(fr)fr.srcdoc='';
@@ -1709,8 +1788,8 @@ function renderEmail(em){
       try{
         const r=await call('email-look-save',{signature:k.signature||'',headshot:k.headshot||null,penned:k.penned||null});
         if(!r.ok)throw new Error(r.error||'not saved');
-        em.look=r;renderLook();resetPreview();lookNote('Saved. A preview can take a minute to show the change.');
-      }catch(e){b.disabled=false;lookNote('Could not save: '+e.message,true)}
+        em.look=r;renderLook();resetPreview(em.typed);lookNote('Saved. A preview can take a minute to show the change.');
+      }catch(e){b.disabled=false;lookNote('Could not save: '+plain(e),true)}
     };
   }
   $('#em-look-box').onclick=e=>{const p=e.target.dataset&&e.target.dataset.lookRm;if(!p)return;em.look[p]=null;renderLook();lookNote('Not saved yet.')};
@@ -1722,7 +1801,7 @@ function renderEmail(em){
       const r=await call('email-look');
       if(!r.ok)throw new Error(r.error||'not read');
       em.look=r;renderLook();lookNote('');
-    }catch(e){lookNote('Could not load them: '+e.message+'. Close and open this to try again.',true)}
+    }catch(e){lookNote('Could not load them: '+plain(e)+' Then close and open this again.',true)}
     em.lookBusy=false;
   };
 
@@ -1738,8 +1817,9 @@ function renderEmail(em){
       const res=await call('email-saved',Object.assign({name},body));
       if(!res.ok)throw new Error(res.error||'not saved');
       em.msgs=res.messages||[];em.msgName=body.remove?'':res.name;
+      if(!body.remove){em.typed=false;store(EM_DRAFT,null)}
       renderMsgs();msgNote(done);
-    }catch(e){msgNote('Could not save the change: '+e.message,true)}
+    }catch(e){msgNote('Could not save the change: '+plain(e),true)}
   }
   const msgData=()=>({mode:em.mode,fields:Object.assign({},cur()),cal:Object.assign({},em.cal),sendTo:em.sendTo});
   $('#em-msg-save').onclick=()=>em.msgName&&changeMsg(em.msgName,{data:msgData()},'Saved.');
@@ -1758,10 +1838,13 @@ function renderEmail(em){
     Object.assign(em.cal,emailCalBlank(),d.cal||{});
     if(d.cal&&!d.cal.reminders&&d.cal.reminder!=null)em.cal.reminders=d.cal.reminder===''?[]:[d.cal.reminder];   // saved when only one could be chosen
     em.sendTo=d.sendTo==='to'?'to':'bcc';
-    renderEmailFields();renderCal();resetPreview();
+    renderEmailFields();renderCal();resetPreview(false);
     msgNote(['Loaded.'].concat(em.cal.on?['Check the calendar event\'s date.']:[],notes||[]).join(' '));
   }
+  // Loading a message replaces the text on the page.
+  const mayReplace=()=>!em.typed||confirm('Replace the message you are writing? What you typed is not saved.');
   $('#em-msgs').onchange=()=>{
+    if($('#em-msgs').value&&!mayReplace()){renderMsgs();return}
     const m=em.msgs.find(x=>x.name===$('#em-msgs').value);
     em.msgName=m?m.name:'';
     if(m)loadMsg(m.data||{});else msgNote('');
@@ -1777,12 +1860,13 @@ function renderEmail(em){
       lst=r.files||[];
       $('#em-lst-pick').innerHTML='<option value="">'+(lst.length?'Choose a message to import…':'No messages in the folder')+'</option>'+lst.map((f,i)=>'<option value="'+i+'">'+esc(f.name)+'</option>').join('');
       $('#em-lst-wrap').style.display='block';msgNote('');
-    }catch(e){msgNote('Could not read the List Sender messages: '+e.message,true)}
+    }catch(e){msgNote('Could not read the List Sender messages: '+plain(e),true)}
     b.disabled=false;
   };
   $('#em-lst-pick').onchange=()=>{
     const v=$('#em-lst-pick').value,f=v===''?null:lst[Number(v)];
     if(!f)return;
+    if(!mayReplace()){$('#em-lst-pick').value='';return}
     em.msgName='';
     loadMsg(f.data,(f.notes||[]).concat('Choose Save as… to keep it here.'));
     renderMsgs();
@@ -1792,8 +1876,8 @@ function renderEmail(em){
     call('email-saved-list').then(r=>{if(!r.ok)throw 0;em.msgs=r.messages||[];renderMsgs()}).catch(()=>{em.msgsLoaded=false;msgNote('Could not load the saved messages. Reload the page to try again.',true)});
   }
 
-  $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();renderBoardOnly();resetPreview()};
-  $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();renderBoardOnly();resetPreview()};
+  $('#em-mode-nl').onclick=()=>{if(em.mode==='newsletter')return;em.mode='newsletter';renderEmailFields();renderBoardOnly();resetPreview(em.typed)};
+  $('#em-mode-ann').onclick=()=>{if(em.mode==='adhoc')return;em.mode='adhoc';renderEmailFields();renderBoardOnly();resetPreview(em.typed)};
   $('#em-preview').onclick=async()=>{
     const c=cur(),pm=$('#em-prev-msg');
     if(!String(c.subject||'').trim()){pm.className='small err';pm.textContent='Enter a subject before previewing.';return}
@@ -1812,7 +1896,7 @@ function renderEmail(em){
       em.preview={count,html,note:[count?'Preview ready.':'No recipients match this audience.'].concat(res.notes||[]).join(' ')};
     }catch(e){
       em.preview=null;
-      pm.className='small err';pm.textContent='Could not preview: '+e.message;
+      pm.className='small err';pm.textContent='Could not preview: '+plain(e);
     }finally{
       em.busy=false;updateEmailGates();drawPreview();
     }
@@ -1827,7 +1911,7 @@ function renderEmail(em){
       if(!res.ok)throw new Error(res.error||'Test send failed');
       tm.className='badge-ok';tm.textContent='Test email sent'+(res.to?' to '+res.to:'')+'.';
     }catch(e){
-      tm.className='small err';tm.textContent='Could not send test: '+e.message;
+      tm.className='small err';tm.textContent='Could not send test: '+plain(e);
     }finally{
       em.busy=false;updateEmailGates();
     }
@@ -1840,13 +1924,14 @@ function renderEmail(em){
     try{
       const res=await call('email-draft',Object.assign(emailPayload(em),withFiles(),{expectedCount:em.preview.count}));
       if(!res.ok)throw new Error(res.error||'Draft not saved');
+      em.typed=false;store(EM_DRAFT,null);
       em.saved=true;   // a change or a new preview allows another one
       const n=Number(res.count)||0;
       const url='https://mail.google.com/mail/?'+(res.gmailAccount?'authuser='+encodeURIComponent(res.gmailAccount):'')+'#drafts'+(/^[a-z0-9]+$/i.test(res.threadId||'')?'/'+res.threadId:'');
       sm.className='small';
       sm.innerHTML='<b>Draft saved with '+n+' recipient'+(n===1?'':'s')+' '+(res.line==='to'?'on To':'in Bcc')+'.</b> <a href="'+esc(url)+'" target="_blank" rel="noopener">Open it in Gmail</a>, check it, then click Send.'+(res.notes&&res.notes.length?' '+esc(res.notes.join(' ')):'');
     }catch(e){
-      sm.className='small err';sm.textContent='Could not save the draft: '+e.message;
+      sm.className='small err';sm.textContent='Could not save the draft: '+plain(e);
     }finally{
       em.busy=false;updateEmailGates();
     }
@@ -1856,6 +1941,7 @@ function renderEmail(em){
   renderCal();
   renderFiles();
   renderMsgs();
+  if(em.restored){em.restored=false;msgNote('This is what you were writing before the page closed. Pictures and attachments need to be added again.')}
   updateEmailGates();drawPreview();   // still there after a look at another tab
 }
 async function showEmail(){
@@ -1951,7 +2037,14 @@ function spkNormalize(raw,fbEvents){
   const events=(Array.isArray(d.events)&&d.events.length?d.events:(Array.isArray(d.luncheons)&&d.luncheons.length?d.luncheons:fbEvents))||[];
   return {speakers,statuses,events,gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off'),squareTemplate:String(d.squareTemplate||'')};
 }
+let SPK_TYPED={};   // notes and descriptions typed but not saved yet, by speaker; kept while the list is redrawn or read again
+const spkTyped=(sp,k,v)=>{const t=SPK_TYPED[sp.id]=SPK_TYPED[sp.id]||{};if(v===undefined){delete t[k];if(!Object.keys(t).length)delete SPK_TYPED[sp.id]}else t[k]=v};
 function renderSpeakers(spk){
+  spk.speakers.forEach(sp=>{
+    const t=SPK_TYPED[sp.id]||{};
+    if(t.description!=null)Object.assign(sp,{description:t.description,_descOpen:true});
+    if(t.link)sp._link=t.link;
+  });
   shell('Speakers',
     '<div class="tiles" id="spk-tiles"></div>'
     +'<div class="af"><input type="search" id="spk-q" placeholder="Search speaker, organization, topic, status" aria-label="Search speakers"></div>'
@@ -2008,73 +2101,84 @@ function renderSpeakers(spk){
         +'<select class="spk-ev" id="spk-ev-'+si+'" data-si="'+si+'">'+evOpts+'</select>'
         +'<label class="chk"><input type="checkbox" class="spk-hs" id="spk-hs-'+si+'" data-si="'+si+'"'+(sp.headshotApproved?' checked':'')+'> Headshot approved for public /speak/ &amp; promos</label>'
         +'<label class="small" for="spk-notes-'+si+'">Notes</label>'
-        +'<textarea class="spk-notes" id="spk-notes-'+si+'" data-si="'+si+'" rows="2" placeholder="Reviewer notes, schedule details...">'+esc(sp.notes)+'</textarea>'
+        +'<textarea class="spk-notes" id="spk-notes-'+si+'" data-si="'+si+'" rows="2" placeholder="Reviewer notes, schedule details...">'+esc((SPK_TYPED[sp.id]||{}).notes!=null?SPK_TYPED[sp.id].notes:sp.notes)+'</textarea>'
         +'</div>'
         +'<div class="b" style="flex-wrap:wrap">'
         +'<button type="button" class="act" data-spk-save="'+si+'" id="spk-save-'+si+'">Save notes</button>'
         +(booked&&inSquare?'<button type="button" class="act" data-spk-ics="'+si+'" id="spk-ics-'+si+'">Calendar invite</button>':'')
         +'</div>'
         +descHtml
-        +'<div class="mt" id="spk-msg-'+si+'">'+(sp.received?'Received '+esc(day(sp.received)):'')+'</div>'
+        +'<div class="mt" id="spk-msg-'+si+'">'+(SPK_TYPED[sp.id]?'Not saved yet':sp.received?'Received '+esc(day(sp.received)):'')+'</div>'
         +'</div>';
     }).join('')||'<p class="addr">No speaker proposals match.</p>';
 
-    async function saveSpeaker(si,redrawAfter){
+    // was: the values before this change. If the save fails, the page goes back to them.
+    async function saveSpeaker(si,redrawAfter,was){
       const sp=spk.speakers[si];if(!sp)return;
-      const m=document.getElementById('spk-msg-'+si);
-      if(m){m.className='small';m.textContent='Saving…'}
+      const say=(text,bad)=>{const m=document.getElementById('spk-msg-'+si);if(m){m.className='small'+(bad?' err':'');m.textContent=text}};
+      const lockRow=on=>['spk-st-','spk-ev-','spk-hs-','spk-save-'].forEach(k=>{const el=document.getElementById(k+si);if(el)el.disabled=on});
+      lockRow(true);say('Saving…');
       try{
         const ev=sp.eventId?(spk.events||[]).find(e=>e.id===sp.eventId):null;
         const eventName=sp.eventId?String((ev&&ev.name)||sp.eventName||''):'';
         const res=await call('speakers-status',{id:sp.id,speakerId:sp.id,status:sp.status,eventId:sp.eventId,luncheonId:sp.eventId,eventName,headshotApproved:sp.headshotApproved,notes:sp.notes});
         if(!res.ok)throw new Error(res.error||'Save failed');
-        if(m){m.className='small';m.textContent='Saved'}
+        if('notes' in was)spkTyped(sp,'notes');
         if(res.reply){sp.reply=res.reply;const ml=document.getElementById('spk-mail-'+si);if(ml&&sp.email)ml.href=spkMailto(sp)}
         drawTiles();
         if(redrawAfter)drawList();
+        say('Saved');
       }catch(e){
-        if(m){m.className='small err';m.textContent='Could not save: '+e.message}
+        Object.assign(sp,was);
+        drawList();
+        say('notes' in was?'Could not save the notes: '+plain(e):'Could not save, so the change was undone: '+plain(e),true);
       }
+      lockRow(false);
     }
     document.querySelectorAll('select.spk-st').forEach(sel=>sel.onchange=()=>{
       const si=+sel.dataset.si,sp=spk.speakers[si];if(!sp)return;
+      const was={status:sp.status};
       sp.status=sel.value;sel.dataset.s=sel.value;
-      return saveSpeaker(si,true);
+      return saveSpeaker(si,true,was);
     });
     document.querySelectorAll('select.spk-ev').forEach(sel=>sel.onchange=()=>{
       const si=+sel.dataset.si,sp=spk.speakers[si];if(!sp)return;
+      const was={eventId:sp.eventId,eventName:sp.eventName};
       sp.eventId=sel.value;
       const ev=sp.eventId?(spk.events||[]).find(e=>e.id===sp.eventId):null;
       const selOpt=(sel.selectedOptions&&sel.selectedOptions[0])||(sel.options&&sel.selectedIndex>=0&&sel.options[sel.selectedIndex]);
       const month=SP_MONTHS.find(x=>x.id===sp.eventId);
       const optText=month?month.name:!ev&&sp.eventId&&selOpt?selOpt.text:'';
       sp.eventName=sp.eventId?String((ev&&ev.name)||optText||''):'';
-      return saveSpeaker(si,true);
+      return saveSpeaker(si,true,was);
     });
     document.querySelectorAll('input.spk-hs').forEach(chk=>chk.onchange=()=>{
       const si=+chk.dataset.si,sp=spk.speakers[si];if(!sp)return;
+      const was={headshotApproved:sp.headshotApproved};
       sp.headshotApproved=Boolean(chk.checked);
-      return saveSpeaker(si,false);
+      return saveSpeaker(si,false,was);
     });
     document.querySelectorAll('button[data-spk-save]').forEach(btn=>btn.onclick=()=>{
       const si=+btn.dataset.spkSave,sp=spk.speakers[si],ta=document.getElementById('spk-notes-'+si);
       if(!sp)return;
+      const was={notes:sp.notes};
       if(ta)sp.notes=ta.value;
-      return saveSpeaker(si,false);
+      return saveSpeaker(si,false,was);
     });
+    document.querySelectorAll('textarea.spk-notes').forEach(ta=>ta.oninput=()=>{const sp=spk.speakers[+ta.dataset.si];if(sp)spkTyped(sp,'notes',ta.value===sp.notes?undefined:ta.value)});
     // The edited text is kept on the speaker, so redrawing the list does not lose it.
-    document.querySelectorAll('textarea.spk-desc').forEach(ta=>ta.oninput=()=>{const sp=spk.speakers[+ta.dataset.si];if(sp){sp.description=ta.value;sp._descOpen=true}});
+    document.querySelectorAll('textarea.spk-desc').forEach(ta=>ta.oninput=()=>{const sp=spk.speakers[+ta.dataset.si];if(sp){sp.description=ta.value;sp._descOpen=true;spkTyped(sp,'description',ta.value)}});
     const descNote=(si,text,bad)=>{const n=document.getElementById('spk-dmsg-'+si);if(n){n.className='small'+(bad?' err':'');n.textContent=text}};
     async function saveDescription(si){
       const sp=spk.speakers[si],res=await call('speakers-description',{speakerId:sp.id,description:sp.description});
       if(!res.ok)throw new Error(res.error||'Save failed');
-      sp.description=String(res.description||'');
+      sp.description=String(res.description||'');spkTyped(sp,'description');
       const ta=document.getElementById('spk-desc-'+si);if(ta)ta.value=sp.description;
     }
     document.querySelectorAll('button[data-spk-desc-save]').forEach(btn=>btn.onclick=async()=>{
       const si=+btn.dataset.spkDescSave;if(!spk.speakers[si])return;
       btn.disabled=true;descNote(si,'Saving…');
-      try{await saveDescription(si);descNote(si,'Description saved.')}catch(e){descNote(si,'Could not save: '+e.message,true)}
+      try{await saveDescription(si);descNote(si,'Description saved.')}catch(e){descNote(si,'Could not save: '+plain(e),true)}
       btn.disabled=false;
     });
     document.querySelectorAll('button[data-spk-desc-copy]').forEach(btn=>btn.onclick=async()=>{
@@ -2109,10 +2213,10 @@ function renderSpeakers(spk){
             const r=await call('speakers-square',Object.assign({},req,{version:p.version},withHs?{headshot:true}:{}));
             if(!r.ok)throw new Error(r.error||'Send failed');
             descNote(si,'Sent. Square now has this description'+(withHs?' and headshot':'')+(linkEl?'. Make the event visible in Square when it is ready; the website lists it within about an hour.':'; the website picks it up within about an hour.'));
-          }catch(e){descNote(si,'Not confirmed: '+e.message,true)}
+          }catch(e){descNote(si,'Not confirmed: '+plain(e),true)}
           close();
         };
-      }catch(e){descNote(si,e.message,true);btn.disabled=false}
+      }catch(e){descNote(si,'That did not work: '+plain(e),true);btn.disabled=false}
     });
     document.querySelectorAll('button[data-spk-ics]').forEach(btn=>btn.onclick=()=>{
       const si=+btn.dataset.spkIcs,sp=spk.speakers[si];if(!sp)return;
@@ -2142,11 +2246,12 @@ async function showSpeakers(){
       call('speakers-list'),
       loadHeadcountFallbackEvents().catch(()=>[])
     ]);
+    if(spRes.ok===false)throw new Error(spRes.error||'read');
     SPK=spkNormalize(spRes,fbEvents);
     renderSpeakers(SPK);
   }catch(e){
     if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-    shell('Speakers','<p class="err">Could not load speakers ('+esc(e.message)+').</p>');
+    shell('Speakers','<p class="err">Could not load the speakers: '+esc(plain(e))+'</p>');
   }
 }
 
@@ -2224,7 +2329,7 @@ function certHtml(st){
   }else out+=said;
   return out+'<div class="b"><button class="act" data-do="reload"'+off+'>Reload the list</button></div>';
 }
-const certErr=e=>e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':/^(TypeError|SyntaxError)$/.test(e.name)?'No answer from the server. Check your connection and reload the list.':e.message;
+const certErr=e=>e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':/^(TypeError|SyntaxError)$/.test(e.name)?'No answer from the server. Check your connection and reload the list.':plain(e);
 const certForget=(st,prefix)=>Object.keys(st.typed).forEach(k=>{if(k.startsWith(prefix))delete st.typed[k]});
 // One request. Every answer carries the whole list again.
 async function certAsk(st,fields){
@@ -2359,7 +2464,7 @@ async function agendaDo(st,what){
     }
   }catch(e){
     if(e.message==='key')return;
-    st.err=e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'That did not work: '+e.message;
+    st.err=e.status===401?'Your sign-in has expired. Sign in again at the top of the page.':'That did not work: '+plain(e);
   }finally{st.busy=''}
   agendaDraw(st);
 }
@@ -2632,7 +2737,7 @@ function renderStats(data,notice){
     }catch(e){
       btn.disabled=false;
       if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-      if(msg){msg.className='small err';msg.textContent='Could not refresh stats: '+e.message}
+      if(msg){msg.className='small err';msg.textContent='Could not refresh stats: '+plain(e)}
     }
   };
   $('#st-print').onclick=()=>{
@@ -2668,9 +2773,11 @@ async function showStats(fy){
     renderStats(res,'');
   }catch(e){
     if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-    shell('Stats','<p class="err">Could not load stats ('+esc(e.message)+').</p>');
+    shell('Stats','<p class="err">Could not load the stats: '+esc(plain(e))+'</p>');
   }
 }
+// Leaving or reloading with unsaved headcount or speaker text asks first. The email being written is kept on the device.
+addEventListener('beforeunload',e=>{if(HC_DRAFT||Object.keys(SPK_TYPED).length){e.preventDefault();e.returnValue=''}});
 // Back on the page after minutes away (another tab, a locked phone): get the current lists.
 if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&SP&&FB&&(TAB==='sponsors'||TAB==='feedback'))refreshIfOld()});
 addEventListener('hashchange',()=>{const t=tabOf(location.hash);if(t===TAB)return;TAB=t;if(KEY||ACCESS_MODE)show()});

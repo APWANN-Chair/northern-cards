@@ -99,7 +99,7 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Treasurer review & send (`/board/#headcount`):**
   1. Review live Square seats (by ticket type) and edit **Comps & Adjustments** (speakers, sponsor comps, board/guests, walk-in buffer; comp emails matching a paid Square order are automatically flagged and excluded so they are not double-counted), Venue/AV Notes, or `Headcount Due At`, then click **Save adjustments**.
   2. Click **Open Venue Email (Treasurer)** for a concise `mailto:` link (< 1800 chars, pre-filled `To:` `VENUE_EMAIL`, `Cc:` Chair) or **Copy Full Email** for the complete itemized dietary list and AV notes.
-  3. Click **Mark Sent to Venue** once sent. This records `Sent by <email> at <time>` on the authoritative `Headcount` Sheet row and immediately disarms the 4:30 PM safety nudge.
+  3. Click **Mark Sent to Venue** once sent. This records `Sent by <email> at <time>` on the authoritative `Headcount` Sheet row and immediately disarms the 4:30 PM safety nudge. Unsaved changes are saved first. If the total or the venue notes change afterwards, the page says so and the 4:30 PM reminder goes out again.
 - **4:30 PM PT safety nudge:** Thirty minutes before the 5:00 PM PT deadline, the Worker checks `sentAt` on the `Headcount` tab. If `sentAt` is still empty, it sends a short reminder to the Treasurer (CC Chair); if already marked sent, it stays silent.
 
 ### Social cards and LinkedIn (`/board/#promo`)

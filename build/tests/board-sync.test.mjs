@@ -16,23 +16,27 @@ function load(fetchImpl, now = { t: Date.parse('2027-01-21T19:30:00Z') }) {
   const saved = new Map();
   const docOn = {};
   const timers = [];
+  const picks = {};
+  const asked = [];
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { sync, showAttendees, setATT: x => { ATT = x; }, getATT: () => ATT, getSH: () => SH, setTab: t => { TAB = t; }, boardTab, call };');
+    .replace('/*SPONSOR_MONTHS*/[]', JSON.stringify([{ id: 'EVB', name: 'February Luncheon', end: '2027-02-18T21:00:00Z' }, { id: 'EVA', name: 'January Luncheon', end: '2027-01-21T21:00:00Z' }]))
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { sync, showAttendees, setATT: x => { ATT = x; }, getATT: () => ATT, getSH: () => SH, setTab: t => { TAB = t; }, boardTab, call, plain, spGroupOrder, showHeadcount, renderSpeakers, spkNormalize, initEmailState, draft: () => HC_DRAFT };');
   const ctx = vm.createContext({
     location: { hostname: 'apwann.org', hash: '', protocol: 'https:', assign() {}, reload() {} },
     history: { replaceState() {} },
-    document: { querySelector: get, getElementById: (id) => get('#' + id), querySelectorAll: () => [], visibilityState: 'visible', addEventListener(t, f) { docOn[t] = f; } },
+    document: { querySelector: get, getElementById: (id) => get('#' + id), querySelectorAll: (s) => picks[s] || [], visibilityState: 'visible', addEventListener(t, f) { docOn[t] = f; } },
     navigator: { onLine: true },
     localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k), length: 0 },
     crypto: globalThis.crypto, TextEncoder, TextDecoder, URL, encodeURIComponent,
     fetch: fetchImpl,
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [now.t])); } static now() { return now.t; } },
+    confirm: (q) => { asked.push(q); return false; },
     addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout,
     setInterval: (f) => { timers.push(f); return timers.length; }, clearInterval() {},
   });
   vm.runInContext(js, ctx);
-  return { ...ctx.__test, get, saved, docOn, now };
+  return { ...ctx.__test, get, saved, pick: (p) => Object.assign(picks, p), docOn, asked, now };
 }
 const answer = (body, savedCopy = false) => ({ ok: true, status: 200, redirected: false, headers: { get: (h) => (h === 'X-Saved-Copy' && savedCopy ? '1' : null) }, async json() { return body; }, async text() { return JSON.stringify(body); } });
 const row = (id, name) => ({ id, name, qty: 1, type: 'Lunch', created: '2027-01-0' + id.slice(1) + 'T00:00:00Z' });
@@ -129,4 +133,98 @@ test('an expired sign-in is recognised and offers Sign in again; a removed offic
   next = answer({ ok: true });
   await b.call('sp-board');
   assert.equal(n.hidden, true);
+});
+
+const hcServer = (over = {}) => {
+  const hc = { ok: true, eventId: 'EV1', eventName: 'January Luncheon', eventDate: '2027-01-21', revision: 1, paidSeats: 3, adjustments: [{ id: 'speakers', label: 'Speakers', count: 1 }], notes: 'Podium', sentAt: null, sentTotal: null };
+  const posts = [];
+  const fetchImpl = async (url, init) => {
+    if (!init?.body) return answer(/headcount/.test(url) ? { ...hc } : { ok: true, events: [luncheon([])], checks: {} });
+    const body = JSON.parse(init.body);
+    posts.push([url, body]);
+    if (over.save && url.endsWith('/headcount')) return answer(over.save);
+    hc.revision++;
+    if (url.endsWith('/headcount')) Object.assign(hc, { notes: body.notes, adjustments: body.adjustments });
+    else Object.assign(hc, { sentAt: '2027-01-18T20:00:00Z', sentBy: 't@example.test', sentTotal: body.sentTotal, sentNotes: hc.notes });
+    return answer({ ok: true, revision: hc.revision, sentAt: hc.sentAt, sentBy: hc.sentBy });
+  };
+  return { hc, posts, fetchImpl };
+};
+
+test('Headcount: typing survives another tab, Mark Sent saves first, and a later change is pointed out', async () => {
+  const s = hcServer();
+  const b = load(s.fetchImpl);
+  await b.showHeadcount('EV1');
+  b.get('#hc-notes').oninput({ target: { value: 'Podium and mic' } });
+  await b.showHeadcount();
+  assert.match(b.get('#v').innerHTML, /not saved yet[\s\S]*Podium and mic/);
+  b.get('#hc-ev').onchange({ target: { value: 'EV2' } });
+  assert.match(b.asked[0], /not saved/);
+  await b.get('#hc-sent').onclick();
+  assert.deepEqual(s.posts.map(([u, p]) => [u, p.notes, p.sentTotal]), [['/api/board/headcount', 'Podium and mic', undefined], ['/api/board/headcount/sent', undefined, 4]]);
+  assert.equal(b.draft(), null);
+  assert.doesNotMatch(b.get('#hc-sent-wrap').innerHTML, /Changed since/);
+  b.get('#hc-add').onclick();
+  assert.match(b.get('#hc-sent-wrap').innerHTML, /Changed since it was sent[\s\S]*told 4; it is now 5/);
+});
+
+test('Headcount: nothing is marked sent when the save fails, and the reason is in plain words', async () => {
+  const s = hcServer({ save: { ok: false, error: 'conflict' } });
+  const b = load(s.fetchImpl);
+  await b.showHeadcount('EV1');
+  b.get('#hc-notes').oninput({ target: { value: 'New' } });
+  await b.get('#hc-sent').onclick();
+  assert.equal(s.posts.length, 1);
+  assert.match(b.get('#hc-act-msg').textContent, /Not marked sent/);
+  assert.match(b.get('#hc-msg').textContent, /someone else saved this after you opened it/);
+  assert.equal(b.get('#hc-save').disabled, false);
+  assert.equal(b.draft().notes, 'New', 'the typing is still there');
+});
+
+test('error codes become sentences; the server\'s own sentences stay', () => {
+  const b = load(async () => answer({ ok: true }));
+  assert.match(b.plain(new Error('missing')), /no longer in the Google Sheet/);
+  assert.match(b.plain(new Error('square_unconfigured')), /Square is not connected/);
+  assert.equal(b.plain(new Error('Google Sheets could not be read.')), 'Google Sheets could not be read.');
+  assert.match(b.plain(Object.assign(new Error('x'), { name: 'TypeError' })), /no answer from the server/);
+  assert.match(b.plain(new Error('some_new_code')), /something went wrong \(some_new_code\)/);
+});
+
+test('Sponsors: soonest luncheon first, then no luncheon, then past ones', () => {
+  const b = load(async () => answer({ ok: true }));
+  const g = (luncheonName, eventId) => [{ luncheon: luncheonName, eventId }];
+  const groups = { 'December 2026 luncheon': g('December 2026 luncheon', 'm202612'), 'Any luncheon / not sure yet': g('', ''), 'February Luncheon': g('February Luncheon', 'EVB'), 'March 2027 luncheon': g('March 2027 luncheon', 'm202703'), 'January Luncheon': g('January Luncheon', 'EVA'), 'November 2026 Luncheon (Thu, Nov 19)': g('x', 'OLD') };
+  assert.deepEqual([...b.spGroupOrder(groups, Date.parse('2027-01-10T00:00:00Z'))], ['January Luncheon', 'February Luncheon', 'March 2027 luncheon', 'Any luncheon / not sure yet', 'December 2026 luncheon', 'November 2026 Luncheon (Thu, Nov 19)']);
+});
+
+test('a message being written comes back after the page was closed; an old one does not', () => {
+  const b = load(async () => answer({ ok: true }));
+  b.saved.set('apwa-board-email', JSON.stringify({ at: b.now.t - 1000, mode: 'adhoc', nl: {}, ann: { html: '<p>Hi</p>' }, cal: {}, sendTo: 'bcc' }));
+  const em = b.initEmailState();
+  assert.deepEqual([em.mode, em.ann.html, em.typed], ['adhoc', '<p>Hi</p>', true]);
+  const old = load(async () => answer({ ok: true }));
+  old.saved.set('apwa-board-email', JSON.stringify({ at: old.now.t - 15 * 86400000, mode: 'adhoc', ann: { html: 'x' } }));
+  assert.equal(old.initEmailState().mode, 'newsletter');
+  assert.equal(old.saved.get('apwa-board-email') ?? null, null);
+});
+
+test('Speakers: a change that could not be saved goes back, and typed notes stay', async () => {
+  let ok = false;
+  const b = load(async () => answer(ok ? { ok: true } : { ok: false, error: 'missing' }));
+  const list = b.get('#spk-list');
+  const sel = { dataset: { si: '0' }, value: 'Scheduled' }, notes = { dataset: { si: '0' }, value: 'Call Tuesday' };
+  const spk = b.spkNormalize({ speakers: [{ id: 'k1', name: 'Dee', status: 'Proposed', notes: '' }] }, []);
+  b.pick({ 'select.spk-st': [sel], 'textarea.spk-notes': [notes] });
+  b.renderSpeakers(spk);
+  notes.oninput();
+  await sel.onchange();
+  assert.equal(spk.speakers[0].status, 'Proposed');
+  assert.match(b.get('#spk-msg-0').textContent, /change was undone: it is no longer/);
+  assert.match(list.innerHTML, />Call Tuesday<\/textarea>/);
+  ok = true;
+  sel.value = 'Scheduled';
+  await sel.onchange();
+  assert.equal(spk.speakers[0].status, 'Scheduled');
+  assert.equal(b.get('#spk-msg-0').textContent, 'Saved');
+  assert.match(list.innerHTML, />Call Tuesday<\/textarea>/, 'still typed, not saved');
 });
