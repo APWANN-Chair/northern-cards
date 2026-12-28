@@ -6,7 +6,7 @@ import {
   sheetIds,
 } from './constants.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import {
   isPaidTicketOrder,
   orderToEventSeats,
@@ -319,10 +319,8 @@ async function fetchPaidSquareAttendees(eventId, env, deps = {}) {
     }
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const roRows = await sheets.getValues(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, opts).catch(() => []);
+  const roRows = await readTab(env, ids.checkin, `${SHEET_ROSTER}!A:Q`, deps);
   const out = [];
   for (let i = 1; i < roRows.length; i++) {
     const r = roRows[i];
@@ -354,10 +352,8 @@ async function readHeadcountSheetRecord(eventId, env, deps = {}) {
     }
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, opts).catch(() => []);
+  const rows = await readTab(env, ids.checkin, `${SHEET_HEADCOUNT}!A:I`, deps);
   const startIdx = rows.length > 0 && String(rows[0][0] || '').trim() === HC_HEAD[0] ? 1 : 0;
 
   let record = {

@@ -1,6 +1,7 @@
 import { PDH_C, SHEET_PDH_INDEX, sheetIds } from './constants.js';
 import { enforceEmailRateLimit, enforcePublicGuards, resolveSendEmail } from './public-forms.js';
 import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -113,11 +114,15 @@ function rowToCertificate(row) {
   return { certId, email, name, event, date, topic, pdh, driveFileId, issuedAt };
 }
 
+const UNAVAILABLE = { ok: false, error: 'unavailable' };
+
+/** The PDH Index rows, or null when Google Sheets cannot be read. */
 async function readPdhIndexRows(env, deps = {}) {
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
   const ids = sheetIds(env);
-  return sheets.getValues(env, ids.checkin, `${SHEET_PDH_INDEX}!A:I`, opts).catch(() => []);
+  return readTab(env, ids.checkin, `${SHEET_PDH_INDEX}!A:I`, deps).catch((err) => {
+    console.error('PDH Index not read:', err?.message || err);
+    return null;
+  });
 }
 
 /**
@@ -156,6 +161,8 @@ export async function handlePdhRequest(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  // Before looking for the address, so the answer says nothing about who has certificates.
+  if (!rows) return jsonResponse(UNAVAILABLE, 503);
   const hasMatch = rows.slice(1).some((r) => normalizeEmail(stripQuote(r[PDH_C.Email])) === email);
   if (!hasMatch) {
     return jsonResponse({ ok: true }, 200);
@@ -204,6 +211,7 @@ export async function handlePdhLookup(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  if (!rows) return jsonResponse(UNAVAILABLE, 503, PRIVATE_HEADERS);
   const byYear = new Map();
   let totalPdh = 0;
 
@@ -276,6 +284,7 @@ export async function handlePdhPdf(request, env, deps = {}) {
   }
 
   const rows = await readPdhIndexRows(env, deps);
+  if (!rows) return jsonResponse(UNAVAILABLE, 503, PRIVATE_HEADERS);
   let matched = null;
   for (let i = 1; i < rows.length; i++) {
     const cert = rowToCertificate(rows[i]);

@@ -9,7 +9,7 @@ import {
 import { makeSponsorInvoice, savedInvoice } from './invoice.js';
 import { resolveSendEmail } from './public-forms.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { attachSquarePdf, resolveEventsAndVariations, squareFetch } from './square.js';
 import { forgetStats } from './stats.js';
 import {
@@ -420,10 +420,8 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
     return jsonResponse({ ok: false, error: 'square_unconfigured' }, 503, BOARD_HEADERS);
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl, nowMs: deps.nowMs };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const rows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, deps);
 
   let matchedRow = null;
   for (let i = 1; i < rows.length; i++) {

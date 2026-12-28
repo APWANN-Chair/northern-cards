@@ -5,7 +5,7 @@ import {
   sheetIds,
 } from './constants.js';
 import { getHeadcount } from './headcount.js';
-import * as defaultSheets from './sheets.js';
+import { readTab } from './sheets.js';
 import { decodeBase64Image, isJpegBytes, isPngBytes, normalizeEmail } from './utils.js';
 
 const DEFAULT_EVENTS_JSON_URL = 'https://apwann-chair.github.io/northern-cards/events.json';
@@ -263,10 +263,8 @@ async function loadMembers(env, deps = {}) {
     return out;
   }
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl: deps.fetchImpl };
   const ids = sheetIds(env);
-  const rows = await sheets.getValues(env, ids.members, `${SHEET_MEMBERS}!A:B`, opts).catch(() => []);
+  const rows = await readTab(env, ids.members, `${SHEET_MEMBERS}!A:B`, deps);
 
   const seen = new Set();
   const out = [];
@@ -512,13 +510,11 @@ export async function assembleNewsletter(
   const upcomingEvent = mergedEvents.find((ev) => !eventIsPast(ev, nowMs)) || null;
   const lastEvent = mergedEvents.filter((ev) => eventIsPast(ev, nowMs)).pop() || null;
 
-  const sheets = deps.sheets || defaultSheets;
-  const opts = { fetchImpl };
   const ids = sheetIds(env);
-  const spRows = await sheets.getValues(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, opts).catch(() => []);
+  const spRows = await readTab(env, ids.sponsors, `${SHEET_SPONSORS}!A:N`, { ...deps, fetchImpl }).catch(() => null);
 
   const paidSponsors = [];
-  for (let i = 1; i < spRows.length; i++) {
+  for (let i = 1; i < (spRows?.length || 0); i++) {
     const r = spRows[i];
     const company = stripQuote(r[SP_C.Company]).trim();
     const status = stripQuote(r[SP_C.Status]).trim().toLowerCase();
@@ -538,6 +534,7 @@ export async function assembleNewsletter(
   const lastLuncheonSponsors = paidSponsors.filter((s) => lastIds.includes(s.eventId));
 
   const notes = [];
+  if (!spRows) notes.push('The sponsor list could not be read, so nobody is thanked. Preview again in a minute.');
   const allJobs = Array.isArray(rawJobs) ? rawJobs : (Array.isArray(rawJobs?.jobs) ? rawJobs.jobs : null);
   if (includeJobs !== false && !allJobs) notes.push('The jobs list could not be loaded, so jobs are left out.');
   const { seen } = allJobs ? await announcedJobs(env, nowMs) : { seen: new Set() };

@@ -227,6 +227,22 @@ function formatDietarySummary(dietaryList = []) {
     .join('; ');
 }
 
+/** Sent instead of a total that could be too low, when the numbers cannot be read. */
+function headcountUnreadEmail(ev, chairEmail, treasurerEmail, nudgeType) {
+  return {
+    to: Array.from(new Set([treasurerEmail, chairEmail].filter(Boolean))).join(', '),
+    subject: `Headcount Due Today 5 PM PT: open the board for ${ev.name || ev.id}`,
+    text: [
+      `The venue headcount for ${ev.name || ev.id} (${ev.date}) is due today at 5:00 PM PT, but the numbers could not be read just now, so none are given here.`,
+      '',
+      'Open the Headcount tab for the current total, then send it and mark it sent:',
+      'https://apwann.org/board/#headcount',
+    ].join('\n'),
+    nudgeType,
+    eventId: ev.id,
+  };
+}
+
 async function runDue3pm(ev, hc, env, chairEmail, treasurerEmail, sendEmail) {
   if (!sendEmail) {
     console.warn(`runbook due_3pm skipped for ${ev.id}: sendEmail not configured`);
@@ -407,7 +423,22 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
     if ((isDueHour3pm || isDueHour430pm) && daysUntil >= -1 && daysUntil <= 7) {
       const defaultDueDate = toPacificDateStr(ev.headcountDueAt || defaultHeadcountDueAt(ev.date));
       // Fetch authoritative Sheet row (bypassing cache) to honor Sheet overrides & get live revision/sentAt.
-      const hc = await getHeadcount(ev.id, env, { ...deps, events, bypassCache: true });
+      let hc;
+      try {
+        hc = await getHeadcount(ev.id, env, { ...deps, events, bypassCache: true });
+      } catch (err) {
+        console.error(`Headcount for ${ev.id} not read:`, err?.message || err);
+        if (defaultDueDate === pt.dateStr) {
+          const nudgeType = isDueHour3pm ? 'due_3pm_unread' : 'due_430pm_unread';
+          const key = `runbook:${ev.id}:${nudgeType}`;
+          if (sendEmail && !(await isIdempotentDone(kv, key))) {
+            await sendEmail(headcountUnreadEmail(ev, chairEmail, treasurerEmail, nudgeType));
+            await markIdempotentDone(kv, key, new Date(now).toISOString());
+            triggered.push({ eventId: ev.id, nudgeType, sent: true, status: 'unread' });
+          }
+        }
+        continue;
+      }
       const actualDueDate = toPacificDateStr(hc.headcountDueAt) || defaultDueDate;
 
       if (actualDueDate === pt.dateStr) {
