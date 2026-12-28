@@ -25,7 +25,7 @@ async function setup({ kitFails = false } = {}) {
       ['2026-12-01', 'Wilson Eng', '', '', '', 'December', 'm202612', 'Paid', '', 'Received by email', '', '', 's1'],
       ['2026-12-02', 'Future Co', '', '', '', 'January', 'NEXT', 'Paid', '', '', '', '', 's2']],
   });
-  const asked = [];
+  const asked = [], copies = {};
   const clock = { now: NOW };
   const jobs = [{ id: '1', title: 'Engineer', agency: 'City of Reno', closes: 'Closes in 2 weeks', url: 'https://jobs.test/1' }];
   const deps = {
@@ -39,6 +39,7 @@ async function setup({ kitFails = false } = {}) {
       if (!String(url).startsWith('https://script.google.com/')) return new Response('{}', { status: 404 });
       const b = JSON.parse(init.body);
       asked.push(b);
+      if (b.op === 'email-copies') return Response.json(b.id ? (copies[b.id] ? { ok: true, data: copies[b.id] } : { ok: false, error: 'the file is not in the folder any more' }) : { ok: true, files: [{ id: 'f1', name: 'Tour', folder: 'Ad-Hoc Templates' }] });
       if (b.op === 'newsletter-kit') {
         return new Response(JSON.stringify(kitFails ? { ok: false, error: 'key' } : {
           ok: true, skipped: [],
@@ -57,7 +58,7 @@ async function setup({ kitFails = false } = {}) {
     }), env);
     return { status: res.status, ...(await res.json()) };
   };
-  return { post, asked, jobs, clock, env };
+  return { post, asked, copies, jobs, clock, env };
 }
 
 const NEWS = { mode: 'newsletter', audience: 'all', subject: 'News', chairNote: 'Hello all' };
@@ -299,16 +300,20 @@ test('saved messages are shared, replaced by name, and deleted', async () => {
 });
 
 test('an imported copy keeps the message and nothing else; it is not saved', async () => {
-  const { post } = await setup();
+  const { post, copies } = await setup();
+  const open = (msg) => { copies.f1 = JSON.stringify(msg); return post('import', { id: 'f1' }); };
+  assert.deepEqual((await post('import', {})).files, [{ id: 'f1', name: 'Tour', folder: 'Ad-Hoc Templates' }]);
+  const gone = await post('import', { id: 'zz' });
+  assert.deepEqual([gone.status, gone.error], [502, 'the file is not in the folder any more']);
   const png = 'iVBORw0KGgo=';
   const data = { mode: 'adhoc', sendTo: 'to', fields: { subject: 'S', html: '<p>Hi <b>all</b></p><img src=x onerror=evil()><script>evil()</script>', audience: 'board', photos: [{ type: 'text/html', data: png, caption: 'Us' }], extra: 'x' },
     cal: { on: true, title: 'T', date: '2027-03-01', count: 8, reminders: ['30', '<b>'], months: [1, 13, '"><img>'], skip: ['2027-04-15', '2027-99-99', 'x'], other: 1 } };
-  const r = await post('import', { name: 'Tour', data });
+  const r = await open({ name: 'Tour', data });
   assert.deepEqual([r.status, r.name, r.data.mode, r.data.sendTo, r.data.fields.subject, r.data.fields.audience, r.data.fields.photos[0].type], [200, 'Tour', 'adhoc', 'to', 'S', 'board', 'image/png']);
   assert.match(r.data.fields.html, /Hi <(b|strong)>all/);
   assert.doesNotMatch(JSON.stringify(r.data), /evil|onerror|extra|other/);
   assert.deepEqual(r.data.cal, { title: 'T', date: '2027-03-01', count: '8', on: true, reminders: ['30'], months: [1], skip: ['2027-04-15'] });
-  for (const bad of [{}, { data: [] }, { data: { mode: 'x', fields: {} } }, { data: { mode: 'adhoc' } }, { data: { mode: 'adhoc', fields: { photos: [{ type: 'image/png', data: 'PGI+aGk8L2I+' }] } } }]) assert.equal((await post('import', bad)).status, 400);
+  for (const bad of [{}, { data: [] }, { data: { mode: 'x', fields: {} } }, { data: { mode: 'adhoc' } }, { data: { mode: 'adhoc', fields: { photos: [{ type: 'image/png', data: 'PGI+aGk8L2I+' }] } } }]) assert.equal((await open(bad)).status, 400);
   assert.deepEqual((await post('saved')).messages, []);
 });
 

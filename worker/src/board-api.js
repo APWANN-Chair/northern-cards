@@ -24,7 +24,7 @@ import {
   saveHeadcount,
 } from './headcount.js';
 import { createLookKit, readLook, saveLook } from './email-look.js';
-import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit } from './gmail.js';
+import { createEmailCopyReader, createGmailBulkDrafter, createGmailDrafter, createNewsletterKit } from './gmail.js';
 import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
@@ -956,8 +956,18 @@ async function routeBoardApi(request, env, ctx, deps) {
     return boardJson(res, res.ok ? 200 : 400);
   }
   if (path === '/api/board/email/import' && request.method === 'POST') {
-    const res = readMessageCopy(await request.json().catch(() => null));   // opened in the editor, not saved
-    return boardJson(res, res.ok ? 200 : 400);
+    // Without an id: the list. With one: that message, for the editor; nothing is saved.
+    const read = createEmailCopyReader(env, deps);
+    if (!read) return boardJson({ ok: false, error: 'the chapter Drive is not set up' }, 503);
+    const { id = '' } = (await request.json().catch(() => null)) || {};
+    try {
+      const got = await read(String(id));
+      if (!id) return boardJson({ ok: true, files: got.files || [] });
+      const res = readMessageCopy(JSON.parse(got.data));
+      return boardJson(res, res.ok ? 200 : 400);
+    } catch (err) {
+      return boardJson({ ok: false, error: String(err?.message || err).replace('Gmail folder failed: ', '') }, 502);
+    }
   }
   if (path === '/api/board/email/look' && request.method === 'GET') {
     try {

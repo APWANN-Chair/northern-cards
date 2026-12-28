@@ -1648,7 +1648,8 @@ function renderEmail(em){
     +'<button type="button" id="em-mode-ann" data-emode="adhoc" aria-pressed="'+(em.mode==='adhoc'?'true':'false')+'">Ad-Hoc Announcement</button>'
     +'</div>'
     +'<div class="af"><label class="small" for="em-msgs" id="em-msgs-l">Saved messages</label><select id="em-msgs"></select></div>'
-    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button><button type="button" class="act" id="em-imp">Import</button><input type="file" id="em-imp-file" accept=".html,.htm" aria-label="Message file to import" style="display:none"></div>'
+    +'<div class="b" style="flex-wrap:wrap"><button type="button" class="act" id="em-msg-save">Save</button><button type="button" class="act" id="em-msg-as">Save as…</button><button type="button" class="act" id="em-msg-del">Delete</button><button type="button" class="act" id="em-imp">Import from Drive</button></div>'
+    +'<div id="em-imp-wrap" class="af" style="display:none"><label class="small" for="em-imp-pick">Saved messages in Google Drive</label><select id="em-imp-pick"></select></div>'
     +'<p id="em-msg-note" class="small" style="min-height:1.2em"></p>'
     +'<div id="em-form" class="af"></div>'
     +'<details id="em-look" class="af"><summary>Signature and pictures</summary><div id="em-look-box"></div><p id="em-look-msg" class="small" style="min-height:1.2em"></p></details>'
@@ -2058,24 +2059,34 @@ function renderEmail(em){
     if(m)loadMsg(m.data||{});else msgNote('');
     renderMsgs();
   };
-  // A saved message's web page from the chapter Drive opens as a new message; Save as… keeps it on the board.
-  $('#em-imp').onclick=()=>$('#em-imp-file').click();
-  $('#em-imp-file').onchange=async()=>{
-    const el=$('#em-imp-file'),f=(el.files||[])[0];if(!f)return;
-    msgNote('Reading '+f.name+'…');
+  // Import: a saved message from its copy in the chapter Drive opens as a new message; Save as… keeps it on the board.
+  $('#em-imp').onclick=async()=>{
+    const b=$('#em-imp');b.disabled=true;msgNote('Reading the Drive folder…');
     try{
-      const kept=/<script type="application\/json" id="board-message">([\s\S]*?)<\/script>\s*$/.exec(await f.text());
-      if(!kept)throw new Error('it is not a saved message. Choose a web page (.html) from Newsletters or Ad-Hoc Templates in Drive. PDFs, and pages whose name starts with a date, are only for reading.');
-      const r=await call('email-import',JSON.parse(kept[1]));
+      const r=await call('email-import',{});
+      if(!r.ok)throw new Error(r.error||'not read');
+      const by=new Map();(r.files||[]).sort((x,y)=>x.name.localeCompare(y.name)).forEach(f=>by.set(f.folder,(by.get(f.folder)||[]).concat(f)));
+      $('#em-imp-pick').innerHTML='<option value="">'+(by.size?'Choose a message…':'No saved messages in the folder')+'</option>'
+        +[...by.keys()].sort().map(k=>'<optgroup label="'+esc(k)+'">'+by.get(k).map(f=>'<option value="'+esc(f.id)+'">'+esc(f.name)+'</option>').join('')+'</optgroup>').join('');
+      $('#em-imp-wrap').style.display='block';msgNote('');
+    }catch(e){msgNote('Could not read the Drive folder: '+plain(e),true)}
+    b.disabled=false;
+  };
+  $('#em-imp-pick').onchange=async()=>{
+    const el=$('#em-imp-pick'),id=el.value;if(!id)return;
+    el.disabled=true;msgNote('Opening the message…');
+    try{
+      const r=await call('email-import',{id});
       if(!r.ok)throw new Error(r.error||'not read');
       showMode(r.data.mode);
       if(mayReplace()){
         em.msgName='';em.wasName=r.name;
         loadMsg(r.data);renderMsgs();resetPreview();   // not saved yet
         const n=$('#em-msg-note');n.textContent+=' Choose Save as… to keep it here. Add any attachments again.';
+        $('#em-imp-wrap').style.display='none';
       }else msgNote('');
-    }catch(e){msgNote('Could not import '+f.name+': '+plain(e),true)}
-    el.value='';
+    }catch(e){msgNote('Could not open it: '+plain(e),true)}
+    el.disabled=false;el.value='';
   };
   if(!em.msgsLoaded){
     em.msgsLoaded=true;

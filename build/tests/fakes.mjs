@@ -63,7 +63,7 @@ export function makeServices(ss, opts = {}) {
   const log = { files: [], drafts: [], draftUpdates: [], trashed: [], alerts: [], folders: [], docs: [], sent: [] };
   const draftsById = {};
   let n = 0;
-  const blob = (name, data, type = '') => ({ name, data, type, setName(x) { this.name = x; return this; }, getName() { return this.name; }, getBytes() { return data; }, getContentType() { return this.type; }, getAs(t) { return blob(name, 'PDF of ' + data, t); } });
+  const blob = (name, data, type = '') => ({ name, data, type, setName(x) { this.name = x; return this; }, getName() { return this.name; }, getBytes() { return data; }, getDataAsString() { return data; }, getContentType() { return this.type; }, getAs(t) { return blob(name, 'PDF of ' + data, t); } });
   const file = (name, extra = {}) => {
     const id = 'file' + (++n) + 'xxxxxxxxxxxxxxxxxxxxxxxxxxxx';
     const f = {
@@ -110,6 +110,7 @@ export function makeServices(ss, opts = {}) {
       files: [],
       getFiles() { let i = 0; return { hasNext: () => i < fo.files.length, next: () => fo.files[i++] }; },
       getFilesByName(nm) { const hit = fo.files.filter(f => f.getName() === nm); let i = 0; return { hasNext: () => i < hit.length, next: () => hit[i++] }; },
+      getFolders() { let i = 0; return { hasNext: () => i < fo.sub.length, next: () => fo.sub[i++] }; },
       getFoldersByName(nm) { const hit = fo.sub.filter(s => s.name === nm); let i = 0; return { hasNext: () => i < hit.length, next: () => hit[i++] }; },
       createFolder(nm) { const s = folder(nm); fo.sub.push(s); log.folders.push(nm); return s; },
     };

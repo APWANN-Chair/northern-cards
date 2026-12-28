@@ -97,6 +97,10 @@ function handle_(e) {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileEmail_(b); });
   }
+  if (b.op === 'email-copies') {
+    if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
+    return out_(emailCopies_(b));
+  }
   if (b.op === 'file-backup') {
     if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
     return locked_(function () { return fileBackup_(b); });
@@ -978,6 +982,28 @@ function fileEmail_(b) {
   try { keepIn_(folder, Utilities.newBlob(html, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf')); }
   catch (e) { pdf = false; console.warn('No PDF of ' + name + ': ' + (e && e.message || e)); }   // the page is kept either way
   return { ok: true, pdf: pdf };
+}
+
+// The saved messages in Drive, for Import on the Email tab: a list, or with b.id the board's own data of that one. Only files
+// in these folders can be read. Copies of drafts (their name starts with a date) hold no board data and are left out.
+function emailCopies_(b) {
+  const files = [];
+  (function look(folder, path) {
+    const all = folder.getFiles(), subs = folder.getFolders();
+    while (all.hasNext()) {
+      const f = all.next(), name = f.getName();
+      if (path && /\.html$/.test(name) && !/^\d{4}-\d{2}-\d{2} /.test(name) && !f.isTrashed()) files.push({ file: f, name: name.slice(0, -5), folder: path });
+    }
+    while (subs.hasNext()) {
+      const s = subs.next(), title = s.getName();
+      if (!s.isTrashed() && (path || title === 'Newsletters' || title === 'Ad-Hoc Templates')) look(s, path ? path + ' > ' + title : title);
+    }
+  })(DriveApp.getFolderById(propSheetId_('EMAILS_FOLDER_ID', EMAILS_FOLDER_ID)), '');
+  if (!b.id) return { ok: true, files: files.map(function (x) { return { id: x.file.getId(), name: x.name, folder: x.folder }; }) };
+  const hit = files.filter(function (x) { return x.file.getId() === b.id; })[0];
+  if (!hit) return { ok: false, error: 'the file is not in the folder any more' };
+  const kept = /<script type="application\/json" id="board-message">([\s\S]*?)<\/script>\s*$/.exec(hit.file.getBlob().getDataAsString('UTF-8'));
+  return kept ? { ok: true, data: kept[1] } : { ok: false, error: 'the file holds no saved message' };
 }
 
 // Keeps the website's own data in the chapter's Website Backup folder (private), found by its ID, so it can be renamed or moved.
