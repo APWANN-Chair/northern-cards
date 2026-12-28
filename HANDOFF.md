@@ -98,7 +98,13 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Cloudflare Access:** `/board/` and `/api/board/*` are gated by Cloudflare Access for officers in `officers.yml` plus `APWANN.Chair@gmail.com` (and optional per-officer `access_email` overrides). Sync policy updates after officer changes with `worker/scripts/sync-access-policy.mjs`.
 - **Square token & webhooks:** `SQUARE_TOKEN` requires expanded scopes (`ORDERS_READ`, `PAYMENTS_READ`, `CUSTOMERS_READ`, `CUSTOMERS_WRITE`, `INVOICES_WRITE`, `PAYOUTS_READ`, `ITEMS_READ`, `ITEMS_WRITE`), and `SQUARE_WEBHOOK_SIGNATURE_KEY` is required to verify Square webhook signatures.
 - **`clasp` & Actions secrets:** Keep the Google Cloud OAuth consent screen used by `clasp` in **Production** mode (so refresh tokens do not expire every 7 days). Required GitHub Actions secrets: `CLASPRC_JSON`, `GAS_*_SCRIPT_ID`, `GAS_CHECKIN_DEPLOYMENT_ID` and `CLOUDFLARE_API_TOKEN`.
-- **Tests before publishing:** every pull request shows a **Tests** check; merge only when it is green. Cloudflare runs `bash build/check.sh` first too, so a failing test stops the publish and the site stays as it was. On Cloudflare that is the start of each project's build command (Settings > Build).
+- **Tests before publishing:** every pull request shows a **Tests** check; merge only when it is green. Cloudflare runs `bash build/check.sh` first too, so a failing test stops the publish and the site stays as it was. On Cloudflare that is the start of each project's build command (Settings > Build):
+  - **apwa-nn-api:** root directory `/worker`, build command `bash ../build/check.sh worker`, deploy command `npx wrangler deploy`.
+  - **apwa-nn-site:** root directory `/`, deploy command `npx wrangler deploy --assets=_site --name=apwa-nn-site --compatibility-date=2026-01-01`, and this build command:
+
+    ```
+    bash build/check.sh && mkdir -p _site && git ls-files -z | grep -zv -E '^(build/|gas/|worker/|\.github/|\.git)' | xargs -0 cp --parents -t _site
+    ```
 - **Putting data back:** a Google Sheet or Doc: **File > Version history**. The website or the Worker: Cloudflare > the project > **Deployments** > an earlier version > **Rollback**, then fix `main`, because the next merge publishes again. A Square description: the earlier listing is kept in KV for 180 days as `square-backup:<item>:<version>`. Logos and invoices are also in the chapter's **Sponsors** Drive folder. The rest of KV has no second copy yet.
 
 ## 8. Phase 3 operations (Headcount workflow & Chapter social promos)
