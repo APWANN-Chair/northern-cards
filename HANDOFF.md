@@ -66,15 +66,14 @@ The build also reads `R2_BUCKET`, `R2_PUBLIC_BASE`, `GAS_DRAFT_URL`, `DRAFT_API_
 - [ ] **PDH certificates** (made on the board page's **PDH Certs** tab after each luncheon; the Sheet's **APWA PDH** menu is the backup, and still holds setup, the sample and archiving. The menu runs top to bottom in the order you use it: set up, prepare and make certificates, archive): on the Sheet's **PDH Settings** tab, change **Signed by** and **Signer title**. In the certificates Drive folder, replace `signature.png` with the new chair's signature (transparent PNG). Run **APWA PDH > Preview a sample certificate** to check.
 - [ ] **Email wording:** the certificate email message on PDH Settings, and the new chair's Gmail signature in APWANN.Chair (Gmail > Settings > Signature; the drafts use it).
 - [ ] **Rotate `ATTENDEES_PASSPHRASE`** (above), in both places. Nobody on the board needs to know it.
-- [ ] **List Sender:** the program is in a private GitHub repository. Give the new chair access (see 4).
 
-## 4. List Sender
+## 4. List Sender (retired)
 
-List Sender's code is in the private repository **APWANN-Chair/ListSender** (releases with the download zip are on its Releases page). Its homepage and privacy policy are the public repository **APWANN-Chair/listsender-site** (https://apwann-chair.github.io/listsender-site/), which Google requires for the sign-in. Its Google sign-in uses the Google Cloud project owned by APWANN.Chair@gmail.com, so it keeps working when the chair changes. The client secret is not in git; the List Sender README says how to get it from Google Cloud to build the program on a new computer. The older copies under RRice7423 are no longer updated.
+List Sender was a Windows program for emailing a spreadsheet of addresses. The board's **Email** tab replaced it in December 2026: choose **People I Choose** there to use a spreadsheet or pasted addresses. Nothing here needs handing over.
 
-- **The contact on the List Sender pages is DiazoDigital@gmail.com on purpose.** That is the outgoing chair's own address: questions about List Sender (sign-in problems, bugs, changes) still go to the person who built it. Do not change it to the chapter address.
-- **Keep the `google-site-verification` tag** at the top of `index.html` in listsender-site. It proves to Google (Search Console, signed in as APWANN.Chair) that the chapter owns the homepage; removing it can stop List Sender's Google sign-in from passing Google's checks.
-- To let someone download List Sender, invite their GitHub account under the repository's **Settings > Collaborators**, or send them the zip.
+- The code is kept, read-only, in the private repository **APWANN-Chair/ListSender**, and its homepage and privacy policy in **APWANN-Chair/listsender-site**. To change either, unarchive it first (Settings > General).
+- Copies already installed still work. They sign in through the Google Cloud project owned by APWANN.Chair@gmail.com. Do not delete that sign-in, or listsender-site and its `google-site-verification` tag, while anyone uses the program.
+- The old messages (`.lstmpl` files) are in the **ListSender Premade Emails** Drive folder.
 
 ## 5. Things that stop quietly
 
@@ -146,7 +145,7 @@ List Sender's code is in the private repository **APWANN-Chair/ListSender** (rel
 - **Single emails** (luncheon audit, headcount and wrap-up emails, PDH links, speaker and sponsor messages, **Send Test to Myself**) go from the Worker to the `APWA Check-In` Apps Script, which sends them from `APWANN.Chair@gmail.com`. It needs `CHECKIN_URL` in `worker/wrangler.toml` and the same `DRAFT_API_KEY` on the Worker and in the script's Script Properties.
 - **Limits:** 50 website emails a day and 5 recipients each (`SEND_DAILY_MAX`, `SEND_MAX_RECIPIENTS` in `build/checkin.gs`). Google allows a regular Gmail account about 100 recipients a day from Apps Script, shared with the listserv confirmations.
 - **Sponsor thank-yous** are saved as drafts in the chapter Gmail at 9 AM the morning after the luncheon, for sponsors marked **Paid**. Review, send, then mark them Thanked. `SPONSOR_THANKS_MODE = "send"` in `worker/wrangler.toml` sends them instead (README: Sponsors).
-- **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. The **Test** audience puts only the chapter address on the draft. **Import from List Sender** opens the `.lstmpl` files in the **ListSender Premade Emails** Drive folder. Gmail allows about 500 recipients a day; the page warns from 450.
+- **Newsletters and announcements to the list:** `/board/#email` saves one draft in the chapter Gmail with the audience in Bcc; review it there and click Send. The **Test** audience puts only the chapter address on the draft. Messages kept with **Save as…** are shared by the officers and stored in the Worker's KV (`APWA_KV`); attachments and ticked people are not kept with them. Gmail allows about 500 recipients a day; the page warns from 450.
 - **Who gets it:** besides the whole list, the board and people not yet registered, **Registered for a Luncheon** (everyone whose Square registration has an email address) and **People I Choose**: tick names on the members list, or add a spreadsheet (.xlsx, .csv, .txt) or pasted addresses. The file is read in the browser and not uploaded; only the ticked addresses are sent to the Worker, and nothing keeps them. The page points out addresses that are not on the listserv, because someone who left it may still be in an old file.
 - **Long lists:** **Split a long list** saves several drafts, so half can be sent today and half tomorrow. **Copy Addresses** copies the audience for another mail program.
 - **Photos:** up to 4 in an announcement or in the newsletter's news.

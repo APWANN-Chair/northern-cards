@@ -15,7 +15,6 @@ import { buildEmailEvent } from './email-event.js';
 import { agendaRequest } from './agenda.js';
 import { certificateRequest } from './certificates.js';
 import { emailFiles } from './email-files.js';
-import { listLstmpl } from './email-lstmpl.js';
 import { changeSavedMessage, listSavedMessages } from './email-saved.js';
 import {
   buildVenueEmail,
@@ -24,7 +23,7 @@ import {
   saveHeadcount,
 } from './headcount.js';
 import { createLookKit, readLook, saveLook } from './email-look.js';
-import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit, createTemplateReader } from './gmail.js';
+import { createGmailBulkDrafter, createGmailDrafter, createNewsletterKit } from './gmail.js';
 import { handleLinkedIn } from './linkedin.js';
 import { callRosterLock } from './roster-lock.js';
 import * as defaultSheets from './sheets.js';
@@ -952,15 +951,6 @@ async function routeBoardApi(request, env, ctx, deps) {
   if (path === '/api/board/email/look' && request.method === 'POST') {
     const res = await saveLook(env, await request.json().catch(() => null), auth.email, deps.nowMs ?? Date.now());
     return boardJson(res, res.ok ? 200 : 400);
-  }
-  if (path === '/api/board/email/lstmpl' && request.method === 'GET') {
-    const read = createTemplateReader(env, deps);
-    if (!read) return boardJson({ ok: false, error: 'not_set_up' }, 503);
-    try {
-      return boardJson(await listLstmpl(read));
-    } catch (err) {
-      return boardJson({ ok: false, error: err?.message || 'not_read' }, 502);
-    }
   }
   if (path === '/api/board/email/people' && request.method === 'POST') {
     return handlePostEmailPeople(request, env, deps);

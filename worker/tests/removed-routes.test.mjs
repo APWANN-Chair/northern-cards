@@ -36,6 +36,7 @@ test('removed addresses answer 404, for a signed-in officer too, and nothing is 
     '/api/board/email/send',
     '/api/board/headcount/send',
     '/api/board/promo/draft',
+    '/api/board/email/lstmpl',
   ];
   for (const path of paths) {
     for (const method of ['POST', 'GET']) {
