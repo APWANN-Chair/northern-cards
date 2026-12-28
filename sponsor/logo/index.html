@@ -9,6 +9,7 @@ body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:syst
 main{max-width:480px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 10px rgba(20,35,63,.08)}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}p{line-height:1.45}
+h1:focus{outline:none}
 label{display:block;font-weight:600;margin:14px 0 4px}
 input[type=file]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px dashed #B8C2D3;border-radius:8px;background:#F8FAFC}
 button{width:100%;margin-top:18px;font:inherit;font-weight:700;padding:13px;border:0;border-radius:8px;background:#1B3A6B;color:#fff;cursor:pointer}
@@ -62,6 +63,7 @@ const ERR={
   size:'Could not compress the PNG below 200 KB. Please choose a simpler or smaller image.'
 };
 
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};   // a new screen starts at its heading (screen readers, phones)
 let currentBlob=null,currentFile=null;
 let previewUrl='';
 
@@ -138,7 +140,7 @@ function renderUpload(info,token){
     '<input id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">'+
     '<div id="pv"></div>'+
     (TS?'<div class="ts"></div>':'')+
-    '<button id="b" disabled>Upload logo</button><p id="m"></p></form>';
+    '<button id="b" disabled>Upload logo</button><p id="m" role="status"></p></form>';
 
   const f=document.getElementById('f'),fileInput=document.getElementById('file'),pv=document.getElementById('pv'),b=document.getElementById('b'),m=document.getElementById('m');
   tsMount(f,'sponsor-logo');
@@ -162,6 +164,7 @@ function renderUpload(info,token){
       pv.innerHTML='';
       m.className='msg err';
       m.innerHTML=err&&err.message==='too big'?ERR.size:ERR.file;
+      fileInput.focus();
     }
   });
 
@@ -186,6 +189,7 @@ function renderUpload(info,token){
         v.innerHTML='<h1>Logo uploaded!</h1><p class="msg">Thank you! The logo for <strong>'+esc(company)+'</strong> is saved and will appear on upcoming luncheon table tents and promos.</p>'+
           (finalUrl?'<div class="preview-box"><img src="'+esc(finalUrl)+'" alt="'+esc(company)+'"></div>':'')+
           '<p class="small" style="margin-top:16px"><a href="../../register/">Register for the next luncheon</a></p>';
+        toTop();
       }else{
         m.className='msg err';
         m.innerHTML=ERR[data&&data.error]||(data&&data.error?esc(data.error):'Upload failed. Please try again, or email '+MAIL+'.');

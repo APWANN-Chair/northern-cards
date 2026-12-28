@@ -1,6 +1,6 @@
 // Generated from build/sw.template.js. Lets the cards open with no signal after the first visit.
-const V = 'cards-3fa41b0d0253';
-const CORE = ["./","index.html","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png","assets/icon-board-180.png","assets/officers/randall-rice.png"];
+const V = 'cards-3de6dea877e0';
+const CORE = ["./","index.html","APWA_Northern_Nevada_QR.png","Sponsor_QR_NorthernBranch.png","Register_QR_NorthernBranch.png","assets/logo.png","assets/icon-180.png","assets/icon-board-180.png","assets/officers/randall-rice.png","contacts/randall-rice.vcf","contacts/kelly-dustin.vcf","contacts/rachel-cave.vcf","contacts/mike-wilhelm.vcf","contacts/frankie-vigil.vcf","contacts/michon-reede.vcf","contacts/tanner-richardson.vcf","contacts/launie-mcroberts.vcf"];
 // Of the board data, only the attendee list and sponsors are kept for no signal; the rest names people and needs one.
 const isUncacheable = p => /^\/(?:api\/(?:public|webhooks)|cdn-cgi)(?:\/|$)/.test(p) || /^\/api\/board\/(?!(?:attendees|sponsors)$)/.test(p);
 const isBoardData = p => p.endsWith('.json') || p === '/api/board' || p.startsWith('/api/board/');
@@ -56,7 +56,12 @@ self.addEventListener('fetch', e => {
     if (isUncacheable(u.pathname)) return;
     if (isBoardData(u.pathname)) {
       // Data files (the attendee list and board API): newest when online, last saved copy when offline.
-      e.respondWith(fetch(r).then(res => put(r, res)).catch(() => caches.match(r, { ignoreSearch: true })));
+      // The same address first: the check-in poll for one luncheon is newer than the list saved when the page opened.
+      // Marked, so the page can say it is a saved copy.
+      e.respondWith(fetch(r).then(res => put(r, res)).catch(async () => {
+        const m = await caches.match(r) || await caches.match(r, { ignoreSearch: true });
+        return m && new Response(m.body, { status: 200, headers: { 'Content-Type': 'application/json', 'X-Saved-Copy': '1' } });
+      }));
       return;
     }
     if (r.mode === 'navigate' || u.pathname.endsWith('/') || u.pathname.endsWith('.html')) {

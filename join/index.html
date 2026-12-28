@@ -10,6 +10,7 @@ body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:syst
 main{max-width:440px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 10px rgba(20,35,63,.08)}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}p{line-height:1.45}
+h1:focus{outline:none}
 label{display:block;font-weight:600;margin:14px 0 4px}
 input{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;border:1px solid #B8C2D3;border-radius:8px}
 input:focus{outline:2px solid #1B3A6B;border-color:#1B3A6B}
@@ -45,11 +46,14 @@ const q=new URLSearchParams(location.search);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const count=p=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+'&e=true&rnd='+Math.random()}catch(_){}}};
 const MAIL='<a href="mailto:APWANN.Chair@gmail.com">APWANN.Chair@gmail.com</a>';
-const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',busy:'Too many sign-ups today. Please try again tomorrow, or email '+MAIL+'.',link:'This link has already been used or is not valid. If you still need to, start again below.',expired:'This link has expired. Please start again below.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
+const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',busy:'Too many sign-ups today. Please try again tomorrow, or email '+MAIL+'.',mail:'We could not send the email just now. Please try again in a few minutes, or email '+MAIL+'.',expired:'This link has expired. Please start again below.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 async function call(body){
   const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
   return r.json();
 }
+// For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
+const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};
 const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
@@ -60,7 +64,7 @@ function joinForm(note){
   '<label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<label for="o">Organization <span style="font-weight:400;color:#5A6882">(optional)</span></label><input id="o" name="org" autocomplete="organization" maxlength="120">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  (TS?'<div class="ts"></div>':'')+'<button id="b">Join</button><p id="m"></p></form>'+
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Join</button><p id="m" role="status"></p></form>'+
   '<p class="small">We email you a link to confirm. Already on the list and want to stop? <a href="?leave">Leave the listserv</a></p>');
   hook('ls-join');
 }
@@ -68,7 +72,7 @@ function leaveForm(note){
   show((note||'')+'<h1>Leave the listserv</h1><p>Enter the address that gets the emails. We send a link to confirm.</p>'+
   '<form id="f" novalidate><label for="e">Email</label><input id="e" name="email" type="email" autocomplete="email" required maxlength="254">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  (TS?'<div class="ts"></div>':'')+'<button id="b">Send the link</button><p id="m"></p></form><p class="small"><a href="./">Join instead</a></p>');
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send the link</button><p id="m" role="status"></p></form><p class="small"><a href="./">Join instead</a></p>');
   hook('ls-leave');
 }
 function hook(op){
@@ -78,20 +82,27 @@ function hook(op){
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const d=Object.fromEntries(new FormData(f));
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim())){m.className='msg err';m.innerHTML=ERR.email;return}
-    if(op==='ls-join'&&!String(d.name||'').trim()){m.className='msg err';m.innerHTML=ERR.name;return}
+    const bad=(html,id)=>{m.className='msg err';m.innerHTML=html;mark(f,id)};
+    mark(f);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad(ERR.email,'e');
+    if(op==='ls-join'&&!String(d.name||'').trim())return bad(ERR.name,'n');
     const tk=tsToken();
-    if(TS&&!tk){m.className='msg err';m.innerHTML=ERR.check;return}
+    if(TS&&!tk)return bad(ERR.check);
     if(TS)d.ts=tk;
     b.disabled=true;m.className='';m.textContent='Sending…';
     try{
       const r=await call(await human(Object.assign({op},d)));
       tsReset();
       if(r.ok){count(op==='ls-join'?'listserv/join-sent':'listserv/leave-sent');
-        show('<h1>Check your email</h1><p class="msg">If <strong>'+esc(String(d.email).trim())+'</strong> is right, an email from APWA Northern Nevada Branch is on its way with a link to '+(op==='ls-join'?'confirm you want to join':'confirm you want to leave')+'. Click it within 7 days.</p><p class="small">Nothing there after a few minutes? Check spam, or email '+MAIL+'.</p>');}
-      else{m.className='msg err';m.innerHTML=ERR[r.error]||'Something went wrong. Please try again, or email '+MAIL+'.';b.disabled=false}
+        show('<h1>Check your email</h1><p class="msg">If <strong>'+esc(String(d.email).trim())+'</strong> is right, an email from APWA Northern Nevada Branch is on its way with a link to '+(op==='ls-join'?'confirm you want to join':'confirm you want to leave')+'. Click it within 7 days.</p><p class="small">Nothing there after a few minutes? Check spam, or email '+MAIL+'.</p>');toTop()}
+      else{bad(ERR[r.error]||'Something went wrong. Please try again, or email '+MAIL+'.',{email:'e',name:'n'}[r.error]);b.disabled=false}
     }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the sign-up service. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
+}
+// A link works once, so this is mostly a second click: say what that means instead of showing an error.
+function usedLink(leaving){
+  show('<h1>This link is not active any more</h1><p class="msg">'+(leaving?'If you clicked it before, you are off the listserv and there is nothing more to do.':'If you clicked it before, you are on the listserv and there is nothing more to do.')+'</p>'+
+  '<p>If you asked more than once, only the link in the newest email works.</p><p class="small">Not sure? <a href="'+(leaving?'?leave':'./')+'">Start again</a>, or email '+MAIL+'.</p>');
 }
 async function confirm(op,token){
   show('<h1>One moment…</h1>');
@@ -100,7 +111,9 @@ async function confirm(op,token){
     history.replaceState(null,'',location.pathname);   // only once the link was used: after a network error, reloading retries it
     if(r.ok&&r.status==='subscribed'){count('listserv/joined');show('<h1>You are on the list</h1><p class="msg">Thanks! You will get APWA Northern Nevada Branch updates and luncheon announcements by email.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>')}
     else if(r.ok&&r.status==='left'){count('listserv/left');show('<h1>You have left the listserv</h1><p class="msg">You will not get listserv emails at this address any more. Changed your mind? <a href="./">Join again</a>.</p>')}
-    else (op==='ls-bye'?leaveForm:joinForm)('<p class="msg err">'+(ERR[r.error]||ERR.link)+'</p>');
+    else if(r.error==='link')usedLink(op==='ls-bye');
+    else{(op==='ls-bye'?leaveForm:joinForm)('<p class="msg err">'+(ERR[r.error]||'Something went wrong with this link. Please start again below, or email '+MAIL+'.')+'</p>');return}
+    toTop();
   }catch(_){show('<p class="msg err">Could not reach the sign-up service. Please reload this page in a minute, or email '+MAIL+'.</p>')}
 }
 if(!CK){show('<h1>Join the listserv</h1><p class="msg">Email '+MAIL+' to join or leave the listserv.</p>')}

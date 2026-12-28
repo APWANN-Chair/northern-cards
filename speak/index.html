@@ -9,6 +9,7 @@ body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:syst
 main{max-width:520px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 10px rgba(20,35,63,.08)}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}
+h1:focus{outline:none}
 h2{font-size:1rem;margin:0 0 8px;color:#1B3A6B}
 p{line-height:1.45}
 label{display:block;font-weight:600;margin:14px 0 4px}
@@ -63,6 +64,9 @@ const ERR={
   busy:'Too many submissions right now. Please try again later, or email '+MAIL+'.',
   check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'
 };
+// For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
+const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};
 const T0={t:Date.now()};
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
 let headshotState=null; // { dataUrl, size, width, height }
@@ -114,6 +118,17 @@ async function resizeHeadshot(file){
   }
 }
 
+// What was typed stays in this browser tab until it is sent, so a reload or a wrong tap does not lose it. Not the headshot.
+const DRAFT='apwa-speak';
+const saveDraft=f=>{try{const d=Object.fromEntries(new FormData(f));delete d.website;sessionStorage.setItem(DRAFT,JSON.stringify(d))}catch(_){}};
+const dropDraft=()=>{try{sessionStorage.removeItem(DRAFT)}catch(_){}};
+function restoreDraft(f){
+  let d=null;try{d=JSON.parse(sessionStorage.getItem(DRAFT)||'null')}catch(_){}
+  if(!d||!Object.values(d).some(x=>String(x||'').trim()))return false;
+  for(const k in d)if(f.elements[k])f.elements[k].value=d[k];
+  return true;
+}
+
 function form(){
   v.innerHTML='<h1>Speak at a luncheon</h1><p>Share your project, lessons learned, or technical expertise with Northern Nevada public works professionals.</p>'+
   '<form id="f" novalidate>'+
@@ -132,33 +147,44 @@ function form(){
   '<div id="hs-info"></div>'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
   (TS?'<div class="ts"></div>':'')+
-  '<button id="b">Submit proposal</button><p id="m"></p></form>';
+  '<button id="b">Submit proposal</button><p id="m" role="status"></p></form>';
 
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   const hsInput=document.getElementById('hs'),hsInfo=document.getElementById('hs-info');
+  let sending=false,job=0,resizing=false;   // job: only the newest headshot counts when it is changed while one is being resized
+  const sync=()=>{b.disabled=sending||resizing};
+  if(restoreDraft(f))m.textContent='We kept what you typed earlier. If you had chosen a headshot, please choose it again.';
+  f.addEventListener('input',()=>saveDraft(f));
   T0.t=Date.now();
   tsMount(f,'speak');
 
   hsInput.addEventListener('change',async()=>{
     const file=hsInput.files&&hsInput.files[0];
-    if(!file){headshotState=null;hsInfo.innerHTML='';return}
+    const mine=++job;
+    headshotState=null;resizing=!!file;sync();
+    if(!file){hsInfo.innerHTML='';return}
     hsInfo.innerHTML='<p class="small" style="text-align:left">Resizing headshot…</p>';
     try{
-      headshotState=await resizeHeadshot(file);
+      const done=await resizeHeadshot(file);
+      if(mine!==job)return;
+      headshotState=done;
       const kb=(headshotState.size/1024).toFixed(1);
       hsInfo.innerHTML='<div class="hs-preview"><img src="'+esc(headshotState.dataUrl)+'" alt="Headshot preview"><div><div class="small" style="text-align:left">'+headshotState.width+' × '+headshotState.height+' px · '+kb+' KB PNG</div><button type="button" class="linkbtn" id="hs-clear">Remove headshot</button></div></div>';
       document.getElementById('hs-clear').addEventListener('click',()=>{headshotState=null;hsInput.value='';hsInfo.innerHTML=''});
     }catch(_){
+      if(mine!==job)return;
       headshotState=null;
       hsInput.value='';
       hsInfo.innerHTML='<p class="msg err">'+ERR.headshot+'</p>';
-    }
+    }finally{if(mine===job){resizing=false;sync()}}
   });
 
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
+    if(sending||resizing)return;
     const d=Object.fromEntries(new FormData(f));
-    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.'};
+    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.';mark(f,{name:'n',email:'e',bio:'bi',title:'ti',abstract:'ab',headshot:'hs'}[k])};
+    mark(f);
     if(!String(d.name||'').trim())return bad('name');
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad('email');
     if(!String(d.bio||'').trim())return bad('bio');
@@ -168,21 +194,23 @@ function form(){
     if(TS&&!tk)return bad('check');
     if(TS)d.ts=tk;
     if(headshotState)d.headshot=headshotState.dataUrl;
-    b.disabled=true;m.className='';m.textContent='Submitting…';
+    sending=true;sync();m.className='';m.textContent='Submitting…';
     try{
       const r=await fetch(SPEAK_API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await human(d))}).then(x=>x.json());
       tsReset();
       if(r.ok){
         count('speak/sent');
+        dropDraft();
         v.innerHTML='<h1>Thank you!</h1><p class="msg">Your speaker proposal <strong>'+esc(String(d.title).trim())+'</strong> was received. Our program team will follow up at <strong>'+esc(String(d.email).trim())+'</strong>.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>';
+        toTop();
       }else{
         bad(r.error in ERR?r.error:'x');
-        b.disabled=false;
+        sending=false;sync();
       }
     }catch(_){
       tsReset();
       m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';
-      b.disabled=false;
+      sending=false;sync();
     }
   });
 }

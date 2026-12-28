@@ -10,6 +10,7 @@ body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:syst
 main{max-width:440px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 10px rgba(20,35,63,.08)}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}p{line-height:1.45}
+h1:focus{outline:none}
 label{display:block;font-weight:600;margin:14px 0 4px}
 input{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;border:1px solid #B8C2D3;border-radius:8px}
 input:focus{outline:2px solid #1B3A6B;border-color:#1B3A6B}
@@ -66,6 +67,9 @@ const scale=(name,label,opt)=>'<label>'+label+(opt?' <span class="opt">(optional
   [1,2,3,4,5].map(n=>'<label><input type="radio" name="'+name+'" value="'+n+'"><span>'+n+'</span></label>').join('')+'</div><div class="ends"><span>1 = poor</span><span>5 = excellent</span></div>';
 // What the feedback is about. The keys match FB_TOPICS in checkin.gs and worker/src/constants.js; only a luncheon has ratings.
 const ABOUT=[['luncheon','A luncheon'],['board','The branch board'],['website','The website'],['events','Other events and activities'],['other','Something else']];
+// For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
+const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};
 const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
@@ -80,7 +84,7 @@ function form(){
   '<label for="n">Name <span class="opt">(optional)</span></label><input id="n" name="name" autocomplete="name" maxlength="100">'+
   '<label for="e">Email <span class="opt">(optional, if you would like a reply)</span></label><input id="e" name="email" type="email" autocomplete="email" maxlength="254">'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  (TS?'<div class="ts"></div>':'')+'<button id="b">Send feedback</button><p id="m"></p></form>';
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send feedback</button><p id="m" role="status"></p></form>';
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m'),a=document.getElementById('a');
   const about=()=>{const l=a.value==='luncheon';f.querySelectorAll('.lun').forEach(x=>{x.hidden=!l});document.getElementById('h').textContent=l?'How was the luncheon?':'Share your feedback';m.className='';m.textContent=''};
   a.addEventListener('change',about);about();   // a browser can restore an earlier choice
@@ -89,7 +93,8 @@ function form(){
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const x=Object.fromEntries(new FormData(f));
-    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.'};
+    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.';mark(f,{comment:'c',email:'e'}[k]);if(k==='rating')f.querySelector('input[name=overall]').focus()};
+    mark(f);
     const lunch=x.about==='luncheon';
     if(!lunch){for(const k of ['eventId','overall','speaker','topics'])delete x[k];if(!String(x.comment||'').trim())return bad('comment')}
     else if(!x.overall)return bad('rating');
@@ -102,7 +107,7 @@ function form(){
     try{
       const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(await human(Object.assign({op:'fb-send'},x)))}).then(r=>r.json());
       tsReset();
-      if(r.ok){count('feedback/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">Your feedback was received.'+(lunch?' See you at the next luncheon.':'')+'</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>'}
+      if(r.ok){count('feedback/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">Your feedback was received.'+(lunch?' See you at the next luncheon.':'')+'</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>';toTop()}
       else{bad(r.error);b.disabled=false}
     }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
