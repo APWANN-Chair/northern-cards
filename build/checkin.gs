@@ -958,11 +958,17 @@ function keepIn_(folder, blob) {
 const EMAILS_FOLDER_ID = '1m2eMfJHQjyJBQx6YKkne-P1EaEltNLp9';   // found by ID, so the folder can be renamed or moved
 function fileEmail_(b) {
   const name = String(b.name || ''), html = String(b.html || ''), data = String(b.data || '').replace(/</g, '\\u003c');
-  const title = b.kind === 'saved' ? 'Saved messages' : b.kind === 'sent' ? 'Newsletters and announcements' : '';
+  const title = b.kind === 'newsletter' ? 'Newsletters' : b.kind === 'template' ? 'Ad-Hoc Templates' : b.kind === 'announcement' ? 'Ad-Hoc Announcements' : '';
+  const ym = /^(20\d\d)-(0[1-9]|1[0-2])$/.exec(String(b.month || ''));
   if (!title) return { ok: false, error: 'kind' };
+  if (!ym && b.kind !== 'template') return { ok: false, error: 'month' };
   if (!/^[^\/\\\x00-\x1f]{1,120}$/.test(name)) return { ok: false, error: 'filename' };
   if (!html || html.length + data.length > 14000000) return { ok: false, error: 'data' };
-  const folder = folderIn_(propSheetId_('EMAILS_FOLDER_ID', EMAILS_FOLDER_ID), title);
+  let folder = folderIn_(propSheetId_('EMAILS_FOLDER_ID', EMAILS_FOLDER_ID), title);
+  if (b.kind !== 'template') {   // Newsletters > 2027 > 01 January
+    const month = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][ym[2] - 1];
+    folder = folderIn_(folderIn_(folder.getId(), ym[1]).getId(), ym[2] + ' ' + month);
+  }
   keepIn_(folder, Utilities.newBlob(html + (data ? '\n<script type="application/json" id="board-message">' + data + '</script>' : ''), 'text/html', name + '.html'));
   let pdf = true;
   try { keepIn_(folder, Utilities.newBlob(html, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf')); }

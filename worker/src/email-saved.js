@@ -25,6 +25,8 @@ export async function changeSavedMessage(env, body, by, nowMs) {
     delete all[name];
   } else {
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return { ok: false, error: 'Nothing to save.' };
+    const type = (m) => (m?.data?.mode === 'adhoc' ? 'announcement' : 'newsletter');
+    if (Object.hasOwn(all, name) && type(all[name]) !== type(body)) return { ok: false, error: `a saved ${type(all[name])} already has that name. Choose another one.` };
     // Loaded into another officer's editor later, so nothing but plain formatting is kept.
     const fields = body.data.fields || {};
     for (const k of ['noteHtml', 'html', 'newsHtml', 'ypPastHtml', 'ypNextHtml']) if (fields[k] != null) fields[k] = sanitizeEmailHtml(fields[k]);

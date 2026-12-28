@@ -466,10 +466,10 @@ test('file-email op: a PDF to read and a page to copy from, by kind; the same na
   const home = s.g.DriveApp.createFolder('Any name');
   s.g.PropertiesService.getScriptProperties().setProperty('EMAILS_FOLDER_ID', home.getId());
   const gs = loadGs(['checkin.gs'], s.g);
-  const msg = (o) => ({ op: 'file-email', key: 'send-key', kind: 'saved', name: 'Lunch: Q&A "soon"', html: '<html><body>Hi</body></html>', data: '{"name":"</script><b>"}', ...o });
-  for (const [o, error] of [[{ key: 'x' }, 'key'], [{ kind: 'constructor' }, 'kind'], [{ name: 'a/b' }, 'filename'], [{ name: '' }, 'filename'], [{ html: '' }, 'data'], [{ html: 'x'.repeat(14000001) }, 'data']]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
+  const msg = (o) => ({ op: 'file-email', key: 'send-key', kind: 'template', name: 'Lunch: Q&A "soon"', html: '<html><body>Hi</body></html>', data: '{"name":"</script><b>"}', ...o });
+  for (const [o, error] of [[{ key: 'x' }, 'key'], [{ kind: 'constructor' }, 'kind'], [{ kind: 'newsletter' }, 'month'], [{ kind: 'newsletter', month: '2027-13' }, 'month'], [{ name: 'a/b' }, 'filename'], [{ name: '' }, 'filename'], [{ html: '' }, 'data'], [{ html: 'x'.repeat(14000001) }, 'data']]) assert.deepEqual(post(gs, msg(o)), { ok: false, error });
   assert.deepEqual(post(gs, msg()), { ok: true, pdf: true });
-  assert.deepEqual(s.log.files.map((f) => [f.folder, f.name]), [['Saved messages', 'Lunch: Q&A "soon".html'], ['Saved messages', 'Lunch: Q&A "soon".pdf']]);
+  assert.deepEqual(s.log.files.map((f) => [f.folder, f.name]), [['Ad-Hoc Templates', 'Lunch: Q&A "soon".html'], ['Ad-Hoc Templates', 'Lunch: Q&A "soon".pdf']]);
   const kept = /id="board-message">([\s\S]*)<\/script>$/.exec(s.log.files[0].data)[1];
   assert.doesNotMatch(kept, /</);
   assert.deepEqual(JSON.parse(kept), { name: '</script><b>' });
@@ -480,8 +480,9 @@ test('file-email op: a PDF to read and a page to copy from, by kind; the same na
   post(gs, msg());
   assert.equal(old.trashed, true);
 
-  assert.equal(post(gs, msg({ kind: 'sent', name: '2027-01-05 News', data: '' })).ok, true);
-  assert.deepEqual(home.sub.map((f) => f.name), ['Saved messages', 'Newsletters and announcements']);
+  for (const [kind, month] of [['newsletter', '2027-01'], ['newsletter', '2027-01'], ['newsletter', '2027-12'], ['announcement', '2028-02']]) assert.equal(post(gs, msg({ kind, month, name: '2027-01-05 News', data: '' })).ok, true);
+  const tree = (f) => (f.sub.length ? { [f.name]: f.sub.map(tree) } : f.name);
+  assert.deepEqual(home.sub.map(tree), ['Ad-Hoc Templates', { Newsletters: [{ 2027: ['01 January', '12 December'] }] }, { 'Ad-Hoc Announcements': [{ 2028: ['02 February'] }] }]);
   const make = s.g.Utilities.newBlob;
   s.g.Utilities.newBlob = (...a) => ({ ...make(...a), getAs() { throw new Error('conversion'); } });
   s.g.console = { warn() {} };

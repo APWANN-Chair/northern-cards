@@ -130,7 +130,7 @@ export function createEmailFiler(env, deps = {}) {
   const url = String(env?.CHECKIN_URL || '').trim();
   const key = String(env?.DRAFT_API_KEY || '').trim();
   if (!url || !key) return null;
-  return ({ kind, name, html, data = '' }) => post(url, JSON.stringify({ op: 'file-email', key, kind, name, html, data }), deps, 'file');
+  return ({ kind, month = '', name, html, data = '' }) => post(url, JSON.stringify({ op: 'file-email', key, kind, month, name, html, data }), deps, 'file');
 }
 
 async function post(url, body, deps, what) {

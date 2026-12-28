@@ -288,9 +288,12 @@ test('saved messages are shared, replaced by name, and deleted', async () => {
   const { post } = await setup();
   assert.deepEqual((await post('saved')).messages, []);
   assert.equal((await post('saved', { name: ' ', data: {} })).status, 400);
-  await post('saved', { name: 'Reminder', data: { mode: 'adhoc' } });
+  await post('saved', { name: 'Reminder', data: { mode: 'newsletter', fields: { subject: 'Old' } } });
+  const clash = await post('saved', { name: 'Reminder', data: { mode: 'adhoc' } });
+  assert.deepEqual([clash.status, clash.error], [400, 'a saved newsletter already has that name. Choose another one.'], 'one type never replaces the other');
   const r = await post('saved', { name: 'Reminder', data: { mode: 'newsletter' } });
   assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0].data.fields, undefined);
   assert.deepEqual([r.messages[0].data.mode, r.messages[0].by], ['newsletter', 'chapter@gmail.com']);
   assert.deepEqual((await post('saved', { name: 'Reminder', remove: true })).messages, []);
 });
