@@ -16,6 +16,6 @@ const m=document.getElementById('m');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent('event/register-qr')+'&e=true&rnd='+Math.random()}catch(_){}}
 if(e){m.innerHTML='<p>Opening registration for <strong>'+esc(e.name)+'</strong>…</p><p><a href="'+esc(e.url)+'">Tap here if it does not open</a></p>';setTimeout(()=>location.replace(e.url),400)}
-else{m.innerHTML='<p>No upcoming luncheon is listed yet.</p><p><a href="'+esc(SITE)+'">See the APWA Northern Nevada site</a></p>'}
+else{m.innerHTML='<p><strong>Registration is not open yet.</strong></p><p>The next luncheon has not been listed. <a href="../join/">Join the listserv</a> and we will email you when it opens.</p><p><a href="'+esc(SITE)+'">See the branch events page</a></p>'}
 </script>
 </body></html>

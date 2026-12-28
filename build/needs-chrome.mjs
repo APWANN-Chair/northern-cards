@@ -40,6 +40,7 @@ export const SOCIAL_INPUTS = [
   'sponsors.json',
   'build/social.html',
   'build/social.mjs',
+  'build/place.mjs',
   'assets/logo.png',
   'Register_QR_NorthernBranch.png',
 ];

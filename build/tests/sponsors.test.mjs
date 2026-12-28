@@ -11,7 +11,7 @@ export function world(tabs = {}, opts = {}) {
   const gs = loadGs(['checkin.gs'], s.g);
   const post = b => JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ el: 5000, ...b }) } }).s);   // el: the form was open 5 s
   const rows = () => (ss.getSheetByName('Sponsors') || { rows: [] }).rows;
-  return { ss, gs, log: s.log, opts, post, rows };
+  return { ss, gs, s, log: s.log, opts, post, rows };
 }
 const ago = min => new Date(Date.now() - min * 60000);
 const inq = (o = {}) => Object.assign({ op: 'sp-inquire', name: 'Pat Ray', company: 'Ray Engineering', email: 'Pat@Ray.com', phone: '775-555-0100', eventId: 'EV2', eventName: 'January Luncheon', message: 'We would like to sponsor.' }, o);
@@ -98,4 +98,30 @@ test('sp-list (passphrase only): confirmed, paid and thanked sponsors per lunche
   w.rows()[1][C.Logo] = 'https://apwann.org/api/public/logos/ray.png?v=1';
   w.rows()[2][C.Logo] = 'Received by email';
   assert.deepEqual(w.post({ op: 'sp-list', key }).sponsors.EV2, [{ name: 'Ray Engineering', logoUrl: 'https://apwann.org/api/public/logos/ray.png?v=1' }, '=Odd Co']);
+});
+
+test('a corrected inquiry for the same luncheon updates its row; another luncheon is added; both are emailed', () => {
+  const w = world();
+  w.post(inq());
+  assert.deepEqual(w.post(inq({ phone: '775-555-0199', message: 'Wrong phone before.' })), { ok: true });
+  assert.equal(w.rows().length, 2);
+  assert.deepEqual([w.rows()[1][C.Phone], w.rows()[1][C.Notes], w.rows()[1][C.Status]], ['775-555-0199', 'Wrong phone before.', 'Inquiry']);
+  assert.equal(w.log.sent.length, 2);
+  assert.doesNotMatch(w.log.sent[0].body, /corrects it/);
+  assert.match(w.log.sent[1].body, /775-555-0199[\s\S]*corrects it or adds to it/);
+  w.post(inq({ eventId: 'EV3', eventName: 'February Luncheon' }));
+  assert.equal(w.rows().length, 3);
+  assert.equal(w.rows()[2][C['Event ID']], 'EV3');
+  // Once the board has acted on the row it is not rewritten.
+  w.rows()[1][C.Status] = 'Confirmed';
+  w.post(inq({ phone: '1' }));
+  assert.equal(w.rows()[1][C.Phone], '775-555-0199');
+  assert.equal(w.rows().length, 4);
+});
+
+test('a sponsor inquiry is kept when the contact cannot be emailed, and the row says so', () => {
+  const w = world();
+  w.s.g.MailApp.sendEmail = () => { throw new Error('quota'); };
+  assert.deepEqual(w.post(inq()), { ok: true });
+  assert.equal(w.rows()[1][C.Notes], 'We would like to sponsor. | Sponsor contact was not emailed');
 });

@@ -1,4 +1,5 @@
 * text=auto eol=lf
 
-# Calendar files must keep their CRLF line endings.
+# Calendar and contact files must keep their CRLF line endings.
 *.ics -text
+*.vcf -text

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 import QRCode from 'qrcode';
+import { cleanText, placeText } from './place.mjs';
 import { SOCIAL_INPUTS, SOCIAL_STAMP, SOCIAL_TARGET, computeHash, targetNeedsRun } from './needs-chrome.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -15,21 +16,15 @@ const SITE_URL = 'https://apwann.org';
 export const JOBS_JSON_URL = 'https://apwann.org/jobs/jobs.json';
 export const JOBS_PAGE_URL = 'https://apwann.org/jobs/';
 export const REGISTER_URL_DEFAULT = 'https://apwann.org/register/';
-const LUNCH_VENUE = 'Atlantis Casino Resort Spa';
 export const ASPECTS = {
   wide: { width: 1200, height: 628 },
   square: { width: 1080, height: 1080 },
 };
 const SCALE = 2;   // drawn at twice the size, so the pictures stay sharp
 
-const cleanText = (v, max = 300) => String(v == null ? '' : v).replace(/[\x00-\x1f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const safeId = (v, fallback = 'event') => String(v || fallback).replace(/[^A-Za-z0-9_-]/g, '') || fallback;
 
-// The Square listings only give the street address, which people don't know by heart.
-export function placeText(where) {
-  const w = cleanText(where, 160);
-  return /^3800 S(outh|\.)? Virginia/i.test(w) ? `${LUNCH_VENUE}, ${w}` : w;
-}
+export { placeText };
 
 // apwann.org/register/2027-01-21/ : each luncheon's own registration address. Its preview picture is the promo card, and
 // it forwards to Square. v changes with the card, because LinkedIn keeps a preview for about a week.

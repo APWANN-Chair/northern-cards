@@ -14,7 +14,7 @@ function world(members = [['Bo Diaz', 'Bo@X.com'], ['Cy Lee', 'cy@x.com']], opts
   const mem = () => ss.getSheetByName('Members').rows;
   const su = () => ss.getSheetByName('Sign-ups').rows;
   const tokenIn = m => (m.body.match(/[?&](?:confirm|bye)=([a-f0-9]{32})/) || [])[1];
-  return { ss, gs, log: s.log, post, mem, su, tokenIn };
+  return { ss, gs, s, log: s.log, post, mem, su, tokenIn };
 }
 const ago = min => new Date(Date.now() - min * 60000);
 
@@ -164,4 +164,33 @@ test('bad tokens are refused; check-in operations still need the passphrase; Pas
   assert.deepEqual(w.post({ op: 'get', event: 'EV1' }), { ok: false, error: 'key' });
   assert.deepEqual(w.post({ op: 'roster', events: [] }), { ok: false, error: 'key' });
   assert.equal(w.ss.getSheetByName('Paste List').rows[1][0], '=TEXTJOIN("; ",TRUE,Members!B2:B999)');
+});
+
+test('a join sent minutes ago does not swallow a leave request (and the other way round)', () => {
+  const w = world();
+  w.post({ op: 'ls-join', name: 'Bo', email: 'bo@x.com' });
+  assert.deepEqual(w.post({ op: 'ls-leave', email: 'bo@x.com' }), { ok: true });
+  assert.equal(w.log.sent.length, 2);
+  assert.match(w.log.sent[1].subject, /Confirm: leave/);
+  for (let i = 0; i < 4; i++) { w.post({ op: 'ls-join', name: 'Bo', email: 'bo@x.com' }); w.post({ op: 'ls-leave', email: 'bo@x.com' }); }
+  assert.equal(w.log.sent.length, 2, 'still one email of each kind every 10 minutes');
+});
+
+test('when the email cannot be sent the page says so, trying again works, and an earlier link keeps working', () => {
+  const w = world();
+  w.post({ op: 'ls-join', name: 'Ann', email: 'ann@x.com' });
+  const first = w.tokenIn(w.log.sent[0]);
+  w.su()[1][S.Requested] = ago(11);
+  const send = w.s.g.MailApp.sendEmail;
+  w.s.g.MailApp.sendEmail = () => { throw new Error('quota'); };
+  assert.deepEqual(w.post({ op: 'ls-join', name: 'Ann', email: 'ann@x.com' }), { ok: false, error: 'mail' });
+  assert.deepEqual([w.su()[2][S.Status], w.su()[2][S.Token], w.su()[1][S.Status]], ['Email failed', '', 'Pending']);
+  w.s.g.MailApp.sendEmail = send;
+  const early = world(), send2 = early.s.g.MailApp.sendEmail;
+  early.s.g.MailApp.sendEmail = () => { throw new Error('quota'); };
+  early.post({ op: 'ls-join', name: 'Dee', email: 'dee@x.com' });
+  early.s.g.MailApp.sendEmail = send2;
+  assert.deepEqual(early.post({ op: 'ls-join', name: 'Dee', email: 'dee@x.com' }), { ok: true });
+  assert.equal(early.su()[2][S.Status], 'Pending', 'no 10 minute wait after a failed email');
+  assert.deepEqual(w.post({ op: 'ls-confirm', token: first }), { ok: true, status: 'subscribed' });
 });

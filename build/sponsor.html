@@ -10,6 +10,7 @@ body{margin:0;min-height:100vh;background:#EEF1F6;color:#14233F;font-family:syst
 main{max-width:440px;margin:0 auto;background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 10px rgba(20,35,63,.08)}
 header{text-align:center}header img{max-width:220px;width:70%}
 h1{font-size:1.35rem;margin:14px 0 6px;text-align:center}p{line-height:1.45}
+h1:focus{outline:none}
 label{display:block;font-weight:600;margin:14px 0 4px}
 input{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;border:1px solid #B8C2D3;border-radius:8px}
 input:focus{outline:2px solid #1B3A6B;border-color:#1B3A6B}
@@ -54,6 +55,9 @@ const MAXM=2;
 const ERR={email:'That email address does not look right. Please check it.',name:'Please enter your name.',company:'Please enter your company or organization.',busy:'Too many inquiries today. Please try again tomorrow, or email '+MAIL+'.',months:'Please choose at most '+MAXM+' luncheons, or email '+MAIL+' to sponsor more.',check:'The spam check has not finished yet. Please wait a moment and press the button again, or email '+MAIL+'.'};
 const now=Date.now();
 const upcoming=EVENTS.filter(e=>!e.end||Date.parse(e.end)>now);
+// For screen readers and phones: the field with the problem gets the focus, and a new screen starts at its heading.
+const mark=(f,id)=>{f.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby')});const x=id&&document.getElementById(id);if(x){x.setAttribute('aria-invalid','true');x.setAttribute('aria-describedby','m');x.focus()}};
+const toTop=()=>{const h=v.querySelector('h1');if(h&&h.focus){h.tabIndex=-1;h.focus()}};
 const T0={t:Date.now()};
 // The server drops posts made faster than a person fills a form (checkin.gs FORM_MIN_MS); el is how long the form was open.
 const human=async d=>{const w=2500-(Date.now()-T0.t);if(w>0)await new Promise(r=>setTimeout(r,w));d.el=Date.now()-T0.t;return d};
@@ -68,14 +72,15 @@ function form(){
   upcoming.map(e=>'<label class="cb"><input type="checkbox" name="ev" value="'+esc(e.id)+'"> '+esc(e.name)+(e.when?' · '+esc(e.when):'')+'</label>').join('')+'</fieldset>'+
   '<label for="m2">Message <span class="opt">(optional)</span></label><textarea id="m2" name="message" maxlength="1000"></textarea>'+
   '<div class="hp" aria-hidden="true"><label for="w">Website</label><input id="w" name="website" tabindex="-1" autocomplete="off"></div>'+
-  (TS?'<div class="ts"></div>':'')+'<button id="b">Send</button><p id="m"></p></form>';
+  (TS?'<div class="ts"></div>':'')+'<button id="b">Send</button><p id="m" role="status"></p></form>';
   const f=document.getElementById('f'),b=document.getElementById('b'),m=document.getElementById('m');
   T0.t=Date.now();
   tsMount(f,'sponsor');
   f.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const d=Object.fromEntries(new FormData(f));
-    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]};
+    const bad=k=>{m.className='msg err';m.innerHTML=ERR[k]||'Something went wrong. Please try again, or email '+MAIL+'.';mark(f,{name:'n',company:'c',email:'e'}[k]);if(k==='months')f.querySelector('input[name=ev]').focus()};
+    mark(f);
     if(!String(d.name||'').trim())return bad('name');
     if(!String(d.company||'').trim())return bad('company');
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(d.email||'').trim()))return bad('email');
@@ -90,8 +95,8 @@ function form(){
     try{
       const r=await fetch(CK,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(await human(Object.assign({op:'sp-inquire'},d)))}).then(x=>x.json());
       tsReset();
-      if(r.ok){count('sponsor/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">We received your sponsorship inquiry for <strong>'+esc(String(d.company).trim())+'</strong>. Someone from the APWA Northern Nevada Branch will reply to <strong>'+esc(String(d.email).trim())+'</strong> soon.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>'}
-      else{bad(r.error in ERR?r.error:'x');if(!(r.error in ERR))m.innerHTML='Something went wrong. Please try again, or email '+MAIL+'.';b.disabled=false}
+      if(r.ok){count('sponsor/sent');v.innerHTML='<h1>Thank you!</h1><p class="msg">We received your sponsorship inquiry for <strong>'+esc(String(d.company).trim())+'</strong>. Someone from the APWA Northern Nevada Branch will reply to <strong>'+esc(String(d.email).trim())+'</strong> soon.</p><p class="small"><a href="../register/">Register for the next luncheon</a></p>';toTop()}
+      else{bad(r.error);b.disabled=false}
     }catch(_){tsReset();m.className='msg err';m.innerHTML='Could not reach the server. Please try again, or email '+MAIL+'.';b.disabled=false}
   });
 }

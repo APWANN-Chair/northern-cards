@@ -88,6 +88,7 @@ a:focus-visible,button:focus-visible,.act:focus-visible,.qtrack:focus-visible{ou
 .row .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .row .v{font-weight:500;overflow-wrap:anywhere;min-width:0}
 .row .t{flex:1;min-width:0}
+.savec{display:block;margin-top:12px;padding:11px;border-radius:8px;background:var(--navy);color:var(--bg);text-align:center;font-weight:600;text-decoration:none}
 .act,button.copy{flex:none;font:inherit;font-size:13px;font-weight:600;border-radius:8px;border:1px solid var(--navy);background:transparent;color:var(--navy);padding:6px 10px;text-decoration:none;cursor:pointer}
 .ev{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:16px;padding:18px 20px;margin-top:14px}
 .ev .soon{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--chipfg);letter-spacing:.04em;text-transform:none;font-size:12px}
@@ -253,6 +254,7 @@ function render(m){
   <h1>${esc(m.name)}</h1>${m.cred?`<div class="cred">${esc(m.cred)}</div>`:''}
   <p class="org">${esc(m.org)}</p>${m.addr?`<p class="addr">${esc(m.addr)}</p>`:''}</div>${m.photo?`<img class="cphoto" src="${esc(m.photo)}" alt="${esc(m.name)}" width="120" height="120">`:''}</div>
   <div class="rows">${rows.map(r=>`<div class="row"><div class="t"><div class="k">${r[0]}</div><div class="v">${esc(r[1])}</div></div><a class="act" href="${esc(r[2])}">${r[3]}</a><button class="copy" type="button" data-c="${esc(r[1])}">Copy</button></div>`).join('')}</div>
+  <a class="savec" href="contacts/${esc(m.slug)}.vcf" data-t="save-contact">Save contact</a>
   <section class="qrc" aria-label="Scan codes">
    <div class="qtrack" id="qtrack" tabindex="0">${QS(m).map((q,i,a)=>`<figure class="qslide" aria-label="${i+1} of ${a.length}"><div class="tile"><img src="${q.src}" alt="${esc(q.alt)}"></div><h2>${q.h}</h2><p>${q.p}</p></figure>`).join('')}</div>
    <div class="qnav">${QS(m).map((q,i)=>`<button type="button" class="qpill" data-q="${i}" aria-current="${i?'false':'true'}">${q.tab}</button>`).join('')}</div>
@@ -282,14 +284,18 @@ function eventHtml(e){
   const cal=/Android/i.test(navigator.userAgent)?gcal(e):e.ics;
   const [sl,live]=soon(e);
   const det=(e.topic||e.speaker)?`<div class="det">${e.topic?`<div><b>Topic:</b> ${esc(e.topic)}</div>`:''}${e.speaker?`<div><b>Speaker:</b> ${esc(e.speaker)}</div>`:''}</div>`:'';
-  return `<div class="k">Next branch event<span class="soon${live?' now':''}">${sl}</span></div><h3>${esc(e.name)}</h3><p class="d">${esc(e.when)}</p>${e.where?`<p class="w">${esc(e.where)}</p>`:''}${det}
-  <div class="b"><a class="act pri" href="${esc(e.url)}" data-t="register">Register</a><a class="act" href="${esc(cal)}" data-t="calendar">Add to calendar</a></div>`;
+  // Once an event has started, its registration is over: the button is for the one after it, if that is listed.
+  const reg=nextToRegister();
+  return `<div class="k">${live?'Branch event':'Next branch event'}<span class="soon${live?' now':''}">${sl}</span></div><h3>${esc(e.name)}</h3><p class="d">${esc(e.when)}</p>${e.where?`<p class="w">${esc(e.where)}</p>`:''}${det}
+  <div class="b">${reg?`<a class="act pri" href="${esc(reg.url)}" data-t="register">${reg===e?'Register':'Register for '+esc(reg.when.split(' · ')[0])}</a>`:''}<a class="act" href="${esc(cal)}" data-t="calendar">Add to calendar</a></div>`;
 }
+const nextToRegister=()=>EV.find(x=>Date.parse(x.start)>Date.now());
+const NO_EVENT='<div class="k">Next luncheon</div><h3>Registration is not open yet</h3><p class="d">The next luncheon will show here once it is listed. Join the listserv to hear about it by email.</p><div class="b"><a class="act pri" href="join/" data-t="home-join">Join the listserv</a></div>';
 function showEvent(){
   const e=EV.find(x=>Date.parse(x.end)>Date.now());
   const homeBox=$('#home-ev'),cardBox=$('#ev'),heroReg=$('#hero-reg');
   if(!e){
-    if(homeBox)homeBox.hidden=true;
+    if(homeBox){homeBox.innerHTML=NO_EVENT;homeBox.hidden=false}
     if(cardBox)cardBox.hidden=true;
     if($('#regq'))$('#regq').hidden=true;
     if(heroReg)heroReg.href='register/';
@@ -298,8 +304,9 @@ function showEvent(){
   const html=eventHtml(e);
   if(homeBox){homeBox.innerHTML=html;homeBox.hidden=false}
   if(cardBox){cardBox.innerHTML=html;cardBox.hidden=false}
-  if($('#regq'))$('#regq').hidden=false;
-  if(heroReg)heroReg.href=e.url||'register/';
+  const reg=nextToRegister();
+  if($('#regq'))$('#regq').hidden=!reg;
+  if(heroReg)heroReg.href=reg&&reg.url||'register/';
 }
 
 function tabsHtml(cur){
