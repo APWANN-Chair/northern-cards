@@ -336,3 +336,19 @@ test('4:30 PM: a headcount changed after it was sent gets a reminder; an unchang
   assert.match(m.text, /venue was told 4[\s\S]*Total: 6/);
   assert.match((await run(row(4, 4, 'Podium and mic', 'Podium')))[0].text, /notes are different/);
 });
+
+test('an email that went out is not sent again or reported as failed when noting it down fails', async () => {
+  const emails = [];
+  const env = jobEnv(), put = env.APWA_KV.put.bind(env.APWA_KV);
+  let fails = 1;
+  env.APWA_KV.put = async (k, ...a) => { if (k.includes(':t14_audit') && fails-- > 0) throw new Error('KV 429'); return put(k, ...a); };
+  const deps = { sheets: createMockSheets({ 'sponsors!Sponsors': [SP_ROW_HEAD] }), events: [], eventDetails: [READY], sendEmail: async (m) => emails.push(m) };
+  await runRunbookCrons(new Date('2027-01-07T17:00:00Z'), env, deps);
+  await runRunbookCrons(new Date('2027-01-08T00:30:00Z'), env, deps);
+  assert.deepEqual(emails.map((m) => m.nudgeType), ['t14_audit']);
+  // Even when it can never be noted, it is not called a failed job.
+  const other = jobEnv(), sent = [];
+  other.APWA_KV.put = async () => { throw new Error('KV down'); };
+  await runRunbookCrons(new Date('2027-01-08T00:30:00Z'), other, { ...deps, sendEmail: async (m) => sent.push(m) });
+  assert.deepEqual(sent.map((m) => m.nudgeType), ['t14_audit']);
+});

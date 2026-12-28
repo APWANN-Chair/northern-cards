@@ -228,3 +228,27 @@ test('Speakers: a change that could not be saved goes back, and typed notes stay
   assert.equal(b.get('#spk-msg-0').textContent, 'Saved');
   assert.match(list.innerHTML, />Call Tuesday<\/textarea>/, 'still typed, not saved');
 });
+
+test('Headcount that cannot be read says so: no made-up total, no venue email, and typing is kept', async () => {
+  const s = hcServer();
+  let down = false;
+  const b = load(async (url, init) => (down && /headcount/.test(url) ? { ...answer({ ok: false, code: 'sheets_read', error: 'Google Sheets could not be read. Try again in a minute.' }), ok: false, status: 502 }
+    : /attendees/.test(url) ? answer({ ok: true, events: [{ ...luncheon([]), id: 'EV0', start: '2027-01-21T18:30:00Z' }, luncheon([])], checks: {} }) : s.fetchImpl(url, init)));
+  await b.showHeadcount('EV1');
+  assert.match(b.get('#hc-tiles').innerHTML, /<b>4<\/b><span>Final/);
+  b.get('#hc-notes').oninput({ target: { value: 'My new notes' } });
+  down = true;
+  await b.showHeadcount();
+  const page = b.get('#v').innerHTML;
+  assert.match(page, /could not be loaded: Google Sheets could not be read/);
+  assert.doesNotMatch(page, /Someone else saved/);
+  assert.match(page, /value="EV1" selected/);
+  assert.match(page, /My new notes/);
+  assert.equal(b.draft().notes, 'My new notes');
+  assert.match(b.get('#hc-tiles').innerHTML, /<b>–<\/b><span>Final/);
+  assert.match(page, /id="hc-send" hidden/);
+  down = false;
+  await b.showHeadcount();
+  assert.doesNotMatch(b.get('#v').innerHTML, /id="hc-send" hidden/);
+  assert.equal(b.draft().notes, 'My new notes');
+});

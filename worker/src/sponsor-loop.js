@@ -236,7 +236,7 @@ function invoiceDescription(env, { sponsorId, luncheon }) {
   ].join('\n');
 }
 
-async function createAndPublishSquareInvoice(env, {
+export async function createAndPublishSquareInvoice(env, {
   sponsorId,
   company,
   contact,
@@ -249,7 +249,9 @@ async function createAndPublishSquareInvoice(env, {
   day,
 }, deps) {
   // The same request on the same day gets the same key, so a retry or a second click returns the first invoice.
-  const idemKey = async (kind, body) => (await sha256Hex(JSON.stringify([kind, sponsorId, day, body]))).slice(0, 40);
+  // attempt goes up when that first invoice was cancelled in Square, so a new one is made.
+  let attempt = 1;
+  const idemKey = async (kind, body) => (await sha256Hex(JSON.stringify([kind, sponsorId, day, body, ...(attempt > 1 ? [attempt] : [])]))).slice(0, 40);
   const locationId = await resolveSquareLocationId(env, deps);
   const customerId = await findOrCreateSquareCustomer(
     env,
@@ -258,40 +260,43 @@ async function createAndPublishSquareInvoice(env, {
   );
 
   const amountCents = Math.round(amountDollars * 100);
-  const orderRes = await squareFetch(
-    env,
-    '/orders',
-    {
-      idempotency_key: await idemKey('order', [amountCents, luncheon]),
-      order: {
-        location_id: locationId,
-        customer_id: customerId,
-        reference_id: sponsorId,
-        metadata: {
-          apwa_sponsor_id: sponsorId,
-          apwa_kind: 'sponsor_invoice',
-        },
-        line_items: [
-          {
-            name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
-            quantity: '1',
-            base_price_money: {
-              amount: amountCents,
-              currency: 'USD',
-            },
+  const createOrder = async () => {
+    const orderRes = await squareFetch(
+      env,
+      '/orders',
+      {
+        idempotency_key: await idemKey('order', [amountCents, luncheon]),
+        order: {
+          location_id: locationId,
+          customer_id: customerId,
+          reference_id: sponsorId,
+          metadata: {
+            apwa_sponsor_id: sponsorId,
+            apwa_kind: 'sponsor_invoice',
           },
-        ],
+          line_items: [
+            {
+              name: `APWA Northern Nevada Luncheon Sponsorship${luncheon ? ` — ${shortLuncheon(luncheon)}` : ''}`,
+              quantity: '1',
+              base_price_money: {
+                amount: amountCents,
+                currency: 'USD',
+              },
+            },
+          ],
+        },
       },
-    },
-    deps,
-  );
+      deps,
+    );
 
-  const orderId = orderRes?.order?.id;
-  if (!orderId) {
-    throw new Error('Square order creation returned no id');
-  }
+    const orderId = orderRes?.order?.id;
+    if (!orderId) {
+      throw new Error('Square order creation returned no id');
+    }
+    return orderId;
+  };
 
-  const create = async (number) => squareFetch(
+  const create = async (number, orderId) => squareFetch(
     env,
     '/invoices',
     {
@@ -323,20 +328,29 @@ async function createAndPublishSquareInvoice(env, {
     deps,
   );
   // Square refuses a number it has seen before (a sponsor invoiced again): add -2, -3, then let Square pick its own.
-  let invRes;
-  for (const number of invoice ? [invoice.number, `${invoice.number}-2`, `${invoice.number}-3`, ''] : ['']) {
-    try {
-      invRes = await create(number);
-      break;
-    } catch (err) {
-      if (!number || !/returned 4(00|09)\b/.test(err?.message)) throw err;
+  const createInvoice = async (orderId) => {
+    for (const number of invoice ? [invoice.number, `${invoice.number}-2`, `${invoice.number}-3`, ''] : ['']) {
+      try {
+        const draft = (await create(number, orderId))?.invoice;
+        if (!draft?.id) throw new Error('Square invoice creation returned no id');
+        return draft;
+      } catch (err) {
+        if (!number || !/returned 4(00|09)\b/.test(err?.message)) throw err;
+      }
     }
-  }
+  };
 
-  const draftInvoice = invRes?.invoice;
-  if (!draftInvoice?.id) {
-    throw new Error('Square invoice creation returned no id');
+  let orderId;
+  let draftInvoice;
+  for (; attempt <= 5; attempt++) {
+    orderId = await createOrder();
+    draftInvoice = await createInvoice(orderId);
+    // Square answers a repeated request with its first answer, even if that invoice was cancelled since: look at it now.
+    const now = await squareFetch(env, `/invoices/${encodeURIComponent(draftInvoice.id)}`, null, deps).catch(() => null);
+    if (now?.invoice?.status !== 'CANCELED') break;
+    draftInvoice = null;
   }
+  if (!draftInvoice) throw new Error('The Square invoices for this sponsor made today were all cancelled. Try again tomorrow.');
 
   const pubRes = await squareFetch(
     env,
@@ -504,7 +518,7 @@ export async function handlePostBoardSponsorConfirm(request, auth, env, deps = {
           amountDollars: amount,
           dueDate,
           invoice,
-          day: new Date(nowMs).toISOString().slice(0, 10),
+          day: pacific(new Date(nowMs)),
         },
         deps,
       );

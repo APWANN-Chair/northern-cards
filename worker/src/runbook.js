@@ -419,6 +419,13 @@ export async function tellChair(env, deps, job, now = new Date(), advice = 'Noth
   }
 }
 
+/** The email has gone out: noting that is tried a few times, and never makes the job count as failed. */
+async function noteSent(kv, key, at) {
+  for (let i = 0; i < 3; i++) {
+    try { return await markIdempotentDone(kv, key, at); } catch (err) { console.error(`${key} sent but not noted:`, err?.message || err); }
+  }
+}
+
 /**
  * DST-safe event-driven runbook cron runner.
  * Evaluates all nudges against `America/Los_Angeles` local time and KV idempotency keys.
@@ -442,7 +449,7 @@ export async function runRunbookCrons(now = new Date(), env = {}, deps = {}) {
     }
     try {
       const res = await send();
-      if (res.status !== 'no-emailer') await markIdempotentDone(kv, key, new Date(now).toISOString());
+      if (res.status !== 'no-emailer') await noteSent(kv, key, new Date(now).toISOString());
       triggered.push({ eventId: ev.id, nudgeType, ...res });
     } catch (err) {
       console.error(`runbook ${nudgeType} failed for ${ev.id}:`, err?.message || err);

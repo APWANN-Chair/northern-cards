@@ -5,7 +5,7 @@ import { SHEET_SPONSORS, SP_C, SP_HEAD, sponsorRowKey } from '../src/constants.j
 import { createHandler } from '../src/index.js';
 import { writeZip } from '../src/invoice.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { handleGetBoardSponsorLogo, luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
+import { createAndPublishSquareInvoice, handleGetBoardSponsorLogo, luncheonDueDate, shortLuncheon, signLogoToken, verifyLogoToken } from '../src/sponsor-loop.js';
 import { companyKey, companyLogoUrl, fileLogos } from '../src/logo-library.js';
 import { isPaidTicketOrder } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
@@ -570,4 +570,27 @@ test('uploads are copied to Drive once: the original when there is one, again af
   assert.equal(await fileLogos(env, deps), 1);
   assert.equal(posts[2].filename, 'Beta 2027-01-06.png');
   assert.equal(await fileLogos({ ...env, DRAFT_API_KEY: '' }, deps), 0);
+});
+
+test('invoicing again the same day after the first invoice was cancelled in Square makes a new one; a plain retry does not', async () => {
+  const replay = new Map(), status = new Map();
+  let made = 0;
+  const fetchImpl = async (url, init) => {
+    const path = url.split('/v2')[1], body = init?.body ? JSON.parse(init.body) : null, ok = (x) => new Response(JSON.stringify(x), { status: 200 });
+    if (path === '/locations') return ok({ locations: [{ id: 'L' }] });
+    if (path === '/customers/search') return ok({ customers: [{ id: 'C' }] });
+    if (!body) return ok({ invoice: { id: path.split('/')[2], status: status.get(path.split('/')[2]) } });
+    if (!replay.has(body.idempotency_key)) {
+      if (path === '/orders') replay.set(body.idempotency_key, { order: { id: 'O' + ++made } });
+      else if (path === '/invoices') { const id = 'I_' + body.invoice.order_id; status.set(id, 'DRAFT'); replay.set(body.idempotency_key, { invoice: { id, version: 0, status: 'DRAFT' } }); }
+      else { const id = path.split('/')[2]; status.set(id, 'UNPAID'); replay.set(body.idempotency_key, { invoice: { id, status: 'UNPAID', public_url: 'https://pay.test/' + id } }); }
+    }
+    return ok(replay.get(body.idempotency_key));
+  };
+  const send = () => createAndPublishSquareInvoice({ SQUARE_TOKEN: 't' }, { sponsorId: 'SP-1', company: 'Acme', contact: 'Pat', email: 'p@example.test', luncheon: 'Mar Luncheon', amountDollars: 250, dueDate: '2027-03-01', day: '2027-02-01' }, { fetchImpl });
+  assert.equal((await send()).invoiceId, 'I_O1');
+  assert.equal((await send()).invoiceId, 'I_O1');
+  status.set('I_O1', 'CANCELED');
+  assert.deepEqual([(await send()).publicUrl, (await send()).publicUrl], ['https://pay.test/I_O2', 'https://pay.test/I_O2']);
+  assert.equal(made, 2);
 });

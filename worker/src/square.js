@@ -238,24 +238,39 @@ async function fetchListedEvents(env, fetchImpl) {
   }
 }
 
-/** The luncheons to sync and their ticket types. The site's list leads, so a new luncheon is picked up; the KV copy is for when it cannot be read. */
+/**
+ * The luncheons to sync and their ticket types. The site's list leads, so a new luncheon is picked up. The KV copy is for when it
+ * cannot be read, and keeps a luncheon hidden in Square (to close registration) syncing until it is over.
+ * noTickets: luncheons whose ticket types are not known, such as a deleted item. Their attendees must be left as they are.
+ */
 export async function resolveEventsAndVariations(env, deps = {}) {
   let events = deps.events;
+  const hidden = new Set();
+  const saveList = async () => {
+    const text = JSON.stringify(events);
+    if (await env.APWA_KV.get('roster:events').catch(() => null) !== text) await env.APWA_KV.put('roster:events', text);
+  };
   if (events === undefined) {
     events = await fetchListedEvents(env, deps.fetchImpl || globalThis.fetch);
-    if (events?.length && env?.APWA_KV) {
-      const text = JSON.stringify(events);
-      if (await env.APWA_KV.get('roster:events').catch(() => null) !== text) await env.APWA_KV.put('roster:events', text);
-    }
-    if (!events && env?.APWA_KV) {
-      const cached = await env.APWA_KV.get('roster:events', 'json').catch(() => null);
-      if (Array.isArray(cached)) events = cached;
+    const cached = env?.APWA_KV ? await env.APWA_KV.get('roster:events', 'json').catch(() => null) : null;
+    if (!events) {
+      events = Array.isArray(cached) ? cached : [];
+    } else if (env?.APWA_KV) {
+      const onSite = new Set(events.map((ev) => ev.id));
+      for (const ev of Array.isArray(cached) ? cached : []) {
+        if (ev?.id && !onSite.has(ev.id) && Date.parse(ev.end) > Date.now() - 86400e3) {
+          hidden.add(ev.id);
+          events.push(ev);
+        }
+      }
+      if (hidden.size) events.sort((a, b) => String(a.start).localeCompare(String(b.start)));
+      if (events.length) await saveList();
     }
   }
   events = events || [];
 
   if (deps.eventVariationMap) {
-    return { events, eventVariationMap: deps.eventVariationMap };
+    return { events, eventVariationMap: deps.eventVariationMap, noTickets: new Set() };
   }
 
   const map = new Map();
@@ -277,6 +292,10 @@ export async function resolveEventsAndVariations(env, deps = {}) {
       } catch (err) {
         if (err.status !== 404) throw err;
         console.warn(`Luncheon ${ev.id} is not in Square any more; skipped`);
+        if (hidden.has(ev.id)) {   // gone from the site and from Square
+          events = events.filter((x) => x !== ev);
+          await saveList();
+        }
         continue;
       }
       for (const v of obj?.item_data?.variations || []) {
@@ -287,7 +306,8 @@ export async function resolveEventsAndVariations(env, deps = {}) {
       await env.APWA_KV.put('square:variation_map', JSON.stringify(Object.fromEntries(map)), { expirationTtl: 3600 });
     }
   }
-  return { events, eventVariationMap: map };
+  const mapped = new Set(map.values());
+  return { events, eventVariationMap: map, noTickets: new Set(events.map((ev) => ev.id).filter((id) => !mapped.has(id))) };
 }
 
 export async function orderToEventSeats(order, eventVariationMap, env, deps = {}, caches = {}) {
@@ -495,13 +515,14 @@ export async function processSquareEvent(payload, env, deps = {}) {
       const order = orderRes.order;
       if (!order) return { ok: true, skipped: 'missing-order' };
 
-      const { events, eventVariationMap } = await resolveEventsAndVariations(env, deps);
+      const { events, eventVariationMap, noTickets } = await resolveEventsAndVariations(env, deps);
       const seatsByEvent = await orderToEventSeats(order, eventVariationMap, env, deps);
       const orderPrefix = `${String(order.id).slice(-8)}-`;
 
       // Update affected events (including removing rows if an order was canceled/fully returned).
       const touchedEvents = [];
       for (const ev of events) {
+        if (noTickets.has(ev.id)) continue;
         const newOrderRows = seatsByEvent.get(ev.id) || [];
         const cachedRoster = env?.APWA_KV
           ? await env.APWA_KV.get(`roster:${ev.id}`, 'json').catch(() => null)
@@ -636,7 +657,7 @@ export async function handleSquareWebhook(request, env, ctx, deps = {}) {
  * and invoice-backed orders, heals missed/partial webhook writes, and replays dirty invoice updates.
  */
 export async function reconcileSquare(env, deps = {}) {
-  const { events, eventVariationMap } = await resolveEventsAndVariations(env, deps);
+  const { events, eventVariationMap, noTickets } = await resolveEventsAndVariations(env, deps);
   const locationsRes = await squareFetch(env, '/locations', null, deps);
   const locationIds = (locationsRes.locations || []).map((l) => l.id).filter(Boolean);
   if (!locationIds.length) {
@@ -684,7 +705,7 @@ export async function reconcileSquare(env, deps = {}) {
     }
   }
 
-  const eventPayloads = events.map((ev) => ({
+  const eventPayloads = events.filter((ev) => !noTickets.has(ev.id)).map((ev) => ({
     ...ev,
     rows: rowsByEvent.get(ev.id) || [],
   }));

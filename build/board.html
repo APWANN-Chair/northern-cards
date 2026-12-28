@@ -1052,15 +1052,18 @@ async function loadHeadcountFallbackEvents(){
 async function showHeadcount(eventId){
   if(eventId)HC_EV=eventId;
   shell('Headcount','<p class="small">Loading headcount…</p>');
-  let raw=null,legacyNotice='';
+  let raw=null,legacyNotice='',unread=false;   // unread: the saved comps are not known, so there is no total to give
   const fbEvents=await loadHeadcountEvents();
   if(!HC_EV&&fbEvents[0]&&fbEvents[0].id)HC_EV=fbEvents[0].id;
   if(ACCESS_MODE){
     try{
-      raw=await call('hc-get',HC_EV?{eventId:HC_EV}:undefined);
+      const r=await call('hc-get',HC_EV?{eventId:HC_EV}:undefined);
+      if(r.ok===false)throw new Error(r.error||'read');
+      raw=r;
     }catch(e){
       if(e.status===401){page('<p class="card err">Your sign-in has expired. Sign in again at the top of the page.</p>');return}
-      legacyNotice='The headcount could not be loaded: '+plain(e)+' Showing what this device has.';
+      unread=true;
+      legacyNotice='The headcount could not be loaded: '+plain(e)+' The total and the venue email come back once it loads.';
     }
   }else{
     legacyNotice='Legacy GAS-only mode: adjustments calculate and save on this device only. Shared headcount saving, automated Monday nudges, and venue sent tracking require Worker mode (/api/board).';
@@ -1073,7 +1076,7 @@ async function showHeadcount(eventId){
     raw={events:fbEvents,eventId:ev.id,eventName:ev.name,headcountDueAt:(saved&&saved.headcountDueAt)||(cut?cut.toISOString():''),adjustments:saved&&saved.adjustments,notes:saved&&saved.notes};
   }
   const st=hcNormalize(raw,fbEvents);
-  HC_EV=st.eventId;
+  HC_EV=st.eventId;st.unread=unread;
   const d=HC_DRAFT&&HC_DRAFT.eventId===st.eventId?HC_DRAFT:null;
   if(d&&(legacyNotice||d.revision===st.revision)){
     Object.assign(st,{adjustments:d.adjustments,notes:d.notes,headcountDueAt:d.headcountDueAt,revision:d.revision,edits:1,kept:true});HC_DRAFT=st;
@@ -1111,25 +1114,25 @@ function renderHeadcount(st,notice){
     +'<p id="hc-msg" class="small" style="min-height:1.2em"></p>'
     +'<h2>Dietary Restrictions <span id="hc-diet-n"></span></h2>'
     +'<div id="hc-diet"></div>'
-    +'<h2>Treasurer Delivery</h2>'
+    +'<div id="hc-send"'+(st.unread?' hidden':'')+'><h2>Treasurer Delivery</h2>'
     +'<div class="abtn" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'
     +'<a class="act" id="hc-mailto" data-account="'+esc(st.mailAccount)+'" href="#">Open Venue Email (Treasurer)</a>'
     +'<button type="button" class="act" id="hc-copy">Copy Full Email</button>'
     +'<button type="button" class="act" id="hc-sent">Mark Sent to Venue</button>'
     +'</div>'
-    +'<p id="hc-act-msg" class="small" style="min-height:1.2em"></p>'
+    +'<p id="hc-act-msg" class="small" style="min-height:1.2em"></p></div>'
   );
 
   function updateDerived(){
     const calc=hcCalc(st);
     $('#hc-tiles').innerHTML=
       '<div class="tile2"><b>'+calc.paid+'</b><span>Paid</span></div>'
-      +'<div class="tile2"><b>+'+calc.effectiveComps+'</b><span>Effective Comps</span></div>'
-      +'<div class="tile2 hi"><b>'+calc.total+'</b><span>Final Guaranteed</span></div>';
+      +'<div class="tile2"><b>+'+(st.unread?'–':calc.effectiveComps)+'</b><span>Effective Comps</span></div>'
+      +'<div class="tile2 hi"><b>'+(st.unread?'–':calc.total)+'</b><span>Final Guaranteed</span></div>';
     const tb=hcTables(calc);
-    $('#hc-tables').textContent=calc.total?tb.text:'';
+    $('#hc-tables').textContent=calc.total&&!st.unread?tb.text:'';
     if($('#hc-fill')){
-      $('#hc-fill').style.display=tb.filled||(calc.total&&tb.fill)?'':'none';
+      $('#hc-fill').style.display=!st.unread&&(tb.filled||(calc.total&&tb.fill))?'':'none';
       $('#hc-fill').textContent=tb.filled?'Undo rounding (back to '+(calc.total-tb.filled)+' seats)':'Round to full tables ('+(calc.total+tb.fill)+' seats)';
     }
     $('#hc-dedup-note').textContent=calc.dedupCount?calc.dedupCount+' comp email already paid (excluded)':'';
