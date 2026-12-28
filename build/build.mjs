@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { parseDetails, parseStory } from './event-details.mjs';
 import { placeText } from './place.mjs';
 import { sponsorMonths } from './months.mjs';
+import { calendar, icsDate, icsText, pastHtml, updateLog } from './luncheons.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -78,8 +79,6 @@ function zonedToUtc(date, [h, mi], tz) {
   }
   return new Date(guess);
 }
-const icsDate = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-const icsText = s => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 async function fetchEvents(site) {
   const ua = { headers: { 'user-agent': 'Mozilla/5.0 (APWA Northern Branch cards builder)' } };
@@ -116,17 +115,20 @@ async function fetchEvents(site) {
 }
 
 let events;
+let log = fs.existsSync(path.join(ROOT, 'luncheons.json')) ? JSON.parse(read('luncheons.json')) : [];   // not caught: a broken record must not be replaced by an empty one
 try {
   const all = await fetchEvents(str(cfg.events_site) || 'https://apwa-northern-nevada.square.site');
   // event-details.json: topic, speaker, date and place of every listed event, past ones too, for the PDH
   // certificates in the check-in Google Sheet; the talk's description and speaker bios, for the newsletter. Public information already on the Square site.
   writeIfChanged('event-details.json', JSON.stringify(all.map(e => e.details).reverse(), null, 2) + '\n');
+  log = updateLog(log, all.map(({ details, ...e }) => ({ ...details, ...e })));
   events = all.map(({ details, ...e }) => e).filter(e => Date.parse(e.end) > Date.now() - 86400e3).slice(0, 6);
   console.log('events:', events.map(e => e.name).join(' | ') || '(none upcoming)');
 } catch (e) {
   console.warn('WARNING: could not read events from Square, keeping the previous list:', e.message);
   events = fs.existsSync(path.join(ROOT, 'events.json')) ? JSON.parse(read('events.json')) : [];
 }
+writeIfChanged('luncheons.json', JSON.stringify(log, null, 2) + '\n');
 writeIfChanged('events.json', JSON.stringify(events, null, 2) + '\n');
 const keepIcs = new Set(events.map(e => e.id + '.ics'));
 for (const e of events) {
@@ -178,6 +180,12 @@ writeIfChanged('register/index.html', read('build/register.html')
   .replace('{{SITE}}', () => site.replace(/["<>&]/g, ''))
   .replace('/*EVENTS*/[]', () => json(events))
   .replace('/*SITE*/""', () => json(site))
+  .replace('/*GC*/""', () => json(gc)));
+
+// ---- luncheons/ : past luncheons, and the calendar people can subscribe to (luncheons.mjs) ----
+writeIfChanged('calendar.ics', calendar(log));
+writeIfChanged('luncheons/index.html', read('build/luncheons.html')
+  .replace('<!--PAST-->', () => pastHtml(log))
   .replace('/*GC*/""', () => json(gc)));
 
 // ---- join/ : the navy Join the listserv QR code points here (sign-up confirmed by email, see checkin.gs) ----

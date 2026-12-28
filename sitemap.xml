@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The pages for search engines. The forms are left out on purpose: they are marked noindex. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://apwann.org/</loc></url>
+  <url><loc>https://apwann.org/luncheons/</loc></url>
+  <url><loc>https://apwann.org/jobs/</loc></url>
+</urlset>
