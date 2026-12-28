@@ -192,10 +192,12 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
   .replace('/*EVENTS*/[]', () => json(sponsorMonths(events, cfg))));
 
 // ---- board/ : board-only Sponsors, Feedback and Attendees tabs (board_api_url: the Worker behind Cloudflare Access) ----
+const icons = JSON.parse(read('build/icons.json'));
 const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi))
+  .replace('/*ICONS*/[]', () => json(icons))
   .replace('/*SPONSOR_MONTHS*/[]', () => json(sponsorMonths(events, cfg)));   // the same luncheons as the sponsor form
 writeIfChanged('board/index.html', boardPage);
-const fancyPage = read('build/fancy.html');
+const fancyPage = read('build/fancy.html').replace('/*ICONS*/[]', () => json(icons));
 writeIfChanged('board/fancy/index.html', fancyPage);   // the Email tab's headline maker
 
 // ---- feedback/ : the Feedback QR code on the tents and the PDH certificate email point here (see checkin.gs) ----
