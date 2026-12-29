@@ -100,12 +100,13 @@ function boardFetch(op,payload){
   if(op==='get')return send(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
   if(op==='hc-get')return send(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='email-saved-list')return send(base+'/email/saved');
+  if(op==='cal-get')return send(base+'/calendar');
   if(op==='email-look')return send(base+'/email/look');
   if(op==='promo-get')return send(base+'/promo');
   if(op==='li-status')return send(base+'/linkedin');
   if(op==='speakers-list')return send(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return send(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-import':'/email/import','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-edit':'/speakers/edit','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'cert':'/certificates','agenda':'/agenda','cal-save':'/calendar','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-import':'/email/import','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-edit':'/speakers/edit','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return send(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -171,13 +172,13 @@ async function wipeCaches(){
   }
 }
 function lock(){
-  SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;HC_DRAFT=null;SPK_TYPED={};EM=null;FRESH=0;stopPoll();
+  SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;HC_DRAFT=null;SPK_TYPED={};EM=null;FRESH=0;CAL=null;stopPoll();
   store(PASS,null);store(CACHE,null);
   wipeCaches().then(()=>{location.assign('/cdn-cgi/access/logout')});
 }
 function nav(){
   return '<nav class="tabs">'+[['sponsors','Sponsors'],['speakers','Speakers'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['certificates','PDH Certs'],['promo','Promo'],['email','Email'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
-    +'<a href="#" id="lk" class="lock">Sign out</a></nav>';
+    +'<a href="#" id="cal-go" class="lock">Subscribe to Calendar</a><a href="#" id="lk" class="lock">Sign out</a></nav>';
 }
 function wireNav(){
   $('#lk').onclick=e=>{

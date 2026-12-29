@@ -13,6 +13,7 @@ import {
 import { assembleNewsletter, composeAdHocEmail, markJobsAnnounced, MEMBER_LINE, resolveAudience } from './email-composer.js';
 import { buildEmailEvent } from './email-event.js';
 import { agendaRequest } from './agenda.js';
+import { boardCalendarRequest } from './board-calendar.js';
 import { certificateRequest } from './certificates.js';
 import { copyEmails, countUncopied, inlinePictures, noteDraft } from './email-copies.js';
 import { emailFiles } from './email-files.js';
@@ -941,6 +942,12 @@ async function routeBoardApi(request, env, ctx, deps) {
   }
   if (path === '/api/board/certificates' && request.method === 'POST') {
     const res = await certificateRequest(await request.json().catch(() => null), env, deps);
+    return boardJson(res.data, res.status);
+  }
+  if (path === '/api/board/calendar' && (request.method === 'GET' || request.method === 'POST')) {
+    const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+    if (request.method === 'POST' && (!body || typeof body !== 'object')) return boardJson({ ok: false, error: 'Invalid JSON body' }, 400);
+    const res = await boardCalendarRequest(body, auth.email, env, deps);
     return boardJson(res.data, res.status);
   }
   if (path === '/api/board/agenda' && request.method === 'POST') {

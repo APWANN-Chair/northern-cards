@@ -5,8 +5,8 @@ const REMINDERS = new Set([0, 15, 30, 60, 120, 1440, 2880, 10080]);
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const oneLine = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max);
-const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
-const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+export const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
+export const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 /** Reno wall-clock time to a UTC timestamp, whatever the season. */
 export function renoTime(date, time) {
@@ -21,7 +21,7 @@ export function renoTime(date, time) {
 }
 
 /** RFC 5545: no line over 75 bytes, and no character split. */
-function fold(line) {
+export function fold(line) {
   const enc = new TextEncoder();
   let out = '', used = 0;
   for (const ch of line) {

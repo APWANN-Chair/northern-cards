@@ -66,6 +66,17 @@ async function fetchAccessEmails(env, deps) {
   }
 }
 
+/** Every address that may use the board now; the last list read if officers.yml cannot be reached, null if it never was. */
+export async function officerEmails(env, deps = {}) {
+  const nowMs = typeof deps.nowMs === 'number' ? deps.nowMs : Date.now();
+  const saved = await env?.APWA_KV?.get(CACHE_KEY, 'json').catch(() => null);
+  const known = Array.isArray(saved?.emails) ? saved.emails : null;
+  if (known && nowMs - Number(saved.at) < FRESH_MS) return known;
+  const emails = await fetchAccessEmails(env, deps);
+  if (emails) await env?.APWA_KV?.put(CACHE_KEY, JSON.stringify({ at: nowMs, emails })).catch(() => {});
+  return emails || known;
+}
+
 /**
  * Whether a signed-in address is still on the officer list. Cloudflare Access checks the list only when someone signs in, so without
  * this a removed officer would keep the board until that sign-in runs out. The last list read is kept in KV. If no list was

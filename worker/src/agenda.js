@@ -15,13 +15,13 @@ const PLAIN = {
 };
 const clean = (v, max = 200) => String(v ?? '').replace(/^'/, '').replace(/\s+/g, ' ').trim().slice(0, max);
 const at = (ymd) => new Date(ymd + 'T12:00:00Z');
-const realDay = (ymd) => YMD.test(ymd) && at(ymd).toISOString().slice(0, 10) === ymd;
+export const realDay = (ymd) => YMD.test(ymd) && at(ymd).toISOString().slice(0, 10) === ymd;
 const say = (ymd, opts) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(at(ymd));
 const day = (ymd) => say(ymd, { month: 'long', day: 'numeric' });
 const full = (ymd) => say(ymd, { month: 'long', day: 'numeric', year: 'numeric' });
 const monthName = (ym) => say(ym + '-01', { month: 'long', year: 'numeric' });
 const plus = (ymd, days) => new Date(at(ymd).getTime() + days * 86400_000).toISOString().slice(0, 10);
-const nextMonth = (ym) => plus(ym + '-28', 7).slice(0, 7);
+export const nextMonth = (ym) => plus(ym + '-28', 7).slice(0, 7);
 
 /** The nth given weekday (0 = Sunday) of a "YYYY-MM" month. */
 export function nthWeekday(ym, weekday, n) {
@@ -37,10 +37,11 @@ export function workday(ymd) {
 }
 
 /** The board meets on the first Thursday; luncheons are on the third. */
-export const meetingAfter = (ymd) => {
-  const first = nthWeekday(nextMonth(ymd.slice(0, 7)), 4, 1);
+export const meetingIn = (ym) => {
+  const first = nthWeekday(ym, 4, 1);
   return isUsFederalHoliday(first) ? plus(first, 7) : first;
 };
+export const meetingAfter = (ymd) => meetingIn(nextMonth(ymd.slice(0, 7)));
 
 /** One row per luncheon month. sure: from the Speakers tab, not only the Square listing. inquiry: nobody has confirmed, so an offer is shown. */
 export function luncheonRows({ months, events, speakers, sponsors }) {
