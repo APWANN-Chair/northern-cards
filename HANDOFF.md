@@ -38,7 +38,7 @@ The build also reads `R2_BUCKET`, `R2_PUBLIC_BASE`, `GAS_DRAFT_URL`, `DRAFT_API_
 | `SQUARE_WEBHOOK_SIGNATURE_KEY` | Instant updates from Square; the hourly update still runs |
 | `GOOGLE_SA_KEY` | Everything read from or written to the Google Sheets and Drive |
 | `DRAFT_API_KEY` | All email and Gmail drafts, PDH certificates and agendas made from the board. Same value as the script property |
-| `PDH_TOKEN_SECRET` | The PDH certificate lookup page |
+| `PDH_TOKEN_SECRET` | The PDH certificate lookup page and each officer's board calendar address |
 | `LOGO_TOKEN_SECRET` | Sponsors' logo upload links |
 | `TURNSTILE_SECRET` | The spam check on the Worker's forms |
 | `VENUE_EMAIL`, `VENUE_CONTACT` | The venue's address and name on headcount emails |
@@ -164,6 +164,8 @@ List Sender was a Windows program for emailing a spreadsheet of addresses. The b
 - **Unsubscribe link:** everyone gets the same copy, so it opens `apwann.org/join/?leave`.
 - **Bounced addresses** are not removed automatically; delete them from **APWA Members** by hand.
 - **PDH lookup** (`/pdh/`) also needs the `PDH_TOKEN_SECRET` Worker secret (section 10). Without it the page says the lookup is not available and gives the chair's email.
+- **Past presentations** (`/luncheons/`) come from the private **PowerPoints** folder in the chapter's Drive. If the folder is ever replaced, share the new one with the Worker's Google service account as Viewer and put its ID in `SLIDES_FOLDER_ID` (`worker/wrangler.toml`). Only files whose name starts with a date are public (README, **Past luncheons and the calendar**).
+- **Calendars:** the public luncheon calendar (`calendar.ics`) is made by the hourly build from Square and `no_luncheon_months`. The board meeting calendar is private to each officer: it follows the officer list in `officers.yml`, so a new officer subscribes from the Board Portal, and one who leaves stops getting updates. Its time, place and moved dates are the KV entry `board-meeting`, set on the Agenda tab and included in the weekly backup.
 - **To stop website email,** set `CHECKIN_URL = ""` in `worker/wrangler.toml` and merge.
 
 ### Board UI safety workflow (`/board/#email`)
@@ -192,7 +194,7 @@ Phase 5 adds three self-service workflows — past PDH certificate lookup (`/pdh
 | `SPONSOR_BENEFITS` | Cloudflare Worker (`wrangler.toml` / Worker vars) | What a sponsor gets, listed in the Square invoice's description; separate with semicolons |
 | `CHECK_PAYABLE_TO` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Who sponsor checks are made out to (`APWA Northern Nevada`), on Square invoices and check confirmations |
 | `SPONSOR_CC_EMAIL` | Cloudflare Worker (`wrangler.toml` / Worker vars) | Addresses copied (Cc) on every sponsor confirmation email, separated by commas (`apwann.admin@gmail.com`, `apwann.treasurer@gmail.com`); the sponsor can see them |
-| `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads |
+| `PDH_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put PDH_TOKEN_SECRET`) | HMAC-SHA256 signing secret for 15-minute `/pdh/` magic-link tokens and `/api/public/pdh/pdf` downloads. Each officer's board calendar address is also made from it: change it and every officer has to subscribe again |
 | `LOGO_TOKEN_SECRET` | Cloudflare Worker Secret (`wrangler secret put LOGO_TOKEN_SECRET`) | Signs the logo upload links in sponsor confirmation emails and on the board. Any long random text; changing it cancels links already sent. Without it, emails ask the sponsor to reply with the logo. Uploaded logos are kept in the Worker's KV storage (`APWA_KV`), shown at `/api/public/logos/`, and copied hourly to the **Sponsor Logos** folder beside the invoices in Drive (README: Sponsors) |
 
 ### Preserving history before archiving (`PDH Index` and `Event Snapshots`)
