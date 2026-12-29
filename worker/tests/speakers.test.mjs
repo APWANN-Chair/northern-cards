@@ -491,6 +491,73 @@ test('POST /api/board/speakers/status normalizes headshotApproved and resolves/c
   assert.equal(listData.r2PublicBase, '');
 });
 
+test('POST /api/board/speakers/edit corrects what a speaker sent in, and does not overwrite a newer change', async () => {
+  clearJwksCache();
+  const { privateKey, publicJwk } = await generateRsaKeyPair('spk-edit-1');
+  const nowSec = 1_780_000_000;
+  const row = (id, description) => [
+    id, '2027-01-05T10:00:00Z', 'Alex Rivera', 'PE', 'RTC', 'alex@rtc.nv.gov', '',
+    'Transit Lanes', 'Bus rapid\ntransit.', 'Corridor study.', 'April', 'HDMI',
+    'Scheduled', 'EVT_MAR', 'March Luncheon', '1.0', '', 'No', 'Keep me', 'Alex plans roads.', description,
+  ];
+  const sheets = createMockSheets({
+    [`speakers!${SHEET_SPEAKERS}`]: [SPK_HEAD, row('SPK-401', ''), row('SPK-402', 'My own words')],
+    [`checkin!${SHEET_HEADCOUNT}`]: [HC_HEAD],
+  });
+  const env = {
+    APWA_KV: createMemoryKV(), ACCESS_TEAM_DOMAIN: TEAM_DOMAIN, ACCESS_AUD: AUD,
+    SPEAKERS_SHEET_ID: 'speakers', CHECKIN_SHEET_ID: 'checkin', EVENTS_JSON_URL: 'https://events.test/events.json',
+  };
+  const fetchImpl = async (url) => (url === `https://${TEAM_DOMAIN}/cdn-cgi/access/certs`
+    ? new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 })
+    : new Response('[]', { status: url === 'https://events.test/events.json' ? 200 : 404 }));
+  const handler = createHandler({ sheets, rosterLock: new RosterLock({}, env, { sheets }), fetchImpl, nowMs: nowSec * 1000 });
+  const jwt = await signRs256Jwt({ aud: [AUD], iss: `https://${TEAM_DOMAIN}`, email: 'chair@apwann.org', exp: nowSec + 3600 }, privateKey, { alg: 'RS256', typ: 'JWT', kid: 'spk-edit-1' });
+  const post = async (body, headers = { 'Cf-Access-Jwt-Assertion': jwt }) => {
+    const res = await handler.fetch(new Request('https://apwann.org/api/board/speakers/edit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
+    }), env);
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  const saved = (i = 1) => sheets.sheets.get(`speakers!${SHEET_SPEAKERS}`)[i];
+
+  assert.equal((await post({ speakerId: 'SPK-401', changes: { title: { was: 'Transit Lanes', now: 'X' } } }, {})).status, 401);
+
+  const abstract = { was: 'Bus rapid\ntransit.', now: 'Bus rapid transit. It is faster.' };
+  const ok = await post({ speakerId: 'SPK-401', changes: { abstract, name: { was: 'Alex Rivera', now: 'Alexa Rivera' }, status: { was: 'Scheduled', now: 'Declined' } } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.ownDescription, false);
+  assert.match(ok.data.speaker.description, /It is faster\./);
+  assert.match(ok.data.speaker.reply.text, /^Hi Alexa,/);
+  const expected = row('SPK-401', '');
+  expected[SPK_C.Name] = 'Alexa Rivera';
+  expected[SPK_C.Abstract] = abstract.now;
+  assert.deepEqual([...saved()], expected, 'only the corrected cells change, and only the listed fields can');
+  assert.match(sheets.sheets.get(`checkin!${SHEET_HEADCOUNT}`)[1][HC_C['Adjustments JSON']], /Speaker: Alexa Rivera/);
+
+  // Sending the same correction again is fine; one based on older text is not saved.
+  assert.equal((await post({ speakerId: 'SPK-401', changes: { abstract } })).status, 200);
+  const old = await post({ speakerId: 'SPK-401', changes: { title: { was: 'Transit Lanes', now: 'New title' }, abstract: { was: abstract.was, now: 'Other' } } });
+  assert.deepEqual([old.status, old.data.error], [409, 'conflict']);
+  assert.deepEqual([...saved()], expected);
+
+  for (const [changes, error] of [
+    [{ title: { was: 'Transit Lanes', now: '  ' } }, /title cannot be empty/],
+    [{ email: { was: 'alex@rtc.nv.gov', now: 'nope' } }, /email address is not valid/],
+    [{ bio: { was: 'Alex plans roads.', now: 'a'.repeat(2001) } }, /bio is too long/],
+    [{ title: 'New' }, /Invalid change/],
+    [{}, /Nothing was changed/],
+  ]) {
+    const res = await post({ speakerId: 'SPK-401', changes });
+    assert.equal(res.status, 400);
+    assert.match(res.data.error, error);
+  }
+  assert.equal((await post({ speakerId: 'SPK-999', changes: { title: { was: '', now: 'X' } } })).status, 404);
+
+  const own = await post({ speakerId: 'SPK-402', changes: { bio: { was: 'Alex plans roads.', now: 'Alex plans transit.' } } });
+  assert.deepEqual([own.data.ownDescription, own.data.speaker.description], [true, 'My own words']);
+});
+
 test('a speaker scheduled for a month with no Square event yet joins the headcount once the event exists', async () => {
   const sp = SPK_HEAD.map(() => '');
   Object.assign(sp, { [SPK_C['Speaker ID']]: 'SPK-301', [SPK_C.Name]: 'May Speaker', [SPK_C.Email]: 'may@nv.gov', [SPK_C.Title]: 'Bridges', [SPK_C.Status]: 'Proposed' });

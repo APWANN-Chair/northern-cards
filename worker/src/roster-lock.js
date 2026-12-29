@@ -795,6 +795,14 @@ export class RosterLock {
     const oldStatus = strip(target[SPK_C.Status]).trim();
     const oldEventId = strip(target[SPK_C['Event ID']]).trim();
 
+    // Corrections to what the speaker sent in. Each names the text it replaces, so a change made since then is not lost.
+    const flat = (v) => strip(v).replace(/\s+/g, ' ').trim();
+    for (const [col, { was, now }] of Object.entries(payload.details || {})) {
+      const current = flat(target[SPK_C[col]]);
+      if (current !== flat(was) && current !== flat(now)) return { ok: false, status: 409, error: 'conflict' };
+      target[SPK_C[col]] = now;
+    }
+
     if (payload.status !== undefined && payload.status !== null) target[SPK_C.Status] = String(payload.status);
     if (payload.eventId !== undefined) {
       const nextEventId = String(payload.eventId || '');

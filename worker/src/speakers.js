@@ -422,6 +422,49 @@ export async function handlePostBoardSpeakerDescription(request, auth, env, deps
   return jsonResponse({ ok: true, description: description || standard }, 200, BOARD_HEADERS);
 }
 
+// What the speaker sent in, which the board can correct. The limits are the form's (handlePublicSpeak).
+const EDITABLE = {
+  name: { col: 'Name', label: 'name', max: 120, required: true },
+  credentials: { col: 'Credentials', label: 'credentials', max: 120 },
+  organization: { col: 'Organization', label: 'organization', max: 160 },
+  email: { col: 'Email', label: 'email address', max: 254, required: true },
+  phone: { col: 'Phone', label: 'phone number', max: 40 },
+  title: { col: 'Title', label: 'title', max: 200, required: true },
+  abstract: { col: 'Abstract', label: 'abstract', max: 3000, required: true },
+  bio: { col: 'Bio', label: 'bio', max: 2000, required: true },
+  objectives: { col: 'Objectives', label: 'learning objectives', max: 1000 },
+  preferredMonths: { col: 'Preferred Months', label: 'preferred months', max: 200 },
+  avNeeds: { col: 'AV Needs', label: 'AV needs', max: 500 },
+};
+
+/** POST /api/board/speakers/edit: { speakerId, changes: { field: { was, now } } } corrects what the speaker sent in. Only the changed fields are sent. */
+export async function handlePostBoardSpeakerEdit(request, auth, env, deps = {}) {
+  const body = await request.json().catch(() => null);
+  const bad = (error) => jsonResponse({ ok: false, error }, 400, BOARD_HEADERS);
+  const speakerId = String(body?.speakerId || '').trim();
+  if (!speakerId) return bad('Missing speakerId');
+  const details = {};
+  for (const [field, { col, label, max, required }] of Object.entries(EDITABLE)) {
+    const change = body.changes?.[field];
+    if (!change) continue;
+    if (typeof change.was !== 'string' || typeof change.now !== 'string') return bad('Invalid change');
+    if (change.now.replace(/\s+/g, ' ').trim().length > max) return bad(`The ${label} is too long. The limit is ${max} characters.`);
+    const now = field === 'email' ? normalizeEmail(change.now) : cleanText(change.now, max);
+    if (!now && field === 'email') return bad('The email address is not valid.');
+    if (!now && required) return bad(`The ${label} cannot be empty.`);
+    details[col] = { was: change.was, now };
+  }
+  if (!Object.keys(details).length) return bad('Nothing was changed.');
+  const res = await callRosterLock(env, 'speaker-status', { speakerId, details, updatedBy: auth.email }, withFallbackRosterLock(env, deps));
+  if (res?.ok === false) return jsonResponse(res, res.status || 400, BOARD_HEADERS);
+  // The email's wording and the standard description follow the corrected text. The save stands even if this read fails.
+  const sp = await findSpeaker(speakerId, env, deps).catch(() => null);
+  if (!sp) return jsonResponse({ ok: true }, 200, BOARD_HEADERS);
+  const reply = speakerEmail(sp, (await eventFinder([sp], env, deps))(sp));
+  const ownDescription = Boolean(sp.description);
+  return jsonResponse({ ok: true, ownDescription, speaker: { ...sp, reply, description: sp.description || defaultDescription(sp, env) } }, 200, BOARD_HEADERS);
+}
+
 /**
  * SQUARE_DESCRIPTION_SEND: empty = off; "on" = the speaker's own luncheon; a Square item ID = every send goes to
  * that one item instead, for trying it on a hidden test event.

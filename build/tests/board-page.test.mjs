@@ -1250,12 +1250,13 @@ test('board.html: Sponsors tab displays Amount, Invoice ID, Logo status/preview,
 });
 
 test('board.html: Speakers tab renders proposals, luncheon description, and Send to Square', async () => {
-  const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {} });
+  const mkEl = () => ({ innerHTML: '', textContent: '', className: '', value: '', checked: false, disabled: false, style: {}, dataset: {}, focus() {} });
 
   const elements = new Map();
   const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
   const calls = [];
   let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], descSave = [], descCopy = [], squareBtns = [], icsBtns = [];
+  let editBtns = [], editSave = [], editCancel = [], editFields = [], editError = '';
 
   function syncSpeakerDom(html) {
     stSelects = []; evSelects = []; hsChecks = []; saveBtns = []; descSave = []; descCopy = []; squareBtns = []; icsBtns = [];
@@ -1272,6 +1273,11 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
     for (const [re, arr, key] of [[/data-spk-desc-save="(\d+)"/g, descSave, 'spkDescSave'], [/data-spk-desc-copy="(\d+)"/g, descCopy, 'spkDescCopy'], [/data-spk-square="(\d+)"/g, squareBtns, 'spkSquare']]) {
       while ((m = re.exec(html)) !== null) arr.push({ dataset: { [key]: m[1] }, disabled: false });
     }
+    const all = (re, make) => [...html.matchAll(re)].map(make);
+    editBtns = all(/data-spk-edit="(\d+)"/g, (x) => ({ dataset: { spkEdit: x[1] } }));
+    editSave = all(/data-spk-esave="(\d+)"/g, (x) => ({ dataset: { spkEsave: x[1] } }));
+    editCancel = all(/data-spk-ecancel="(\d+)"/g, (x) => ({ dataset: { spkEcancel: x[1] } }));
+    editFields = all(/class="spk-e" data-si="(\d+)" data-k="(\w+)"/g, (x) => ({ dataset: { si: x[1], k: x[2] }, value: '' }));
     const reIcs = /data-spk-ics="(\d+)"/g;
     while ((m = reIcs.exec(html)) !== null) icsBtns.push({ dataset: { spkIcs: m[1] } });
   }
@@ -1304,6 +1310,10 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
         if (s === 'button[data-spk-desc-copy]') return descCopy;
         if (s === 'button[data-spk-square]') return squareBtns;
         if (s === 'button[data-spk-ics]') return icsBtns;
+        if (s === 'button[data-spk-edit]') return editBtns;
+        if (s === 'button[data-spk-esave]') return editSave;
+        if (s === 'button[data-spk-ecancel]') return editCancel;
+        if (s === '.spk-e') return editFields;
         return [];
       },
       visibilityState: 'visible',
@@ -1361,6 +1371,10 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
       }
       if (url === '/api/board/speakers/status') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true }; } };
+      }
+      if (url === '/api/board/speakers/edit') {
+        const { changes } = JSON.parse(init.body);
+        return { ok: !editError, status: editError ? 409 : 200, redirected: false, async json() { return editError ? { ok: false, error: editError } : { ok: true, ownDescription: false, speaker: { name: 'Jane Doe', credentials: 'PE', email: 'jane@reno.test', title: 'Modern Pavement <Design>', abstract: changes.abstract.now, reply: { subject: 'S&T', text: 'Hi' }, description: 'New standard text' } }; } };
       }
       if (url === '/api/board/speakers/description') {
         return { ok: true, status: 200, redirected: false, async json() { return { ok: true, description: JSON.parse(init.body).description }; } };
@@ -1445,6 +1459,31 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   icsBtns[0].onclick();
   assert.equal(downloadedHref, 'blob:mock-ics');
   assert.equal(b.spkIcsText({ id: 'x', name: 'J' }, null), '', 'no invite without a date');
+
+  // Edit: only the changed field is sent, with the text it replaces; typed text survives a failed save
+  assert.equal(editFields.length, 0);
+  editBtns[0].onclick();
+  assert.equal(editFields.length, 11);
+  assert.match(spkListEl.innerHTML, /Modern Pavement &lt;Design&gt;">/, 'the form is filled in and escaped');
+  const typeIn = (k, v) => { const f = editFields.find(x => x.dataset.k === k); f.value = v; f.oninput(); };
+  typeIn('title', 'Something else');
+  typeIn('title', 'Modern Pavement <Design> ');
+  typeIn('abstract', 'Lessons learned. One more sentence.');
+  editError = 'conflict';
+  await editSave[0].onclick();
+  const editCalls = () => calls.filter(c => c.url === '/api/board/speakers/edit').map(c => JSON.parse(c.init.body));
+  assert.deepEqual(editCalls(), [{ speakerId: 'spk-1', changes: { abstract: { was: 'Lessons learned.', now: 'Lessons learned. One more sentence.' } } }]);
+  assert.match(getEl('#spk-emsg-0').textContent, /^Could not save: someone else saved this/);
+  editError = '';
+  await editSave[0].onclick();
+  assert.equal(editFields.length, 0, 'the form closes');
+  assert.match(spkListEl.innerHTML, /Saved\. The luncheon description below is updated too\. If it is already in Square, send it again\./);
+  assert.match(spkListEl.innerHTML, /One more sentence\.[\s\S]*New standard text/);
+  editBtns[0].onclick();
+  typeIn('name', 'Wrong');
+  editCancel[0].onclick();
+  assert.equal(editCalls().length, 2);
+  assert.doesNotMatch(spkListEl.innerHTML, /Wrong/);
 
   const icsStr = b.spkIcsText({ id: 'spk-1', name: 'Jane Doe', title: 'Pavement', avNeeds: 'Lav mic' }, { start: '2027-03-18T18:30:00Z', end: '2027-03-18T20:00:00Z', where: 'Atlantis Casino' });
   assert.match(icsStr, /BEGIN:VCALENDAR/);
