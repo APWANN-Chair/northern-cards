@@ -217,16 +217,8 @@ const LISTQR="APWA_Northern_Nevada_QR.png";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function track(p,ev){let n=0;(function t(){const g=window.goatcounter;if(g&&g.count){g.count({path:p,title:p,event:!!ev})}else if(window.GC_ON&&n++<20)setTimeout(t,500)})()}
-// Subscribe to Calendar: Android has no app for webcal links, so it gets Google Calendar. Elsewhere, if no calendar opens, the luncheons page offers both.
-(function(){
-  const a=$('[data-t="home-calendar"]'),ua=navigator.userAgent;
-  if(/Android/.test(ua)){a.href='https://calendar.google.com/calendar/render?cid='+encodeURIComponent(a.href);return}
-  if(/iPhone|iPad|Macintosh/.test(ua))return;
-  a.addEventListener('click',()=>{
-    let left=false;const gone=()=>{left=true};addEventListener('blur',gone,{once:true});
-    setTimeout(()=>{removeEventListener('blur',gone);if(!left)location.href='luncheons/#calendar'},2000);
-  });
-})();
+// Subscribe to Calendar: Apple devices open their calendar. Elsewhere the link often only opens an empty browser, so the luncheons page offers each calendar.
+if(!/iPhone|iPad|Macintosh/.test(navigator.userAgent))$('[data-t="home-calendar"]').href='luncheons/#calendar';
 function remembered(){try{return localStorage.getItem('apwa-card')}catch(_){return null}}
 function officerByHash(){const h=location.hash.slice(1);return h?M.find(m=>m.slug===h)||null:null}
 function QS(m){return[

@@ -40,6 +40,11 @@ test('each officer gets an address of their own; it holds the first Thursdays, n
   assert.match(cal.text, /DTSTART:20270701T190000Z/, 'summer time');
   assert.equal(cal.text.match(/BEGIN:VEVENT/g).length, 16);
   assert.doesNotMatch(cal.text, /LOCATION/);
+  const file = await ics(pat.url + '?file=1');
+  assert.match(file.headers.get('Content-Disposition'), /^attachment; filename="board-meetings\.ics"$/);
+  assert.equal(cal.headers.get('Content-Disposition'), null);
+  assert.match(file.text, /BEGIN:VEVENT\r\nUID:board-2027-01@/);
+  assert.doesNotMatch(file.text, /board-2026-/, 'a phone gets only the coming ones');
 });
 
 test('a guess, a changed address and someone off the officer list get nothing', async () => {

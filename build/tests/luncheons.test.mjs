@@ -55,6 +55,8 @@ test('the calendar: every luncheon, Register only for coming ones, lines of at m
 test('the home page links to the page and the calendar, and search engines are told about the public pages', () => {
   assert.equal(read('build/template.html').match(/class="rcard[^"]*" href="luncheons\//g).length, 1, 'one card for the page');
   assert.match(read('build/template.html'), /class="rcard[^"]*" href="webcal:\/\/apwann\.org\/calendar\.ics"/, 'the calendar card subscribes directly');
+  assert.match(read('build/luncheons.html'), /class="droid"[\s\S]*href="\.\.\/calendar\.ics" download/, 'Android opens the file instead');
+  assert.match(read('build/luncheons.html'), /calendar\.google\.com\/calendar\/r\?cid=webcal%3A%2F%2Fapwann\.org%2Fcalendar\.ics[\s\S]*outlook\.office\.com\/calendar\/0\/addfromweb\?url=https%3A%2F%2Fapwann\.org%2Fcalendar\.ics/);
   assert.match(read('build/luncheons.html'), /webcal:\/\/apwann\.org\/calendar\.ics/);
   assert.match(read('sitemap.xml'), /apwann\.org\/luncheons\//);
   assert.match(read('robots.txt'), /Sitemap: https:\/\/apwann\.org\/sitemap\.xml/);

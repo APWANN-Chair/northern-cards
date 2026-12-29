@@ -55,14 +55,15 @@ export async function boardCalendarRequest(body, email, env, deps = {}) {
   return { status: 200, data: { ok: true, url: `${SITE}${PATH}${mine}.ics`, month, date: dateIn(set, month), start: set.start, end: set.end, place: set.place } };
 }
 
-/** From two months back to more than a year ahead. An app that checks in again gets the later ones. */
-export function meetingsIcs(set, nowMs) {
+/** From two months back to more than a year ahead. An app that checks in again gets the later ones. coming: only what is still ahead. */
+export function meetingsIcs(set, nowMs, coming = false) {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//APWA Northern Branch//Board meetings//EN', 'METHOD:PUBLISH',
     'NAME:APWA NN board meetings', 'X-WR-CALNAME:APWA NN board meetings', 'X-WR-TIMEZONE:America/Los_Angeles',
     'REFRESH-INTERVAL;VALUE=DURATION:PT12H', 'X-PUBLISHED-TTL:PT12H'];
   let ym = today(nowMs - 60 * 86400e3).slice(0, 7);
   for (let i = 0; i < 16; i++, ym = nextMonth(ym)) {
     const date = dateIn(set, ym);
+    if (coming && date < today(nowMs)) continue;
     lines.push('BEGIN:VEVENT', `UID:board-${ym}@apwa-northern-nevada`, 'DTSTAMP:' + stamp(set.at), 'DTSTART:' + stamp(renoTime(date, set.start)), 'DTEND:' + stamp(renoTime(date, set.end)),
       'SUMMARY:APWA Northern Nevada board meeting', ...(set.place ? ['LOCATION:' + icsText(set.place)] : []),
       'DESCRIPTION:' + icsText(`Agenda: ${SITE}/board/#agenda`), 'END:VEVENT');
@@ -80,7 +81,9 @@ export async function handleBoardCalendar(request, env, deps = {}) {
   let known = false;
   for (const email of officers) if (constantTimeEqual(code, await token(email, env))) known = true;
   if (!known) return jsonResponse({ ok: false, error: 'Not found' }, 404, PRIVATE);
-  return new Response(request.method === 'HEAD' ? null : meetingsIcs(await settings(env), nowOf(deps)), {
-    headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...PRIVATE },
+  // ?file: an Android phone cannot subscribe, but its calendar opens a downloaded file
+  const file = new URL(request.url).searchParams.has('file');
+  return new Response(request.method === 'HEAD' ? null : meetingsIcs(await settings(env), nowOf(deps), file), {
+    headers: { ...(file ? { 'Content-Disposition': 'attachment; filename="board-meetings.ics"' } : {}), 'Content-Type': 'text/calendar; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...PRIVATE },
   });
 }
