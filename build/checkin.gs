@@ -870,7 +870,8 @@ function bulkMime_(lines, subject, text, html, pics, files) {
     body = ['Content-Type: multipart/mixed; boundary="' + mix + '"', '', '--' + mix].concat(body);
     files.forEach(function (f) {
       body = body.concat(['--' + mix,
-        'Content-Type: ' + fileType_(f.filename) + (f.method ? '; charset=UTF-8; method=' + f.method : '') + '; name="' + f.filename + '"',
+        // Gmail's compose window hides text/calendar files. The invitation's method is also written inside the file.
+        'Content-Type: ' + fileType_(f.filename).replace('text/calendar', 'application/ics') + '; name="' + f.filename + '"',
         'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + f.filename + '"', '', wrap(String(f.data))]);
     });
     body = body.concat(['--' + mix + '--', '']);
