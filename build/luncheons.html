@@ -20,6 +20,7 @@ h1{font-size:1.5rem;margin:14px 0 6px;text-align:center}
 article{border-top:1px solid #D5DCE8;padding:16px 0 14px}
 article h2{font-size:1.15rem;line-height:1.3;margin:2px 0 4px;color:#1B3A6B}
 article p{margin:4px 0;line-height:1.45;overflow-wrap:anywhere}
+.dl{overflow-wrap:anywhere}
 .d{font-size:.85rem;font-weight:700;color:#B53A17}
 .n{color:#5A6882;font-size:.95rem}
 summary{cursor:pointer;font-weight:600;color:#1B3A6B;padding:4px 0}
@@ -43,5 +44,26 @@ const GC=/*GC*/"";
 const count=(p,ev)=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+(ev?'&e=true':'')+'&rnd='+Math.random()}catch(_){}}};
 count('luncheons');
 document.querySelectorAll('[data-t]').forEach(a=>a.addEventListener('click',()=>count(a.dataset.t,true)));
+// Slides: files in the chapter's Drive named with a luncheon's date (worker/src/slides.js).
+const KIND={pdf:'PDF',ppt:'PowerPoint',pptx:'PowerPoint'};
+function slideLink(f){
+  const p=document.createElement('p'),a=document.createElement('a'),mb=f.size/1048576;
+  a.className='dl';a.href='/api/public/slides/'+encodeURIComponent(f.id);
+  a.textContent='Download the slides: '+f.title;
+  a.addEventListener('click',()=>count('luncheons/slides/'+f.date,true));
+  p.append(a,' ('+KIND[f.type]+(f.size?', '+(mb<1?'under 1':Math.round(mb))+' MB':'')+')');
+  return p;
+}
+fetch('/api/public/slides').then(r=>r.json()).then(d=>{
+  const foot=document.querySelector('footer');
+  for(const f of d.files||[]){
+    const t=document.querySelector('article time[datetime="'+f.date+'"]');
+    if(t){const art=t.closest('article');art.insertBefore(slideLink(f),art.querySelector('details'));continue}
+    // A talk from before this page kept a record
+    const art=document.createElement('article'),when=document.createElement('p'),h=document.createElement('h2');
+    when.className='d';when.textContent=new Date(f.date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+    h.textContent=f.title;art.append(when,h,slideLink(f));foot.before(art);
+  }
+}).catch(()=>{});
 </script>
 </body></html>

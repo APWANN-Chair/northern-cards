@@ -32,6 +32,7 @@ SPONSOR_FLAT_FEE = "400"
 INVOICE_TEMPLATE_ID = "1Xzg46EEGWTps0aX6s2wYTTOCRzoUdiIM"
 # The chapter's Sponsors folder in Drive: each invoice is also filed there, in Invoices 2026-27 and so on.
 SPONSORS_FOLDER_ID = "1LovpL-W-nxky_tRzkUcT8vN8GOC7GPh7"
+SLIDES_FOLDER_ID = "1VP3lHDzh27ua_OGN7eOW_Sq7dYxOD3rB"
 INVOICE_PDF_DOC_ID = "1O6_nOJyUYMuNQC2J1_WmiaYIHswNWwiRpfObyI3Uc2o"
 # What a sponsor gets, listed on the Square invoice; separate with semicolons. Empty = no list.
 SPONSOR_BENEFITS = "Publicity in luncheon announcements; Public acknowledgement during luncheon; Thank you gift for speaker; $50 gift card (used that month for 2 RSVP raffle prizes); Two free lunches"

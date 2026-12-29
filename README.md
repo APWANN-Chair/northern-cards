@@ -131,6 +131,8 @@ The **Join the listserv** QR code and https://apwann.org/join/ let people join o
 
 https://apwann.org/luncheons/ lists every past luncheon with its topic, speaker and sponsors. The hourly build keeps the record in `luncheons.json`, so a luncheon stays after its Square listing is deleted or reused. Sponsors are the Confirmed, Paid and Thanked ones on the **Sponsors** tab, names only, added after the luncheon. To add an older luncheon, or correct one no longer on Square, edit `luncheons.json` on GitHub (copy an entry; any unused `id`).
 
+**Slides:** put the file (PowerPoint or PDF) in the private **PowerPoints** folder in the chapter's Drive, with the luncheon's date first in its name: `2026-12-17 Animal Ark.pptx`. Within about 15 minutes it can be downloaded under that luncheon by anyone. To take it down, remove the date. Files without a date stay private. The folder is shared with the website's Google account (`SLIDES_FOLDER_ID` in `worker/wrangler.toml`, `worker/src/slides.js`).
+
 People can subscribe to https://apwann.org/calendar.ics from that page or the home page; new luncheons then reach their calendar by themselves (Apple and Outlook check a few times a day, Google about once a day).
 
 ## Sponsors
