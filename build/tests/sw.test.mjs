@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { boardSource } from '../board-page.mjs';
 
 const BUILD = path.resolve(import.meta.dirname, '..');
 const ROOT = path.resolve(BUILD, '..');
 const swSrc = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
 const workflowSrc = fs.readFileSync(path.join(ROOT, '.github/workflows/build-cards.yml'), 'utf8');
-const boardSrc = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+const boardSrc = boardSource();
 
 function loadSw(fetchImpl) {
   const listeners = new Map();

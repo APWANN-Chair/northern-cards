@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { boardSource } from '../board-page.mjs';
 
-const src = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'board.html'), 'utf8');
+const src = boardSource();
 const EV = { id: 'EV2', name: 'December Luncheon', date: '2026-12-17', topic: 'Pavement', speaker: 'Jo Smith, PE', pdh: 1, location: 'Reno', fromSquare: false };
 const person = (name, x = {}) => ({ row: 2, rowKey: 'EV2|' + name, name, email: name[0] + '@x.test', emailOk: true, pdh: 1, topic: 'Pavement', note: '', status: '', certId: '', pdf: '', problem: '', ...x });
 const list = (people = [], waiting = [], x = {}) => ({ ok: true, ready: true, gmailAccount: 'chapter+x', event: EV, people, waiting,

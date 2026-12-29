@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { boardSource } from '../board-page.mjs';
 
-const src = fs.readFileSync(path.resolve(import.meta.dirname, '../board.html'), 'utf8');
+const src = boardSource();
 
 function load(fetchImpl, now = { t: Date.parse('2027-01-21T19:30:00Z') }) {
   const els = new Map();

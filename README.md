@@ -299,7 +299,7 @@ The address stays the same, so officers do not need to redo their home screen ic
 
 ### How it works (for whoever maintains this)
 
-- `build/build.mjs` reads `officers.yml` and the Square events, and writes `index.html`, `board/index.html`, `sw.js`, `events.json`, `events/*.ics` and `contacts/*.vcf` (plus the join, sponsor, register and feedback pages). Don't edit those generated files directly; edit `build/template.html` (cards) or `build/board.html` (board page) instead.
+- `build/build.mjs` reads `officers.yml` and the Square events, and writes `index.html`, `board/index.html`, `sw.js`, `events.json`, `events/*.ics` and `contacts/*.vcf` (plus the join, sponsor, register and feedback pages). Don't edit those generated files directly; edit `build/template.html` (cards) or the files in `build/board/` (board page: `page.html` and one script per tab, joined by `build/board-page.mjs`) instead.
 - `build/render.mjs` screenshots `build/card-image.html` for each officer into `APWA_Card_*.png` and checks every QR code.
 - `.github/workflows/build-cards.yml` runs on every push and every hour, then publishes the site (GitHub Pages is set to deploy from Actions). GitHub pauses scheduled runs after 60 days with no activity in the repository. If the event box stops updating, open Actions → Build cards → Enable workflow.
 - To run locally: `cd build && npm ci && node build.mjs && node render.mjs` (set `CHROME_PATH` to a Chrome or Edge executable).

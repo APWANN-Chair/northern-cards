@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { parseDetails, parseStory } from './event-details.mjs';
 import { placeText } from './place.mjs';
 import { sponsorMonths } from './months.mjs';
+import { boardSource } from './board-page.mjs';
 import { calendar, icsDate, icsText, pastHtml, updateLog } from './luncheons.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
@@ -201,7 +202,7 @@ writeIfChanged('sponsor/index.html', withTurnstile(read('build/sponsor.html'), t
 
 // ---- board/ : board-only Sponsors, Feedback and Attendees tabs (board_api_url: the Worker behind Cloudflare Access) ----
 const icons = JSON.parse(read('build/icons.json'));
-const boardPage = read('build/board.html').replace('/*CHECKIN*/""', () => json(boardApi))
+const boardPage = boardSource().replace('/*CHECKIN*/""', () => json(boardApi))
   .replace('/*ICONS*/[]', () => json(icons))
   .replace('/*SPONSOR_MONTHS*/[]', () => json(sponsorMonths(events, cfg)));   // the same luncheons as the sponsor form
 writeIfChanged('board/index.html', boardPage);
