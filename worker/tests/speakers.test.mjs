@@ -285,7 +285,7 @@ test('Board speaker routes schedule speaker with Headcount dedup comp sync, writ
   await spkPost('draft', { row: 'SPK-101' });
   const withInvite = drafts.at(-1);
   assert.match(withInvite.text, /A calendar invite is attached\.\nAdd to Google Calendar: https:\/\/calendar\.google\.com\/\S+\n\nPlease reply/);
-  assert.match(withInvite.html, /Hi Sam,<\/p>[^]*&quot;Smart Signals&quot;[^]*March Luncheon<\/div>[^]*When<[^]*href="https:\/\/calendar\.google\.com[^"]*"[^>]*>Add to Google Calendar[^]*Still needed:/);
+  assert.match(withInvite.html, /Hi Sam,<\/p>[^]*&quot;Smart Signals&quot;[^]*March Luncheon<\/div>[^]*When<[^]*href="https:\/\/calendar\.google\.com[^"]*"[^>]*>Add to Google Calendar[^]*href="https:\/\/outlook\.office\.com[^"]*"[^>]*>Add to Outlook[^]*outlook\.live\.com[^]*Still needed:/);
   assert.match(drafts[0].html, /Smart Signals<\/div>[^]*Months you prefer<[^]*March</);
   assert.doesNotMatch(drafts[0].html, /calendar\.google/, 'a proposal has no date to add');
   assert.equal(withInvite.draftKey, 'speaker_SPK-101_Scheduled_EVT_MAR_202703181130');

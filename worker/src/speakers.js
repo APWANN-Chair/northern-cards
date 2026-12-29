@@ -88,8 +88,8 @@ const textOf = (hello, parts) => `${hello}\n\n${parts.map((p) => (typeof p === '
 function htmlOf(hello, parts) {
   const para = (s) => `<p style="margin:0 0 16px;">${escapeHtml(s)}</p>`;
   const link = (url, label) => `<a href="${escapeHtml(url)}" style="color:${NAVY};">${label}</a>`;
-  const calendar = (l) => `<div style="padding:14px 0 0;">${button(l.google, 'Add to Google Calendar')}</div>
-    <div style="padding:10px 0 0;font-size:13px;color:${MUTED};">Outlook: ${link(l.outlook, 'personal')} or ${link(l.office, 'work or school')}. Other calendars: open the attached invite.</div>`;
+  const calendar = (l) => `<div style="padding:6px 0 0;">${[[l.google, 'Add to Google Calendar'], [l.office, 'Add to Outlook']].map(([url, label]) => `<div style="display:inline-block;vertical-align:top;margin:8px 10px 0 0;">${button(url, label)}</div>`).join('')}</div>
+    <div style="padding:10px 0 0;font-size:13px;color:${MUTED};">The Outlook button is for a work or school account. ${link(l.outlook, 'Use a personal Outlook account')}, or open the attached invite for other calendars.</div>`;
   const card = (p) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 18px;"><tr><td bgcolor="#E8F4F8" style="background:#E8F4F8;border-left:5px solid ${TEAL};padding:16px 18px;">
     <div style="margin:0 0 8px;font-size:18px;font-weight:700;color:${NAVY};">${escapeHtml(p.title)}</div>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0">${p.rows.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;font-size:14px;font-weight:700;color:${TEAL};white-space:nowrap;">${escapeHtml(k)}</td><td valign="top" style="padding:3px 0;font-size:15px;line-height:1.5;color:#14233F;">${escapeHtml(v)}</td></tr>`).join('')}</table>
