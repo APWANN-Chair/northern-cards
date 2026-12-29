@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { calendar, creditSponsors, pastHtml, updateLog } from '../luncheons.mjs';
+import { calendar, creditSponsors, pastHtml, saveTheDates, updateLog } from '../luncheons.mjs';
 
 const read = f => fs.readFileSync(path.resolve(import.meta.dirname, '..', '..', f), 'utf8');
 const NOW = new Date('2027-01-25T20:00:00Z');
@@ -50,6 +50,18 @@ test('the calendar: every luncheon, Register only for coming ones, lines of at m
   assert.match(whole, /DTSTART:20270218T193000Z\r\nDTEND:20270218T211500Z/);
   assert.match(whole, /DESCRIPTION:Topic: Bridges\\nSpeaker: Lee\\, PE\\nRegister: https:\/\/sq\.test\/FEB\r\n/);
   assert.doesNotMatch(whole, /sq\.test\/JAN/);
+});
+
+test('months not on Square yet are third Thursdays to save, at the usual Reno time, until the real luncheon is listed', () => {
+  const log = [ev('JAN', '2027-01-21')];
+  const ahead = saveTheDates([{ id: 'JAN' }, { id: 'm202702' }, { id: 'm202703' }, { id: 'm202705' }, { id: 'm202706' }, { id: 'm202707' }], log);
+  assert.deepEqual(ahead.map(e => e.start), ['2027-02-18T19:30:00.000Z', '2027-03-18T18:30:00.000Z', '2027-05-20T18:30:00.000Z', '2027-06-17T18:30:00.000Z', '2027-07-15T18:30:00.000Z']);
+  assert.equal(ahead[1].end, '2027-03-18T20:15:00.000Z');
+  const cal = calendar(log, NOW, ahead).replace(/\r\n /g, '');
+  assert.equal(cal.match(/BEGIN:VEVENT/g).length, 6);
+  assert.match(cal, /UID:m202702@[\s\S]*SUMMARY:APWA Northern Nevada luncheon \(save the date\)\r\nLOCATION:Atlantis\\, Reno\r\nDESCRIPTION:The date may change\./);
+  assert.doesNotMatch(cal, /undefined/);
+  assert.deepEqual(saveTheDates([{ id: 'm202702' }], []), []);
 });
 
 test('the home page links to the page and the calendar, and search engines are told about the public pages', () => {

@@ -54,14 +54,27 @@ function fold(line) {
   }
   return out;
 }
-/** Every luncheon in the record. The UIDs are the ones in events/*.ics, so an event added by hand is not doubled on import. */
-export function calendar(log, now = new Date()) {
+/** Tentative dates for the months with nothing on Square yet (sponsorMonths, months.mjs): the third Thursday, at the time and place of the newest luncheon. */
+export function saveTheDates(months, log) {
+  const last = log[0];
+  if (!last) return [];
+  const clock = d => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+  const at = (ymd, hm) => ['-07:00', '-08:00'].map(o => new Date(ymd + 'T' + hm + ':00' + o)).find(d => clock(d) === hm).toISOString();
+  return months.filter(m => /^m\d{6}$/.test(m.id)).map(m => {
+    const ym = m.id.slice(1, 5) + '-' + m.id.slice(5), first = new Date(ym + '-01T12:00:00Z').getUTCDay();
+    const date = ym + '-' + (15 + (4 - first + 7) % 7);
+    return { id: m.id, name: 'APWA Northern Nevada luncheon (save the date)', date, start: at(date, clock(last.start)), end: at(date, clock(last.end)), where: last.where, tentative: true };
+  });
+}
+
+/** Every luncheon in the record, and the tentative ones (ahead) until Square has them. The UIDs are the ones in events/*.ics, so an event added by hand is not doubled on import. */
+export function calendar(log, now = new Date(), ahead = []) {
   const last = new Map();   // one entry per listing: calendars drop a repeated UID
   for (const e of log) if (!last.has(e.id)) last.set(e.id, e);
-  const events = [...last.values()].reverse().flatMap(e => ['BEGIN:VEVENT',
+  const events = [...[...last.values()].reverse(), ...ahead].flatMap(e => ['BEGIN:VEVENT',
     'UID:' + e.id + '@apwa-northern-nevada', 'DTSTAMP:' + icsDate(e.start), 'DTSTART:' + icsDate(e.start), 'DTEND:' + icsDate(e.end),
     'SUMMARY:' + icsText(e.name), 'LOCATION:' + icsText(e.where),
-    'DESCRIPTION:' + icsText([e.topic && 'Topic: ' + e.topic, e.speaker && 'Speaker: ' + e.speaker, e.date >= day(now) && 'Register: ' + e.url].filter(Boolean).join('\n')),
+    'DESCRIPTION:' + icsText([e.topic && 'Topic: ' + e.topic, e.speaker && 'Speaker: ' + e.speaker, e.tentative ? 'The date may change. Topic, speaker and registration to come: https://apwann.org' : e.date >= day(now) && 'Register: ' + e.url].filter(Boolean).join('\n')),
     'END:VEVENT']);
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//APWA Northern Branch//Luncheons//EN', 'METHOD:PUBLISH',
     'NAME:APWA Northern Nevada luncheons', 'X-WR-CALNAME:APWA Northern Nevada luncheons', 'X-WR-TIMEZONE:' + TZ,
