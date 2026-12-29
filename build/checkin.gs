@@ -668,7 +668,7 @@ function draftEmail_(b) {
       if (!rawData || rawData.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawData) || rawData.length > 14000000) {
         return { ok: false, error: 'attachment-data' };
       }
-      blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), mimeType, filename));
+      blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), mimeType === 'text/calendar' ? 'application/ics' : mimeType, filename));   // Gmail's compose window hides text/calendar files
     }
   }
   // Gmail adds its signature only to messages started in Gmail, so add it here.

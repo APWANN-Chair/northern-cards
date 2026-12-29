@@ -195,6 +195,7 @@ export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attend
         <div style="margin-top:8px;">${how}</div>
       </div>`,
     text: [title, when, repeat?.text, upcoming, place, notes, rsvp ? 'Please open the attached invitation (.ics) and choose Accept, Tentative or Decline.' : `Add to Google Calendar: ${google}\nOther calendars: open the attached .ics file.`].filter(Boolean).join('\n'),
+    links: { google, outlook: outlook('outlook.live.com'), office: outlook('outlook.office.com') },
     attachment: {
       filename: `${title.replace(/[^A-Za-z0-9 ()-]+/g, ' ').replace(/ +/g, ' ').trim().slice(0, 80) || 'Event'}.ics`,
       method: rsvp ? 'REQUEST' : 'PUBLISH',

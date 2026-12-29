@@ -284,13 +284,16 @@ test('Board speaker routes schedule speaker with Headcount dedup comp sync, writ
   assert.equal(drafts[0].attachments, undefined);
   await spkPost('draft', { row: 'SPK-101' });
   const withInvite = drafts.at(-1);
-  assert.match(withInvite.text, /A calendar invite is attached\./);
+  assert.match(withInvite.text, /A calendar invite is attached\.\nAdd to Google Calendar: https:\/\/calendar\.google\.com\/\S+\n\nPlease reply/);
+  assert.match(withInvite.html, /Hi Sam,<\/p>[^]*&quot;Smart Signals&quot;[^]*March Luncheon<\/div>[^]*When<[^]*href="https:\/\/calendar\.google\.com[^"]*"[^>]*>Add to Google Calendar[^]*Still needed:/);
+  assert.match(drafts[0].html, /Smart Signals<\/div>[^]*Months you prefer<[^]*March</);
+  assert.doesNotMatch(drafts[0].html, /calendar\.google/, 'a proposal has no date to add');
   assert.equal(withInvite.draftKey, 'speaker_SPK-101_Scheduled_EVT_MAR_202703181130');
   assert.deepEqual(withInvite.attachments.map((a) => [a.filename, a.mimeType]), [['APWA Speaker Smart Signals.ics', 'text/calendar']]);
   const ics = Buffer.from(withInvite.attachments[0].data, 'base64').toString('utf8').replace(/\r\n /g, '');
   assert.match(ics, /UID:speaker-SPK-101@apwann\.org\r\n[^]*DTSTART:20270318T183000Z\r\nDTEND:20270318T200000Z\r\nSUMMARY:APWA Speaker: Smart Signals\r\nDESCRIPTION:March Luncheon\\nSpeaker: Sam Speaker\\, PE\\, NDOT\\nAV needs: Mic\r\n/);
   const sch = { speakerId: 'S1', name: 'A', status: 'Scheduled' };
-  assert.match(Buffer.from(speakerInvite(sch, { ...events[0], where: 'Atlantis, Reno' }, nowSec * 1000).data, 'base64').toString(), /LOCATION:Atlantis\\, Reno/);
+  assert.match(Buffer.from(speakerInvite(sch, { ...events[0], where: 'Atlantis, Reno' }, nowSec * 1000).file.data, 'base64').toString(), /LOCATION:Atlantis\\, Reno/);
   assert.equal(speakerInvite(sch, null), null);
   // The place comes with the site's own list of luncheons
   const listed = await resolveEventsAndVariations({}, { fetchImpl: async () => Response.json([{ ...events[0], where: 'Atlantis, Reno' }]) });
