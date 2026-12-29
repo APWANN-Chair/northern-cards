@@ -233,7 +233,7 @@ async function fetchListedEvents(env, fetchImpl) {
     if (!Array.isArray(list)) return null;
     return list
       .filter((e) => e && e.id)
-      .map((e) => ({ id: e.id, name: e.name || '', when: e.when || '', start: e.start || '', end: e.end || '' }));
+      .map((e) => ({ id: e.id, name: e.name || '', when: e.when || '', start: e.start || '', end: e.end || '', where: e.where || '' }));
   } catch {
     return null;
   }

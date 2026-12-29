@@ -1408,6 +1408,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   assert.equal(JSON.parse(statusCall.init.body).eventName, 'March Luncheon');
   assert.equal(squareBtns.length, 1);
   assert.doesNotMatch(spkListEl.innerHTML, /Calendar invite/, 'the invite goes with the email');
+  assert.match(spkListEl.innerHTML, /data-invite="1"/);
 
   // Changing assigned event sends eventName from selected event, and clearing sends ''
   evSelects[0].value = '';
@@ -1825,10 +1826,12 @@ test('board.html: a sponsor Email button saves a draft and opens the chapter mai
   const src = boardSource();
   const part = src.slice(src.indexOf('function gmailUrl('), src.indexOf('if(document.addEventListener)document.addEventListener(\'click\',openInGmail)'));
   const went = [], asked = [];
-  const window = { matchMedia: () => ({ matches: true }), open: () => ({ document: { body: {} }, location: { replace: (u) => went.push(u) } }) };
+  let fine = true;
+  const note = {};
+  const window = { matchMedia: () => ({ matches: fine }), open: () => ({ document: { body: {} }, location: { replace: (u) => went.push(u) } }) };
   let answer = async () => ({ ok: true, threadId: '19a1b2' });
   const call = (op, body) => { asked.push([op, body]); return answer(); };
-  const open = new Function('window', 'SP', 'call', part + ';return openInGmail')(window, { gmailAccount: 'c@gmail.com' }, call);
+  const open = new Function('window', 'SP', 'call', 'plain', 'document', part + ';return openInGmail')(window, { gmailAccount: 'c@gmail.com' }, call, (e) => e.message, { getElementById: (id) => (id === 'spk-emsg-0' ? note : null) });
   const a = { dataset: { spMail: 'k1' }, getAttribute: () => 'mailto:p@acme.test?body=Hi%20Pat%2C' };
   const click = () => open({ target: { closest: () => a }, preventDefault() {} });
   const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -1846,6 +1849,21 @@ test('board.html: a sponsor Email button saves a draft and opens the chapter mai
   await settle();
   const plain = new URL(went[1]).searchParams;
   assert.deepEqual([plain.get('to'), plain.get('body')], ['p@acme.test', 'Hi Pat,'], 'a new message opens when the draft could not be saved');
+
+  // A speaker's email with a calendar invite: a failure is said, and a phone saves the draft too
+  const invited = { id: 'spk-mail-0', dataset: { spkMail: 'SPK-1', account: 'c@gmail.com', invite: '1' }, getAttribute: () => 'mailto:s@x.test' };
+  const press = async () => { open({ target: { closest: () => invited }, preventDefault() {} }); await settle(); };
+  answer = async () => ({ ok: false, error: 'Gmail draft failed: attachment-filename' });
+  await press();
+  assert.match(note.textContent, /has no calendar invite[^]*attachment-filename/);
+  const before = went.length;
+  fine = false;
+  await press();
+  assert.match(note.textContent, /^Could not save the Gmail draft/);
+  answer = async () => ({ ok: true, threadId: '1' });
+  await press();
+  assert.match(note.textContent, /^The email is saved in c@gmail\.com with the calendar invite attached/);
+  assert.equal(went.length, before, 'nothing else opens on a phone');
 });
 
 test('board.html: feedback shows who wrote it with a Reply button, escapes it, and keeps names out of the saved copy', () => {

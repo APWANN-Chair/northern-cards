@@ -21,8 +21,11 @@ function openInGmail(e){
   const a=e.target&&e.target.closest?e.target.closest('a[href^="mailto:"]'):null;
   const own=!!(a&&a.dataset&&a.dataset.account!=null);   // the venue email: the signed-in officer's Gmail, or the browser's current one
   const account=own?a.dataset.account:SP&&SP.gmailAccount;   // from the Worker; without it the link works as usual
-  if(!a||(!account&&!own)||!window.matchMedia||!window.matchMedia('(pointer:fine)').matches)return;
+  if(!a||(!account&&!own)||!window.matchMedia)return;
+  const touch=!window.matchMedia('(pointer:fine)').matches;
+  if(touch&&!(account&&a.dataset&&a.dataset.invite))return;
   e.preventDefault();
+  if(touch)return draftWithInvite(a,account);
   if(a.dataset&&a.dataset.spMail)return openDraft(a,account,'sponsors-draft',a.dataset.spMail);
   if(a.dataset&&a.dataset.spkMail)return openDraft(a,account,'speakers-draft',a.dataset.spkMail);
   if(a.dataset&&a.dataset.fbMail)return openDraft(a,account,'feedback-draft',a.dataset.fbMail);
@@ -32,12 +35,29 @@ function openInGmail(e){
 async function openDraft(a,account,op,row){
   const w=window.open('','_blank');   // opened now: browsers block a tab opened after waiting
   if(w){w.opener=null;try{w.document.body.textContent='Starting your draft in Gmail…'}catch(_){}}
-  let url=gmailUrl(a.getAttribute('href'),account);
+  let url=gmailUrl(a.getAttribute('href'),account),problem='';
+  mailNote(a,'');
   try{
     const j=await call(op,{row});
-    if(j.ok)url='https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'#drafts'+(/^[a-z0-9]+$/i.test(j.threadId||'')?'/'+j.threadId:'');
-  }catch(_){}
+    if(!j.ok)problem=plain({message:j.error});
+    else url='https://mail.google.com/mail/?authuser='+encodeURIComponent(account)+'#drafts'+(/^[a-z0-9]+$/i.test(j.threadId||'')?'/'+j.threadId:'');
+  }catch(e){problem=plain(e)}
+  if(problem&&a.dataset.invite)mailNote(a,'The message that opened has no calendar invite, because the Gmail draft could not be saved: '+problem+' Close it and press Email again.',true);
   if(w)w.location.replace(url);else location.href=url;
+}
+// The line under a speaker's buttons.
+function mailNote(a,text,bad){
+  const n=/^spk-mail-/.test(a.id||'')&&document.getElementById(a.id.replace('mail','emsg'));
+  if(n){n.className='small'+(bad?' err':'');n.textContent=text}
+}
+// A phone's or tablet's mail app cannot be handed a file, so a message with an invite is saved in the chapter Gmail there too.
+async function draftWithInvite(a,account){
+  mailNote(a,'Saving a draft in Gmail…');
+  try{
+    const j=await call('speakers-draft',{row:a.dataset.spkMail});
+    if(!j.ok)throw new Error(j.error||'Save failed');
+    mailNote(a,'The email is saved in '+account+' with the calendar invite attached. Open Gmail, then Drafts, to review and send it.');
+  }catch(e){mailNote(a,'Could not save the Gmail draft: '+plain(e)+' Press Email again.',true)}
 }
 if(document.addEventListener)document.addEventListener('click',openInGmail);
 // Shown over every tab when the sign-in has run out or the address is not an officer's; gone after the next answer.

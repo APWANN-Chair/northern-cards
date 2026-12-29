@@ -15,6 +15,7 @@ import { getHeadcount } from '../src/headcount.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { descriptionHtml, moveSpeakersToEvents, speakerEmail, speakerInvite, squareChanges } from '../src/speakers.js';
+import { resolveEventsAndVariations } from '../src/square.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -291,6 +292,9 @@ test('Board speaker routes schedule speaker with Headcount dedup comp sync, writ
   const sch = { speakerId: 'S1', name: 'A', status: 'Scheduled' };
   assert.match(Buffer.from(speakerInvite(sch, { ...events[0], where: 'Atlantis, Reno' }, nowSec * 1000).data, 'base64').toString(), /LOCATION:Atlantis\\, Reno/);
   assert.equal(speakerInvite(sch, null), null);
+  // The place comes with the site's own list of luncheons
+  const listed = await resolveEventsAndVariations({}, { fetchImpl: async () => Response.json([{ ...events[0], where: 'Atlantis, Reno' }]) });
+  assert.equal(listed.events[0].where, 'Atlantis, Reno');
   assert.equal(speakerInvite(sch, events[0], Date.parse('2027-04-01')), null, 'not for a luncheon that is over');
   assert.equal(speakerInvite({ ...sch, status: 'Proposed' }, events[0], nowSec * 1000), null);
 
