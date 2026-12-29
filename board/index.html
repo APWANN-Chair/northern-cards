@@ -23,6 +23,7 @@
 .tabs{display:flex;gap:8px;overflow-x:auto;padding:14px 2px 6px;scrollbar-width:thin}
 .tabs a{flex:none;text-decoration:none;background:var(--chip);color:var(--chipfg);font-weight:600;font-size:14px;padding:8px 13px;border-radius:999px;white-space:nowrap}
 .tabs a[aria-current="true"]{background:var(--navy);color:var(--bg)}
+.cal-url{overflow-wrap:anywhere;user-select:all}
 .tabs a.lock{background:transparent;border:1px dashed var(--navy);color:var(--navy)}
 a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 20px;margin-top:10px}
@@ -255,12 +256,13 @@ function boardFetch(op,payload){
   if(op==='get')return send(base+'/attendees?eventId='+encodeURIComponent((payload&&payload.event)||''));
   if(op==='hc-get')return send(base+'/headcount'+(payload&&payload.eventId?'?eventId='+encodeURIComponent(payload.eventId):''));
   if(op==='email-saved-list')return send(base+'/email/saved');
+  if(op==='cal-get')return send(base+'/calendar');
   if(op==='email-look')return send(base+'/email/look');
   if(op==='promo-get')return send(base+'/promo');
   if(op==='li-status')return send(base+'/linkedin');
   if(op==='speakers-list')return send(base+'/speakers');
   if(op==='stats-get'){const q=[];if(payload&&payload.fy)q.push('fy='+encodeURIComponent(payload.fy));if(payload&&payload.refresh)q.push('refresh=1');return send(base+'/stats'+(q.length?'?'+q.join('&'):''));}
-  const map={'cert':'/certificates','agenda':'/agenda','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-import':'/email/import','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-edit':'/speakers/edit','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
+  const map={'cert':'/certificates','agenda':'/agenda','cal-save':'/calendar','sp-status':'/sponsors/status','sponsors-confirm':'/sponsors/confirm','sponsors-delete':'/sponsors/delete','sponsors-draft':'/sponsors/draft','feedback-draft':'/feedback/draft','hc-save':'/headcount','hc-sent':'/headcount/sent','li-post':'/linkedin/post','li-off':'/linkedin/disconnect','email-preview':'/email/preview','email-import':'/email/import','email-test':'/email/test','email-draft':'/email/draft','email-people':'/email/people','email-saved':'/email/saved','email-look-save':'/email/look','speakers-status':'/speakers/status','speakers-description':'/speakers/description','speakers-edit':'/speakers/edit','speakers-square':'/speakers/square','speakers-draft':'/speakers/draft','stats-refresh':'/stats/refresh'};
   const path=map[op]||'/checkin';
   const body=op==='set'&&payload&&payload.changes!==undefined?{event:payload.event,changes:payload.changes}:(payload||{});
   return send(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -326,13 +328,13 @@ async function wipeCaches(){
   }
 }
 function lock(){
-  SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;HC_DRAFT=null;SPK_TYPED={};EM=null;FRESH=0;stopPoll();
+  SP=null;FB=null;SPK=null;ATT=null;CERT=null;HC_EV='';HC_ALL=null;HC_DRAFT=null;SPK_TYPED={};EM=null;FRESH=0;CAL=null;stopPoll();
   store(PASS,null);store(CACHE,null);
   wipeCaches().then(()=>{location.assign('/cdn-cgi/access/logout')});
 }
 function nav(){
   return '<nav class="tabs">'+[['sponsors','Sponsors'],['speakers','Speakers'],['feedback','Feedback'],['attendees','Attendees'],['headcount','Headcount'],['certificates','PDH Certs'],['promo','Promo'],['email','Email'],['agenda','Agenda'],['stats','Stats']].map(t=>'<a href="#'+t[0]+'" data-t="'+t[0]+'"'+(TAB===t[0]?' aria-current="true"':'')+'>'+t[1]+'</a>').join('')
-    +'<a href="#" id="lk" class="lock">Sign out</a></nav>';
+    +'<a href="#" id="cal-go" class="lock">Subscribe to Calendar</a><a href="#" id="lk" class="lock">Sign out</a></nav>';
 }
 function wireNav(){
   $('#lk').onclick=e=>{
@@ -2951,7 +2953,8 @@ async function agendaDo(st,what){
 }
 function agendaDraw(st){
   if(AGENDA!==st||TAB!=='agenda')return;
-  shell('Agenda','<div id="agenda">'+agendaHtml(st)+'</div>');
+  shell('Agenda','<div id="agenda">'+agendaHtml(st)+'</div><div id="ag-cal"></div>');
+  calShow();
   const root=$('#agenda');if(!root)return;
   root.onclick=e=>{const b=e.target.closest('[data-do]');if(b)agendaDo(st,b.dataset.do)};
   root.oninput=e=>{const k={'ag-time':'time','ag-place':'place'}[e.target.id];if(k)st[k]=e.target.value};
@@ -2962,6 +2965,51 @@ async function showAgenda(){
   if(st.busy)return agendaDraw(st);
   await agendaDo(st,'list');
 }
+
+// ---- Board meeting calendar. Subscribe is at the end of the tabs; the time, place and next date are set on the Agenda tab ----
+let CAL=null;   // the Worker's answer: this officer's own address, and what the calendar says
+const calLoad=async()=>{const j=await call('cal-get');if(!j.ok)throw new Error(j.error||'read');return CAL=Object.assign({},j,{open:CAL&&CAL.open})};
+function calNote(html){
+  const old=$('#cal-note');if(old)old.remove();
+  $('nav.tabs').insertAdjacentHTML('afterend','<section class="card" id="cal-note" role="status">'+html+'</section>');
+}
+async function calSubscribe(){
+  let j;
+  try{j=await calLoad()}catch(e){return calNote('<p class="err">The calendar did not open: '+esc(plain(e))+'</p>')}
+  const app=j.url.replace(/^https:/,'webcal:'),google='https://calendar.google.com/calendar/render?cid='+encodeURIComponent(app),ua=navigator.userAgent;
+  if(/Android/.test(ua)){location.href=google;return}
+  let left=false;const gone=()=>{left=true};addEventListener('blur',gone,{once:true});
+  location.href=app;
+  if(/iPhone|iPad|Macintosh/.test(ua))return;
+  // A computer with no calendar app does nothing at all: offer the other ways.
+  setTimeout(()=>{
+    removeEventListener('blur',gone);if(left)return;
+    calNote('<p>Add the board meetings to your calendar:</p><div class="b"><a class="act" href="'+esc(google)+'" target="_blank" rel="noopener noreferrer">Google Calendar</a><a class="act" href="'+esc(app)+'">Outlook or Apple</a></div>'
+      +'<p class="small">Or paste this address where your calendar asks for one. It is yours alone, so please do not pass it on: <span class="cal-url">'+esc(j.url)+'</span></p>');
+  },2000);
+}
+if(document.addEventListener)document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('#cal-go')){e.preventDefault();calSubscribe()}});
+function calForm(){
+  const el=$('#ag-cal');if(!el||!CAL)return;
+  const f=(k,label,type)=>'<label>'+label+'<input type="'+type+'" data-k="'+k+'" value="'+esc(CAL[k])+'"></label>';
+  el.innerHTML='<details class="walk"'+(CAL.open?' open':'')+'><summary>Board calendar: time, place and next date</summary><div class="ct"><p class="small">The board meets on the first Thursday. To move only the next meeting, change its date. The time and place are for every meeting. Calendars follow within a day.</p>'
+    +'<div class="ct-2">'+f('date','Next meeting','date')+f('place','Place','text')+f('start','Starts','time')+f('end','Ends','time')+'</div>'
+    +'<div class="b"><button class="act" type="button" id="cal-save">Save for the board</button></div><p class="small" id="cal-msg" role="status"></p></div></details>';
+  const d=el.querySelector('details');d.ontoggle=()=>{CAL.open=d.open};
+  d.oninput=e=>{if(e.target.dataset.k)CAL[e.target.dataset.k]=e.target.value};
+  $('#cal-save').onclick=calSave;
+}
+async function calSave(){
+  const b=$('#cal-save');b.disabled=true;$('#cal-msg').textContent='Saving…';
+  let said='Saved. Calendars pick it up within a day.',bad=false;
+  try{
+    const j=await call('cal-save',{month:CAL.month,date:CAL.date,start:CAL.start,end:CAL.end,place:CAL.place});
+    if(!j.ok)throw new Error(j.error||'save');
+    CAL=Object.assign({},j,{open:true});calForm();
+  }catch(e){said='Not saved: '+plain(e);bad=true;b.disabled=false}
+  const m=$('#cal-msg');if(m){m.className='small'+(bad?' err':'');m.textContent=said}
+}
+async function calShow(){if(!CAL)try{await calLoad()}catch(_){return}calForm()}
 
 // ---- Stats (#stats Executive Dashboard + Annual / PACE Report) ----
 function currentFyPac(date){
