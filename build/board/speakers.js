@@ -113,7 +113,7 @@ function renderSpeakers(spk){
         +'<div><div style="font-weight:600">'+esc(sp.name)+(sp.credentials?', '+esc(sp.credentials):'')+'</div>'
         +(sp.organization?'<div class="mt">'+esc(sp.organization)+'</div>':'')
         +'</div></div>'
-        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+(sp._editOpen?'':'<button type="button" class="act" id="spk-edit-btn-'+si+'" data-spk-edit="'+si+'">Edit</button>')+'</div>'
+        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(booked&&inSquare?' data-invite="1"':'')+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+(sp._editOpen?'':'<button type="button" class="act" id="spk-edit-btn-'+si+'" data-spk-edit="'+si+'">Edit</button>')+'</div>'
         +(sp._editOpen?spkEditForm(sp,si):'')
         +'<div class="small" id="spk-emsg-'+si+'" role="status">'+esc(sp._editMsg||'')+'</div>'
         +(sp._editOpen?'':(sp.abstract?'<div class="mt note">'+esc(sp.abstract)+'</div>':'')
