@@ -163,13 +163,13 @@ a:focus-visible,button:focus-visible,.act:focus-visible,.qtrack:focus-visible{ou
       <div class="rico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
       <div><h3>Join the Listserv</h3><p>Sign up for monthly luncheon announcements and branch updates, or leave the list anytime.</p></div>
     </a>
-    <a class="rcard teal" href="luncheons/#calendar" data-t="home-calendar">
+    <a class="rcard teal" href="webcal://apwann.org/calendar.ics" data-t="home-calendar">
       <div class="rico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>
-      <div><h3>Luncheon Calendar</h3><p>Add our luncheons to your own calendar. New ones show up by themselves.</p></div>
+      <div><h3>Subscribe to Calendar</h3><p>Add our luncheons to your own calendar. New ones show up by themselves.</p></div>
     </a>
     <a class="rcard" href="luncheons/" data-t="home-luncheons">
       <div class="rico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21l4-4 4 4M12 17v4"/></svg></div>
-      <div><h3>Past Luncheons</h3><p>See the topics, speakers and sponsors of our past luncheons.</p></div>
+      <div><h3>Past Luncheons &amp; Slides</h3><p>See past topics, speakers and sponsors, and download the presentations.</p></div>
     </a>
     <a class="rcard accent" href="sponsor/" data-t="home-sponsor">
       <div class="rico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></div>
@@ -217,6 +217,16 @@ const LISTQR="APWA_Northern_Nevada_QR.png";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function track(p,ev){let n=0;(function t(){const g=window.goatcounter;if(g&&g.count){g.count({path:p,title:p,event:!!ev})}else if(window.GC_ON&&n++<20)setTimeout(t,500)})()}
+// Subscribe to Calendar: Android has no app for webcal links, so it gets Google Calendar. Elsewhere, if no calendar opens, the luncheons page offers both.
+(function(){
+  const a=$('[data-t="home-calendar"]'),ua=navigator.userAgent;
+  if(/Android/.test(ua)){a.href='https://calendar.google.com/calendar/render?cid='+encodeURIComponent(a.href);return}
+  if(/iPhone|iPad|Macintosh/.test(ua))return;
+  a.addEventListener('click',()=>{
+    let left=false;const gone=()=>{left=true};addEventListener('blur',gone,{once:true});
+    setTimeout(()=>{removeEventListener('blur',gone);if(!left)location.href='luncheons/#calendar'},2000);
+  });
+})();
 function remembered(){try{return localStorage.getItem('apwa-card')}catch(_){return null}}
 function officerByHash(){const h=location.hash.slice(1);return h?M.find(m=>m.slug===h)||null:null}
 function QS(m){return[
