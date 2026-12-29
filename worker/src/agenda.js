@@ -36,11 +36,8 @@ export function workday(ymd) {
   return d;
 }
 
-/** The board meets on the first Thursday; luncheons are on the third. */
-export const meetingIn = (ym) => {
-  const first = nthWeekday(ym, 4, 1);
-  return isUsFederalHoliday(first) ? plus(first, 7) : first;
-};
+/** The board meets on the first Thursday, holiday or not; luncheons are on the third. */
+export const meetingIn = (ym) => nthWeekday(ym, 4, 1);
 export const meetingAfter = (ymd) => meetingIn(nextMonth(ymd.slice(0, 7)));
 
 /** One row per luncheon month. sure: from the Speakers tab, not only the Square listing. inquiry: nobody has confirmed, so an offer is shown. */
