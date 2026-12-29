@@ -4,6 +4,7 @@ import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons, tellChair } from './runbook.js';
 import { createEmailer } from './gmail.js';
 import { fileLogos } from './logo-library.js';
+import { handlePublicSlides } from './slides.js';
 import { handlePublicSpeak } from './speakers.js';
 import { backUp } from './backup.js';
 import { copyEmails } from './email-copies.js';
@@ -97,6 +98,10 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/public/speak') {
         return handlePublicSpeak(request, env, effectiveDeps);
+      }
+
+      if (path === '/api/public/slides' || path.startsWith('/api/public/slides/')) {
+        return handlePublicSlides(request, env, effectiveDeps);
       }
 
       if (path.startsWith('/api/public/logos/') && (request.method === 'GET' || request.method === 'HEAD')) {
