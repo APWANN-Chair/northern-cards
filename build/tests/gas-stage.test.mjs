@@ -611,7 +611,8 @@ test('bulk-draft op: Worker key only, whole list in Bcc through the Gmail API, p
   assert.equal(ask({ id: 'request-00', attachments: [{ filename: 'run.exe', data: 'AAAA' }] }).error, 'attachment');
   assert.equal(ask({ id: 'request-00', attachments: [{ filename: 'Agenda.pdf', data: 'JVBERg==' }, cal] }).ok, true);
   assert.match(made.pop().raw, /Content-Type: application\/pdf; name="Agenda\.pdf"/);
-  assert.match(withCal, /Content-Type: text\/calendar; charset=UTF-8; method=REQUEST; name="Board Meeting\.ics"/);
+  assert.match(withCal, /Content-Type: application\/ics; name="Board Meeting\.ics"/, 'a type that shows when the draft is opened');
+  assert.doesNotMatch(withCal, /text\/calendar/);
   s.g.PropertiesService.getScriptProperties().deleteProperty('BULK_DRAFT_LAST');
   ask({ subject });
 
