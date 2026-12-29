@@ -43,4 +43,59 @@ DESCRIPTION:Topic: Critical Infrastructure in the Face of Water Scarcity\nS
  product/apwa-northern-nevada-january-2027-luncheon/ETOXZ2QXSDJ4REM7QDIOETG
  O
 END:VEVENT
+BEGIN:VEVENT
+UID:m202702@apwa-northern-nevada
+DTSTAMP:20270218T193000Z
+DTSTART:20270218T193000Z
+DTEND:20270218T211500Z
+SUMMARY:APWA Northern Nevada luncheon (save the date)
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:The date may change. Topic\, speaker and registration to come: 
+ https://apwann.org
+END:VEVENT
+BEGIN:VEVENT
+UID:m202703@apwa-northern-nevada
+DTSTAMP:20270318T183000Z
+DTSTART:20270318T183000Z
+DTEND:20270318T201500Z
+SUMMARY:APWA Northern Nevada luncheon (save the date)
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:The date may change. Topic\, speaker and registration to come: 
+ https://apwann.org
+END:VEVENT
+BEGIN:VEVENT
+UID:m202705@apwa-northern-nevada
+DTSTAMP:20270520T183000Z
+DTSTART:20270520T183000Z
+DTEND:20270520T201500Z
+SUMMARY:APWA Northern Nevada luncheon (save the date)
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:The date may change. Topic\, speaker and registration to come: 
+ https://apwann.org
+END:VEVENT
+BEGIN:VEVENT
+UID:m202706@apwa-northern-nevada
+DTSTAMP:20270617T183000Z
+DTSTART:20270617T183000Z
+DTEND:20270617T201500Z
+SUMMARY:APWA Northern Nevada luncheon (save the date)
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:The date may change. Topic\, speaker and registration to come: 
+ https://apwann.org
+END:VEVENT
+BEGIN:VEVENT
+UID:m202707@apwa-northern-nevada
+DTSTAMP:20270715T183000Z
+DTSTART:20270715T183000Z
+DTEND:20270715T201500Z
+SUMMARY:APWA Northern Nevada luncheon (save the date)
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:The date may change. Topic\, speaker and registration to come: 
+ https://apwann.org
+END:VEVENT
 END:VCALENDAR
