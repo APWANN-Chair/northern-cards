@@ -1,0 +1,46 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//APWA Northern Branch//Luncheons//EN
+METHOD:PUBLISH
+NAME:APWA Northern Nevada luncheons
+X-WR-CALNAME:APWA Northern Nevada luncheons
+X-WR-TIMEZONE:America/Los_Angeles
+REFRESH-INTERVAL;VALUE=DURATION:PT12H
+X-PUBLISHED-TTL:PT12H
+BEGIN:VEVENT
+UID:VKKVMTJOZZD3KPSTTT6LYL4Q@apwa-northern-nevada
+DTSTAMP:20261119T193000Z
+DTSTART:20261119T193000Z
+DTEND:20261119T211500Z
+SUMMARY:APWA Northern Nevada November 2026 Luncheon
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:Topic: From Crash Data to Safer Streets - How Reno Prioritizes 
+ Safety Improvements\nSpeaker: David Hutchinson\, PE\, PTOE\, PTP\, RSP2i a
+ nd Tara Smaltz\, PE
+END:VEVENT
+BEGIN:VEVENT
+UID:TDRMU5EBTIOQDOIV3ZW6X2IE@apwa-northern-nevada
+DTSTAMP:20261217T193000Z
+DTSTART:20261217T193000Z
+DTEND:20261217T210000Z
+SUMMARY:December 2026 Stuff the Stocking Luncheon
+LOCATION:Atlantis Casino Resort Spa\, 3800 S. Virginia St.\, Reno\, NV 8950
+ 2
+DESCRIPTION:Topic: Wildlife Conservation at Animal Ark\nSpeaker: Annie Kyte
+ \, Operations Manager
+END:VEVENT
+BEGIN:VEVENT
+UID:ETOXZ2QXSDJ4REM7QDIOETGO@apwa-northern-nevada
+DTSTAMP:20270121T193000Z
+DTSTART:20270121T193000Z
+DTEND:20270121T211500Z
+SUMMARY:APWA Northern Nevada January 2027 Luncheon
+LOCATION:Atlantis Casino Resort Spa\, 3800 South Virginia Street\, Reno\, N
+ V 89502
+DESCRIPTION:Topic: Critical Infrastructure in the Face of Water Scarcity\nS
+ peaker: Doa Ross\, PE\nRegister: https://apwa-northern-nevada.square.site/
+ product/apwa-northern-nevada-january-2027-luncheon/ETOXZ2QXSDJ4REM7QDIOETG
+ O
+END:VEVENT
+END:VCALENDAR

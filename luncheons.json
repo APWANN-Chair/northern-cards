@@ -1,0 +1,48 @@
+[
+  {
+    "id": "ETOXZ2QXSDJ4REM7QDIOETGO",
+    "name": "APWA Northern Nevada January 2027 Luncheon",
+    "date": "2027-01-21",
+    "start": "2027-01-21T19:30:00.000Z",
+    "end": "2027-01-21T21:15:00.000Z",
+    "where": "Atlantis Casino Resort Spa, 3800 South Virginia Street, Reno, NV 89502",
+    "url": "https://apwa-northern-nevada.square.site/product/apwa-northern-nevada-january-2027-luncheon/ETOXZ2QXSDJ4REM7QDIOETGO",
+    "topic": "Critical Infrastructure in the Face of Water Scarcity",
+    "speaker": "Doa Ross, PE",
+    "abstract": [
+      "Join us for an inside look at LVVWD's focus on water challenges in southern Nevada and the many different projects that keep access to safe and secure water strong, reduce water loss and stay on top of water quality challenges."
+    ]
+  },
+  {
+    "id": "TDRMU5EBTIOQDOIV3ZW6X2IE",
+    "name": "December 2026 Stuff the Stocking Luncheon",
+    "date": "2026-12-17",
+    "start": "2026-12-17T19:30:00.000Z",
+    "end": "2026-12-17T21:00:00.000Z",
+    "where": "Atlantis Casino Resort Spa, 3800 S. Virginia St., Reno, NV 89502",
+    "url": "https://apwa-northern-nevada.square.site/product/december-2026-stuff-the-stocking-luncheon/TDRMU5EBTIOQDOIV3ZW6X2IE",
+    "topic": "Wildlife Conservation at Animal Ark",
+    "speaker": "Annie Kyte, Operations Manager",
+    "abstract": [],
+    "sponsors": [
+      "NCE",
+      "Construction Materials Engineers, Inc.",
+      "Certerra"
+    ]
+  },
+  {
+    "id": "VKKVMTJOZZD3KPSTTT6LYL4Q",
+    "name": "APWA Northern Nevada November 2026 Luncheon",
+    "date": "2026-11-19",
+    "start": "2026-11-19T19:30:00.000Z",
+    "end": "2026-11-19T21:15:00.000Z",
+    "where": "Atlantis Casino Resort Spa, 3800 South Virginia Street, Reno, NV 89502",
+    "url": "https://apwa-northern-nevada.square.site/product/apwa-northern-nevada-november-2026-luncheon/VKKVMTJOZZD3KPSTTT6LYL4Q",
+    "topic": "From Crash Data to Safer Streets - How Reno Prioritizes Safety Improvements",
+    "speaker": "David Hutchinson, PE, PTOE, PTP, RSP2i and Tara Smaltz, PE",
+    "abstract": [
+      "The City of Reno analyzes crash data to determine where serious and fatal crashes occur, who is most at risk, and which patterns contribute to these incidents. By reviewing crash severity, location, road-user type, and contributing factors, we identify high-risk intersections, corridors, and broader safety concerns across the city.",
+      "This analysis guides limited funding toward improvements with the greatest safety impact, such as safer crossings, pedestrian zones, signal upgrades, and other targeted measures. The presentation will explain how the City prioritizes projects based on crash patterns, incorporates roadway conditions and community needs, and monitors whether improvements address identified risks."
+    ]
+  }
+]

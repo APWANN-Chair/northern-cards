@@ -67,6 +67,7 @@ button.go{font:inherit;font-weight:700;padding:13px;border:0;border-radius:10px;
 .att .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px;margin:3px 4px 0 0;background:var(--chip);color:var(--chipfg)}
 .att .tag.d{background:#FDE7DF;color:#8A2A0C}
 .att .asum{margin:12px 0 4px;font-size:13.5px;color:var(--muted)}
+.walk{margin-top:12px}.walk summary{cursor:pointer;font-weight:600;color:var(--navy)}.walk label{display:grid;gap:4px;font-size:14px;font-weight:600}.walk button{justify-self:start}#awm:empty{display:none}
 .att .abtn{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 button.act{font:inherit;font-size:13px;font-weight:600;background:transparent;cursor:pointer}
 .tile2.hi{border-color:var(--green);background:var(--greenbg)}.tile2.hi b{color:var(--green)}
@@ -607,6 +608,13 @@ function takeChecks(ev,j){
   if(!j._saved||SH.ev!==ev||!(SH.at>at))SH={ev:ev,checks:j.checks||{},at:at};
   SH.status=j._saved?'No connection · showing check-ins from '+clock(SH.at):'Shared check-in · synced '+clock(SH.at);
 }
+// Walk-ins added on this phone, kept until the shared list has had time to show them: { event, row }.
+function walkIns(){try{return JSON.parse(stored('apwa-board-walkins')||'[]')}catch(_){return[]}}
+function withWalkIns(ev,rows){
+  const waiting=new Set(pend().map(c=>c.id)),all=walkIns(),keep=all.filter(w=>waiting.has(w.row.id)||Date.now()-Date.parse(w.row.created)<10*60000);
+  if(keep.length!==all.length)store('apwa-board-walkins',keep.length?JSON.stringify(keep):null);
+  return rows.concat(keep.filter(w=>w.event===ev&&!rows.some(r=>r.id===w.row.id)).map(w=>w.row));
+}
 // Number each registration by when it was made (1 = first to register), once per event.
 function numberRows(rows){rows.slice().sort(function(a,b){return String(a.created||'').localeCompare(String(b.created||''))||String(a.id).localeCompare(String(b.id))}).forEach(function(r,i){r.n=i+1})}
 // The check-in poll brings the luncheon's registrations too, so someone who just paid shows up without a reload.
@@ -614,6 +622,7 @@ function takeRoster(ev,j){
   const now=ATT&&(!j._saved||String(j.now)>String(ATT.updated))&&Array.isArray(j.events)?j.events.find(function(e){return e&&e.id===ev}):null;
   const mine=ATT&&(ATT.events||[]).find(function(e){return e.id===ev});
   if(!now||!mine||!Array.isArray(now.rows))return;
+  now.rows=withWalkIns(ev,now.rows);
   numberRows(now.rows);
   const same=JSON.stringify(now.rows)===JSON.stringify(mine.rows);
   ATT.updated=j.now||ATT.updated;
@@ -718,9 +727,10 @@ function showAttendees(){
     +'<label class="chk"><input type="checkbox" id="ac"'+(stored('apwa-att-cut')?' checked':'')+'> <span id="acl">Registered by the Monday 5 PM cutoff only</span></label>'
     +'<label class="chk"><input type="checkbox" id="ad"> Dietary needs only</label>'
     +'<label class="chk"><input type="checkbox" id="an"> Not checked in only</label></div>'
+    +(evs.length?'<details class="walk" id="aw"><summary>Add a walk-in</summary><form class="af" id="awf"><label>Name<input type="text" id="awn" maxlength="120" autocomplete="off"></label><label>Email, for the PDH certificate<input type="email" id="awe" maxlength="200" autocomplete="off"></label><button class="act">Add and check in</button><p class="small">Someone who pays through Square shows up on the list by themselves.</p></form></details><p class="small" id="awm" role="status"></p>':'')
     +'<div class="asum" id="asum"></div><div class="asum" id="async"></div><ul id="alist"></ul>'
     +'<div class="abtn"><button class="act" type="button" id="acsv">Download CSV</button></div></article>');
-  evs.forEach(function(e){numberRows(e.rows)});
+  evs.forEach(function(e){e.rows=withWalkIns(e.id,e.rows);numberRows(e.rows)});
   let drawn=null;
   const curEv=function(){return evs.find(function(e){return e.id===$('#ae').value})||{rows:[],id:''}};
   function list(){
@@ -730,7 +740,7 @@ function showAttendees(){
     const q=$('#aq').value.trim().toLowerCase(),t=$('#at').value,d=$('#ad').checked,n=$('#an').checked;
     const cut=cutoffOf(ev),useCut=$('#ac').checked&&cut;
     $('#acl').textContent=cut?'Registered by the cutoff only ('+fmtCut(cut)+')':'Registered by the Monday 5 PM cutoff only';
-    const late=function(r){return cut&&r.created&&Date.parse(r.created)>cut.getTime()};
+    const late=function(r){return cut&&r.type!=='Walk-in'&&r.created&&Date.parse(r.created)>cut.getTime()};
     const base=useCut?ev.rows.filter(function(r){return !late(r)}):ev.rows;
     const lateN=cut?ev.rows.filter(late).length:0;
     const rows=base.filter(function(r){
@@ -767,6 +777,20 @@ function showAttendees(){
     const id=e.target.dataset.in;if(!id)return;
     const ev=curEv(),r=ev.rows.find(function(x){return x.id===id})||{};
     const q=pend();q.push({event:ev.id,eventName:ev.name,id:id,name:r.name||'',in:e.target.checked,by:'',at:new Date().toISOString()});setPend(q);
+    list();sync(ev.id,list);
+  });
+  if($('#awf'))$('#awf').addEventListener('submit',function(e){
+    e.preventDefault();
+    const ev=curEv(),name=$('#awn').value.trim().replace(/\s+/g,' '),email=$('#awe').value.trim(),m=$('#awm');
+    if(!name){m.textContent='Enter their name.';$('#awn').focus();return}
+    if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){m.textContent='That email address does not look right.';$('#awe').focus();return}
+    const twin=ev.rows.find(function(r){return r.name.trim().toLowerCase()===name.toLowerCase()});
+    if(twin&&!confirm(twin.name+' is already on the list (#'+twin.n+'). Add another person with the same name?'))return;
+    const at=new Date().toISOString(),id='WALK-'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+    store('apwa-board-walkins',JSON.stringify(walkIns().concat({event:ev.id,row:{id:id,name:name,email:email,qty:1,type:'Walk-in',created:at}})));
+    const q=pend();q.push({event:ev.id,eventName:ev.name,id:id,name:name,in:true,by:'',at:at,walkIn:{name:name,email:email}});setPend(q);
+    ev.rows=withWalkIns(ev.id,ev.rows);numberRows(ev.rows);store('apwa-att-cache',JSON.stringify(ATT));
+    $('#awn').value='';$('#awe').value='';m.textContent=name+' is added and checked in.'+(email?'':' Without an email, add one on the PDH Certs tab to send a certificate.');$('#awn').focus();
     list();sync(ev.id,list);
   });
   $('#acsv').addEventListener('click',function(){
