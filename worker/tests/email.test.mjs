@@ -6,6 +6,7 @@ import { assembleNewsletter, buildAdHocEmail, resolveAudience, sanitizeEmailHtml
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
+import { boardSource } from '../../build/board-page.mjs';
 
 const TEAM_DOMAIN = 'apwann.cloudflareaccess.com';
 const AUD = 'board-aud-email';
@@ -346,7 +347,7 @@ test('the only pictures inside the text are the chapter GIFs, and the board offe
   for (const src of [at + 'nope.gif', at + 'constructor.gif', 'https://evil.test/cone.gif', at + '../cone.gif', 'data:image/gif;base64,R0lG']) assert.equal(sanitizeEmailHtml(`<img src="${src}">`), '');
   const { readFileSync, readdirSync } = await import('node:fs');
   const root = new URL('../../', import.meta.url);
-  const line = /const ED_GIFS=(.*)/.exec(readFileSync(new URL('build/board.html', root), 'utf8'))[1];
+  const line = /const ED_GIFS=(.*)/.exec(boardSource())[1];
   const offered = [...line.matchAll(/\['([a-z-]+)','/g)].map((m) => m[1]).sort();
   assert.deepEqual(readdirSync(new URL('assets/gifs/', root)).map((f) => f.replace('.gif', '')).sort(), offered);
   for (const name of offered) assert.match(sanitizeEmailHtml(`<img src="${at}${name}.gif">`), /^<img /, name);

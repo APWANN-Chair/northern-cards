@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
+import { boardSource } from '../board-page.mjs';
 
 const BUILD = path.resolve(import.meta.dirname, '..');
-const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+const src = boardSource();
 const cards = fs.readFileSync(path.join(BUILD, 'template.html'), 'utf8');
 const builder = fs.readFileSync(path.join(BUILD, 'build.mjs'), 'utf8');
 const swTemplate = fs.readFileSync(path.join(BUILD, 'sw.template.js'), 'utf8');
@@ -1749,7 +1750,7 @@ test('board.html: Phase 6 #stats mappings, FY Pacific calculation, null-safe ren
 });
 
 test('stats attendance counts only luncheons where check-in was used', () => {
-  const src = fs.readFileSync(new URL('../board.html', import.meta.url), 'utf8');
+  const src = boardSource();
   const fn = /function statsAttendance\([\s\S]*?\n\}/.exec(src)[0];
   const att = vm.runInNewContext('const stInt=v=>String(v);(' + fn + ')');
   const rows = [{ registered: 99, checkedIn: 0, noShowPct: null }, { registered: 66, checkedIn: 54, noShowPct: 18.2 }];
@@ -1759,7 +1760,7 @@ test('stats attendance counts only luncheons where check-in was used', () => {
 });
 
 test('board.html: on a computer, email links open the chapter Gmail', () => {
-  const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+  const src = boardSource();
   const part = src.slice(src.indexOf('function gmailUrl('), src.indexOf('if(document.addEventListener)document.addEventListener(\'click\',openInGmail)'));
   const opened = [];
   let fine = true;
@@ -1793,7 +1794,7 @@ test('board.html: on a computer, email links open the chapter Gmail', () => {
 });
 
 test('board.html: a sponsor Email button saves a draft and opens the chapter mailbox at it', async () => {
-  const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+  const src = boardSource();
   const part = src.slice(src.indexOf('function gmailUrl('), src.indexOf('if(document.addEventListener)document.addEventListener(\'click\',openInGmail)'));
   const went = [], asked = [];
   const window = { matchMedia: () => ({ matches: true }), open: () => ({ document: { body: {} }, location: { replace: (u) => went.push(u) } }) };
@@ -1820,7 +1821,7 @@ test('board.html: a sponsor Email button saves a draft and opens the chapter mai
 });
 
 test('board.html: feedback shows who wrote it with a Reply button, escapes it, and keeps names out of the saved copy', () => {
-  const src = fs.readFileSync(path.join(BUILD, 'board.html'), 'utf8');
+  const src = boardSource();
   const line = (start) => src.slice(src.indexOf(start), src.indexOf('\n', src.indexOf(start)));
   const fn = src.slice(src.indexOf('function fbComment('), src.indexOf('function showFeedback('));
   const { fbComment, fbNoNames } = new Function(line('const esc=') + line('const fbNoNames=') + fn + ';return {fbComment,fbNoNames}')();

@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { FakeSpreadsheet, makeServices, loadGs, gsConst } from './fakes.mjs';
 import { FakeDoc, TYPE, JANUARY } from './agenda-doc.mjs';
 import { dutyDates } from '../../worker/src/agenda.js';
+import { boardSource } from '../board-page.mjs';
 
 function world({ start = JANUARY, name = '2027-01-07 APWA NN Agenda', breakCopy = false } = {}) {
   const props = { DRAFT_API_KEY: 'k' }, s = makeServices(new FakeSpreadsheet({}), { props }), docs = {}, trashed = [];
@@ -119,7 +120,7 @@ test('a failure part way leaves no half-made agenda, and problems are explained'
   assert.match(world({ start: { headers: [], body: [{ p: 'x' }] } }).post('update', { date: '2027-01-07', plan: plan() }).error, /SPEAKER LIST table was not found/);
 });
 
-const src = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'board.html'), 'utf8');
+const src = boardSource();
 function page(answers) {
   const asked = [], v = { innerHTML: '' }, root = {};
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"')

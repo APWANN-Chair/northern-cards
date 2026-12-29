@@ -1,7 +1,7 @@
 // Makes assets/gifs/*.gif: the chapter's own animated pictures, offered by the GIF button on the board's Email tab.
 // Drawn here, so nothing is borrowed. Each stops within about 5 seconds and its first frame stands on its own.
 // Run once if a picture should change: node make-gifs.mjs (CHROME=path to use a browser that is already installed).
-// A new name also goes in EMAIL_GIFS in worker/src/email-composer.js and ED_GIFS in board.html.
+// A new name also goes in EMAIL_GIFS in worker/src/email-composer.js and ED_GIFS in board/email.js.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

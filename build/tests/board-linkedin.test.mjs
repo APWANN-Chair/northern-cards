@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { boardSource } from '../board-page.mjs';
 
-const src = fs.readFileSync(new URL('../board.html', import.meta.url), 'utf8');
+const src = boardSource();
 
 function load({ status, post, confirmed = true, search = '' }) {
   const els = new Map();

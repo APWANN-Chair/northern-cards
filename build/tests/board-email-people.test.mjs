@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
+import { boardSource } from '../board-page.mjs';
 
-const src = fs.readFileSync(new URL('../board.html', import.meta.url), 'utf8');
+const src = boardSource();
 const js = /<script>([\s\S]*)<\/script>/.exec(src)[1].replace('/*CHECKIN*/""', '"/api/board"')
   .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showEmail, initEmailState, textRows, xlsxSheets, peopleFrom };');
 
