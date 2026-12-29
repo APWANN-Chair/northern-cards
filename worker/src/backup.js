@@ -6,7 +6,7 @@ import { createBackupFiler } from './gmail.js';
 import { tellChair } from './runbook.js';
 import { base64Encode } from './utils.js';
 
-const KEPT = ['invoice-next:', 'invoice-for:', 'email:look', 'newsletter:jobs', 'square-event:', 'square-headshot:', 'square-backup:'];
+const KEPT = ['invoice-next:', 'invoice-for:', 'email:look', 'newsletter:jobs', 'square-event:', 'square-headshot:', 'square-backup:', 'board-meeting'];
 const MESSAGES = 'email:saved';   // also in the file while it fits
 const LAST = 'backup:last';   // { at: the last good copy, from: the first try }
 const HEADSHOTS = 'backup:headshots';   // the keys already in Drive

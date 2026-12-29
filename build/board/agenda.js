@@ -43,7 +43,8 @@ async function agendaDo(st,what){
 }
 function agendaDraw(st){
   if(AGENDA!==st||TAB!=='agenda')return;
-  shell('Agenda','<div id="agenda">'+agendaHtml(st)+'</div>');
+  shell('Agenda','<div id="agenda">'+agendaHtml(st)+'</div><div id="ag-cal"></div>');
+  calShow();
   const root=$('#agenda');if(!root)return;
   root.onclick=e=>{const b=e.target.closest('[data-do]');if(b)agendaDo(st,b.dataset.do)};
   root.oninput=e=>{const k={'ag-time':'time','ag-place':'place'}[e.target.id];if(k)st[k]=e.target.value};

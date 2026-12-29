@@ -1,4 +1,5 @@
 import { handleBoardApi } from './board-api.js';
+import { handleBoardCalendar } from './board-calendar.js';
 import { handlePdhLookup, handlePdhPdf, handlePdhRequest } from './pdh.js';
 import { RosterLock } from './roster-lock.js';
 import { runRunbookCrons, tellChair } from './runbook.js';
@@ -98,6 +99,10 @@ export function createHandler(deps = {}) {
 
       if (path === '/api/public/speak') {
         return handlePublicSpeak(request, env, effectiveDeps);
+      }
+
+      if (path.startsWith('/api/public/board-calendar/')) {
+        return handleBoardCalendar(request, env, effectiveDeps);
       }
 
       if (path === '/api/public/slides' || path.startsWith('/api/public/slides/')) {
