@@ -115,7 +115,7 @@ test('service worker excludes board/ from CORE and caches board/ non-fatally on 
 function loadBoardHelpers(ckValue, { hostname = 'apwann.org', fetchImpl, confirmImpl } = {}) {
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', JSON.stringify(ckValue))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setSP: x => { SP = x; } };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { TABS, nav, call, api, loadAttendeesWorker, mergeAttendeeEvents, hcCalc, hcTables, hcEmailText, hcSplitEvents, loadHeadcountEvents, hcNormalize, hcMailtoHref, hcDietary, promoCards, renderHeadcount, showPromo, showEmail, renderEmail, initEmailState, showSponsors, sponsors, showSpeakers, renderSpeakers, spkNormalize, spLogoInfo, currentFyPac, showStats, renderStats, statsPrintHtml, setSP: x => { SP = x; } };');
   const ctx = vm.createContext({
     location: { hostname, hash: '', protocol: 'https:', assign() {} },
     history: { replaceState() {} },
@@ -1255,11 +1255,11 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   const elements = new Map();
   const getEl = (k) => { if (!elements.has(k)) elements.set(k, mkEl()); return elements.get(k); };
   const calls = [];
-  let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], descSave = [], descCopy = [], squareBtns = [], icsBtns = [];
+  let stSelects = [], evSelects = [], hsChecks = [], saveBtns = [], descSave = [], descCopy = [], squareBtns = [];
   let editBtns = [], editSave = [], editCancel = [], editFields = [], editError = '';
 
   function syncSpeakerDom(html) {
-    stSelects = []; evSelects = []; hsChecks = []; saveBtns = []; descSave = []; descCopy = []; squareBtns = []; icsBtns = [];
+    stSelects = []; evSelects = []; hsChecks = []; saveBtns = []; descSave = []; descCopy = []; squareBtns = [];
     const scan = (re, arr, extra) => {
       let m;
       while ((m = re.exec(html)) !== null) arr.push(Object.assign({ dataset: { si: m[1] }, value: '', checked: false, disabled: false }, extra));
@@ -1278,8 +1278,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
     editSave = all(/data-spk-esave="(\d+)"/g, (x) => ({ dataset: { spkEsave: x[1] } }));
     editCancel = all(/data-spk-ecancel="(\d+)"/g, (x) => ({ dataset: { spkEcancel: x[1] } }));
     editFields = all(/class="spk-e" data-si="(\d+)" data-k="(\w+)"/g, (x) => ({ dataset: { si: x[1], k: x[2] }, value: '' }));
-    const reIcs = /data-spk-ics="(\d+)"/g;
-    while ((m = reIcs.exec(html)) !== null) icsBtns.push({ dataset: { spkIcs: m[1] } });
   }
   const spkListEl = mkEl();
   Object.defineProperty(spkListEl, 'innerHTML', {
@@ -1289,11 +1287,10 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   elements.set('#spk-list', spkListEl);
 
   let copiedText = '';
-  let downloadedHref = '';
   const js = /<script>([\s\S]*)<\/script>/.exec(src)[1]
     .replace('/*CHECKIN*/""', '"/api/board"')
     .replace('/*SPONSOR_MONTHS*/[]', JSON.stringify([{ id: 'm209903', name: 'March 2099 luncheon', when: '', end: '2099-04-01T08:00:00Z' }]))
-    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkIcsText, spkNewEvent };');
+    .replace(/\n\(async\(\)=>\{[\s\S]*$/, '\nthis.__test = { showSpeakers, renderSpeakers, spkNormalize, spkNewEvent };');
 
   const ctx = vm.createContext({
     location: { hostname: 'apwann.org', hash: '#speakers', protocol: 'https:', assign() {} },
@@ -1309,7 +1306,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
         if (s === 'button[data-spk-desc-save]') return descSave;
         if (s === 'button[data-spk-desc-copy]') return descCopy;
         if (s === 'button[data-spk-square]') return squareBtns;
-        if (s === 'button[data-spk-ics]') return icsBtns;
         if (s === 'button[data-spk-edit]') return editBtns;
         if (s === 'button[data-spk-esave]') return editSave;
         if (s === 'button[data-spk-ecancel]') return editCancel;
@@ -1317,7 +1313,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
         return [];
       },
       visibilityState: 'visible',
-      createElement: () => ({ style: {}, setAttribute() {}, select() {}, set href(v) { downloadedHref = v; }, click() {} }),
+      createElement: () => ({ style: {}, setAttribute() {}, select() {}, click() {} }),
       body: { appendChild() {}, removeChild() {} },
       execCommand: () => true,
     },
@@ -1391,7 +1387,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
     clearInterval,
     setTimeout,
     clearTimeout,
-    URL: Object.assign(URL, { createObjectURL: () => 'blob:mock-ics' }),
+    URL,
     encodeURIComponent,
   });
   vm.runInContext(js, ctx);
@@ -1403,14 +1399,15 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   assert.match(spkListEl.innerHTML, /data-spk-mail="spk-1" data-account="c@gmail\.com" href="mailto:jane%40reno\.test\?subject=S%26T&amp;body=Hi%20%22Jane%22"/);
   assert.doesNotMatch(spkListEl.innerHTML, /class="spk-hs"[^>]*checked/, 'headshotApproved "No" renders unchecked');
   assert.equal(b.spkNormalize({ speakers: [{ headshotApproved: 'No' }, { headshotApproved: 'Yes' }] }).speakers.map(s => s.headshotApproved).join(','), 'false,true');
-  assert.deepEqual([squareBtns.length, icsBtns.length, descSave.length], [0, 0, 1], 'a proposal has a description, but no invite or Square button yet');
+  assert.deepEqual([squareBtns.length, descSave.length], [0, 1], 'a proposal has a description, but no Square button yet');
   // Update speaker status to Scheduled -> reveals Send to Square & sends resolved eventName
   stSelects[0].value = 'Scheduled';
   await stSelects[0].onchange();
   const statusCall = calls.find(c => c.url === '/api/board/speakers/status');
   assert.equal(JSON.parse(statusCall.init.body).status, 'Scheduled');
   assert.equal(JSON.parse(statusCall.init.body).eventName, 'March Luncheon');
-  assert.deepEqual([squareBtns.length, icsBtns.length], [1, 1]);
+  assert.equal(squareBtns.length, 1);
+  assert.doesNotMatch(spkListEl.innerHTML, /Calendar invite/, 'the invite goes with the email');
 
   // Changing assigned event sends eventName from selected event, and clearing sends ''
   evSelects[0].value = '';
@@ -1430,7 +1427,7 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   evSelects[0].value = 'm209903';
   await evSelects[0].onchange();
   assert.equal(JSON.parse(calls.filter(c => c.url === '/api/board/speakers/status').pop().init.body).eventName, 'March 2099 luncheon');
-  assert.deepEqual([squareBtns.length, icsBtns.length], [1, 0], 'not in Square yet: a link can be sent, but there is no invite');
+  assert.equal(squareBtns.length, 1, 'not in Square yet: a link can be sent');
   assert.match(spkListEl.innerHTML, /APWA Northern Nevada March 2099 Luncheon[\s\S]*Thursday, March 19, 2099[\s\S]*id="spk-link-0"/);
   assert.equal(b.spkNewEvent('m202701').date, 'Thursday, January 21, 2027');
   assert.equal(b.spkNewEvent('EV1'), null);
@@ -1456,9 +1453,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   await getEl('#spk-sq-yes-0').onclick();
   assert.deepEqual(squareCalls()[1], { speakerId: 'spk-1', version: '7', headshot: true });
   assert.match(getEl('#spk-dmsg-0').textContent, /^Sent\./);
-  icsBtns[0].onclick();
-  assert.equal(downloadedHref, 'blob:mock-ics');
-  assert.equal(b.spkIcsText({ id: 'x', name: 'J' }, null), '', 'no invite without a date');
 
   // Edit: only the changed field is sent, with the text it replaces; typed text survives a failed save
   assert.equal(editFields.length, 0);
@@ -1484,11 +1478,6 @@ test('board.html: Speakers tab renders proposals, luncheon description, and Send
   editCancel[0].onclick();
   assert.equal(editCalls().length, 2);
   assert.doesNotMatch(spkListEl.innerHTML, /Wrong/);
-
-  const icsStr = b.spkIcsText({ id: 'spk-1', name: 'Jane Doe', title: 'Pavement', avNeeds: 'Lav mic' }, { start: '2027-03-18T18:30:00Z', end: '2027-03-18T20:00:00Z', where: 'Atlantis Casino' });
-  assert.match(icsStr, /BEGIN:VCALENDAR/);
-  assert.match(icsStr, /SUMMARY:APWA Speaker: Pavement/);
-  assert.match(icsStr, /LOCATION:Atlantis Casino/);
 });
 
 test('board.html: Attendees loads directly from /api/board/attendees and caches offline', async () => {

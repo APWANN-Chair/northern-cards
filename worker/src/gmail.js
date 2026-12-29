@@ -62,6 +62,7 @@ export function createGmailDrafter(env, deps = {}) {
       subject: String(msg.subject || ''),
       body: String(msg.text ?? ''),
       ...(msg.signoff ? { signoff: msg.signoff } : {}),   // used only when the account has no Gmail signature
+      ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
       ...(msg.draftKey ? { eventKey: msg.draftKey } : {}),
       ...(msg.keep ? { keep: true } : {}),   // open an unsent draft again instead of replacing it
     }), deps, 'draft');
