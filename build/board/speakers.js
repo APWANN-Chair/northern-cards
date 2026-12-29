@@ -55,7 +55,7 @@ function spkNormalize(raw,fbEvents){
       email:String(x&&x.email||''),
       phone:String(x&&x.phone||''),
       title:String(x&&(x.title||x.topic||x.proposedTitle)||''),
-      abstract:String(x&&(x.abstract||x.description)||''),
+      abstract:String(x&&(x.abstract!=null?x.abstract:x.description)||''),
       objectives:Array.isArray(x&&x.objectives)?x.objectives.join('\n'):String(x&&(x.objectives||x.learningObjectives)||''),
       preferredMonths:Array.isArray(x&&x.preferredMonths)?x.preferredMonths.join(', '):String(x&&(x.preferredMonths||x.months)||''),
       avNeeds:String(x&&(x.avNeeds||x.av||x.equipment)||''),
@@ -77,13 +77,26 @@ function spkNormalize(raw,fbEvents){
   const events=(Array.isArray(d.events)&&d.events.length?d.events:(Array.isArray(d.luncheons)&&d.luncheons.length?d.luncheons:fbEvents))||[];
   return {speakers,statuses,events,gmailAccount:String(d.gmailAccount||''),squareSend:String(d.squareSend||'off'),squareTemplate:String(d.squareTemplate||'')};
 }
-let SPK_TYPED={};   // notes and descriptions typed but not saved yet, by speaker; kept while the list is redrawn or read again
+// What the speaker sent in, for Edit: field, label, limit, and rows for the long ones. The Worker checks them again.
+const SPK_FIELDS=[['name','Name',120],['credentials','Credentials',120],['organization','Organization',160],['email','Email',254],['phone','Phone',40],['title','Presentation title',200],
+  ['abstract','Abstract',3000,8],['bio','Speaker bio',2000,6],['objectives','Learning objectives',1000,3],['preferredMonths','Preferred months',200],['avNeeds','AV needs',500,2]];
+function spkEditForm(sp,si){
+  const typed=(SPK_TYPED[sp.id]||{}).edit||{};
+  return '<div class="kit-box" id="spk-edit-'+si+'">'
+    +SPK_FIELDS.map(([k,label,max,rows])=>{
+      const id='spk-e-'+k+'-'+si,v=esc(typed[k]?typed[k].now:sp[k]),at='id="'+id+'" class="spk-e" data-si="'+si+'" data-k="'+k+'" maxlength="'+max+'"';
+      return '<label class="small" for="'+id+'">'+label+'</label>'+(rows?'<textarea '+at+' rows="'+rows+'">'+v+'</textarea>':'<input type="text"'+(k==='email'?' inputmode="email"':k==='phone'?' inputmode="tel"':'')+' '+at+' value="'+v+'">');
+    }).join('')
+    +'<div class="b"><button type="button" class="act" id="spk-esave-'+si+'" data-spk-esave="'+si+'">Save changes</button><button type="button" class="act" id="spk-ecancel-'+si+'" data-spk-ecancel="'+si+'">Cancel</button></div></div>';
+}
+let SPK_TYPED={};   // notes, descriptions and corrections typed but not saved yet, by speaker; kept while the list is redrawn or read again
 const spkTyped=(sp,k,v)=>{const t=SPK_TYPED[sp.id]=SPK_TYPED[sp.id]||{};if(v===undefined){delete t[k];if(!Object.keys(t).length)delete SPK_TYPED[sp.id]}else t[k]=v};
 function renderSpeakers(spk){
   spk.speakers.forEach(sp=>{
     const t=SPK_TYPED[sp.id]||{};
     if(t.description!=null)Object.assign(sp,{description:t.description,_descOpen:true});
     if(t.link)sp._link=t.link;
+    if(t.edit)sp._editOpen=true;
   });
   shell('Speakers',
     '<div class="tiles" id="spk-tiles"></div>'
@@ -130,12 +143,14 @@ function renderSpeakers(spk){
         +'<div><div style="font-weight:600">'+esc(sp.name)+(sp.credentials?', '+esc(sp.credentials):'')+'</div>'
         +(sp.organization?'<div class="mt">'+esc(sp.organization)+'</div>':'')
         +'</div></div>'
-        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+'</div>'
-        +(sp.abstract?'<div class="mt note">'+esc(sp.abstract)+'</div>':'')
+        +'<div class="b">'+(sp.phone?'<a class="act" href="tel:'+esc(sp.phone)+'">Call</a>':'')+(sp.email?'<a class="act" id="spk-mail-'+si+'" data-spk-mail="'+esc(sp.id)+'"'+(spk.gmailAccount?' data-account="'+esc(spk.gmailAccount)+'"':'')+' href="'+esc(spkMailto(sp))+'">Email</a>':'')+(sp._editOpen?'':'<button type="button" class="act" id="spk-edit-btn-'+si+'" data-spk-edit="'+si+'">Edit</button>')+'</div>'
+        +(sp._editOpen?spkEditForm(sp,si):'')
+        +'<div class="small" id="spk-emsg-'+si+'" role="status">'+esc(sp._editMsg||'')+'</div>'
+        +(sp._editOpen?'':(sp.abstract?'<div class="mt note">'+esc(sp.abstract)+'</div>':'')
         +'<div class="mt"><b>Bio:</b> '+(sp.bio?esc(sp.bio):'No bio yet')+'</div>'
         +(sp.objectives?'<div class="mt"><b>Learning objectives:</b> '+esc(sp.objectives)+'</div>':'')
         +(sp.preferredMonths?'<div class="mt"><b>Preferred months:</b> '+esc(sp.preferredMonths)+'</div>':'')
-        +(sp.avNeeds?'<div class="mt"><b>AV needs:</b> '+esc(sp.avNeeds)+'</div>':'')
+        +(sp.avNeeds?'<div class="mt"><b>AV needs:</b> '+esc(sp.avNeeds)+'</div>':''))
         +'<div class="af" style="margin-top:10px">'
         +'<label class="small" for="spk-ev-'+si+'">Assigned Luncheon</label>'
         +'<select class="spk-ev" id="spk-ev-'+si+'" data-si="'+si+'">'+evOpts+'</select>'
@@ -206,6 +221,45 @@ function renderSpeakers(spk){
       return saveSpeaker(si,false,was);
     });
     document.querySelectorAll('textarea.spk-notes').forEach(ta=>ta.oninput=()=>{const sp=spk.speakers[+ta.dataset.si];if(sp)spkTyped(sp,'notes',ta.value===sp.notes?undefined:ta.value)});
+    document.querySelectorAll('button[data-spk-edit]').forEach(btn=>btn.onclick=()=>{
+      const si=+btn.dataset.spkEdit,sp=spk.speakers[si];if(!sp)return;
+      sp._editOpen=true;sp._editMsg='';drawList();
+      const el=document.getElementById('spk-e-name-'+si);if(el)el.focus();
+    });
+    // Only fields that differ are kept, each with the text it replaces, so nobody else's change is overwritten.
+    const flat=s=>String(s||'').replace(/\s+/g,' ').trim();
+    document.querySelectorAll('.spk-e').forEach(el=>el.oninput=()=>{
+      const sp=spk.speakers[+el.dataset.si],k=el.dataset.k;if(!sp)return;
+      const edit=Object.assign({},(SPK_TYPED[sp.id]||{}).edit),was=edit[k]?edit[k].was:sp[k];
+      if(flat(el.value)===flat(was))delete edit[k];else edit[k]={was,now:el.value};
+      spkTyped(sp,'edit',Object.keys(edit).length?edit:undefined);
+    });
+    const closeEdit=(si,msg)=>{
+      const sp=spk.speakers[si];
+      spkTyped(sp,'edit');sp._editOpen=false;sp._editMsg=msg;
+      if(SPK!==spk||!document.getElementById('spk-list'))return;   // another tab, or a newer list, is showing
+      drawList();
+      const b=document.getElementById('spk-edit-btn-'+si);if(b)b.focus();
+    };
+    document.querySelectorAll('button[data-spk-ecancel]').forEach(btn=>btn.onclick=()=>closeEdit(+btn.dataset.spkEcancel,''));
+    document.querySelectorAll('button[data-spk-esave]').forEach(btn=>btn.onclick=async()=>{
+      const si=+btn.dataset.spkEsave,sp=spk.speakers[si];if(!sp)return;
+      const changes=(SPK_TYPED[sp.id]||{}).edit;
+      if(!changes)return closeEdit(si,'Nothing was changed.');
+      const say=(text,bad)=>{const m=document.getElementById('spk-emsg-'+si);if(m){m.className='small'+(bad?' err':'');m.textContent=text}};
+      const lock=on=>['spk-esave-','spk-ecancel-'].concat(SPK_FIELDS.map(f=>'spk-e-'+f[0]+'-')).forEach(k=>{const el=document.getElementById(k+si);if(el)el.disabled=on});
+      lock(true);say('Saving…');
+      try{
+        const res=await call('speakers-edit',{speakerId:sp.id,changes});
+        if(!res.ok)throw new Error(res.error||'Save failed');
+        const now=res.speaker,typedDesc=(SPK_TYPED[sp.id]||{}).description!=null;
+        SPK_FIELDS.forEach(([k])=>{if(now)sp[k]=String(now[k]||'');else if(changes[k])sp[k]=flat(changes[k].now)});
+        if(now){sp.reply=now.reply;if(!typedDesc)sp.description=String(now.description||'')}
+        const listed=['name','credentials','organization','title','abstract','bio'].some(k=>changes[k]);
+        closeEdit(si,'Saved.'+(!listed||sp.status==='Declined'?'':(!now?' Reload the page to see the new luncheon description.':res.ownDescription||typedDesc?' The luncheon description below was edited by hand, so make the change there too.':' The luncheon description below is updated too.')
+          +(sp.status==='Scheduled'?' If it is already in Square, send it again.':'')));
+      }catch(e){lock(false);say('Could not save: '+plain(e),true)}
+    });
     // The edited text is kept on the speaker, so redrawing the list does not lose it.
     document.querySelectorAll('textarea.spk-desc').forEach(ta=>ta.oninput=()=>{const sp=spk.speakers[+ta.dataset.si];if(sp){sp.description=ta.value;sp._descOpen=true;spkTyped(sp,'description',ta.value)}});
     const descNote=(si,text,bad)=>{const n=document.getElementById('spk-dmsg-'+si);if(n){n.className='small'+(bad?' err':'');n.textContent=text}};
