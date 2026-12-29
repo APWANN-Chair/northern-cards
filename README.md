@@ -126,6 +126,12 @@ The **Join the listserv** QR code and https://apwann.org/join/ let people join o
 
 **Install (once), and after updating checkin.gs:** paste the new `build/checkin.gs` into `CheckIn.gs` in the **APWA Check-In** project and save (see [which file goes where](#google-apps-script-which-file-goes-where)). Pick **setup** in the function list and click **Run**: allow the permissions Google asks for (sending email as APWANN.Chair, and the APWA Members Sheet). The log should say "Listserv: the APWA Members Sheet is reachable." Then **Deploy > Manage deployments >** pencil **> Version: New version > Deploy**.
 
+## Past luncheons and the calendar
+
+https://apwann.org/luncheons/ lists every past luncheon with its topic, speaker and sponsors. The hourly build keeps the record in `luncheons.json`, so a luncheon stays after its Square listing is deleted or reused. Sponsors are the Confirmed, Paid and Thanked ones on the **Sponsors** tab, names only, added after the luncheon. To add an older luncheon, or correct one no longer on Square, edit `luncheons.json` on GitHub (copy an entry; any unused `id`).
+
+People can subscribe to https://apwann.org/calendar.ics from that page or the home page; new luncheons then reach their calendar by themselves (Apple and Outlook check a few times a day, Google about once a day).
+
 ## Sponsors
 
 The red **Sponsor a luncheon** QR code (cards and table tents) opens https://apwann.org/sponsor/. People give their name, company, email, phone (optional), the luncheon they are interested in, and a message.
