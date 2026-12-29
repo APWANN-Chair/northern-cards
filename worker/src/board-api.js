@@ -175,6 +175,7 @@ async function handlePostCheckin(request, auth, env, deps) {
       in: !!c.in,
       by: auth.email,
       at: c.at || new Date().toISOString(),
+      ...(c.walkIn && typeof c.walkIn === 'object' ? { walkIn: { name: String(c.walkIn.name || ''), email: String(c.walkIn.email || '') } } : {}),
     }));
 
   if (validChanges.length === 0) {

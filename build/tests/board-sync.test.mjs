@@ -259,3 +259,41 @@ test('Headcount that cannot be read says so: no made-up total, no venue email, a
   assert.doesNotMatch(b.get('#v').innerHTML, /id="hc-send" hidden/);
   assert.equal(b.draft().notes, 'My new notes');
 });
+
+test('Attendees: a walk-in is added with no signal, sent later, and stays while the shared list catches up', async () => {
+  const sent = [];
+  let up = false;
+  const b = load(async (url, init) => {
+    if (!up) throw new Error('offline');
+    if (init && init.body) sent.push(JSON.parse(init.body));
+    return answer({ ok: true, eventId: 'EV1', events: [luncheon([row('r1', 'Ann')])], checks: {}, now: '2027-01-21T19:31:00Z' });
+  });
+  b.setATT({ updated: '2027-01-21T19:00:00Z', events: [luncheon([row('r1', 'Ann')])] });
+  b.setTab('attendees');
+  b.get('#ae').value = 'EV1';
+  for (const id of ['#awn', '#awe']) b.get(id).focus = () => {};
+  b.showAttendees();
+  await new Promise((r) => setTimeout(r, 5));
+  const add = (name, email) => { b.get('#awn').value = name; b.get('#awe').value = email; b.get('#awf').on.submit({ preventDefault() {} }); };
+  add(' ', '');
+  add('Bo', 'not-an-email');
+  assert.equal(b.saved.has('apwa-ck-q'), false);
+  assert.match(b.get('#awm').textContent, /does not look right/);
+  add('ann', '');
+  assert.match(b.asked[0], /Ann is already on the list \(#1\)/);
+  assert.equal(b.saved.has('apwa-ck-q'), false);
+  add('Bo  Diaz', 'bo@x.test');
+  await new Promise((r) => setTimeout(r, 5));
+  const [q] = JSON.parse(b.saved.get('apwa-ck-q'));
+  assert.match(q.id, /^WALK-[\w-]{6,40}$/);
+  assert.deepEqual([q.in, q.walkIn], [true, { name: 'Bo Diaz', email: 'bo@x.test' }]);
+  assert.match(b.get('#alist').innerHTML, /<li class="in">[\s\S]*#2<\/span> Bo Diaz[\s\S]*Walk-in/);
+  assert.doesNotMatch(b.get('#alist').innerHTML, /After cutoff/);
+  up = true;
+  await b.sync('EV1', b.get('#aq').on.input);
+  assert.deepEqual([sent[0].op ?? 'set', sent[0].changes[0].walkIn.name, b.saved.has('apwa-ck-q')], [sent[0].op ?? 'set', 'Bo Diaz', false]);
+  assert.match(b.get('#alist').innerHTML, /Bo Diaz/, 'the shared list does not have them yet');
+  b.now.t += 11 * 60000;
+  await b.sync('EV1', b.get('#aq').on.input);
+  assert.doesNotMatch(b.get('#alist').innerHTML, /Bo Diaz/, 'after ten minutes the shared list decides');
+});

@@ -22,7 +22,7 @@ import {
 import { convertInvoicePdf, invoiceNumber } from './invoice.js';
 import { companyLogoUrl } from './logo-library.js';
 import * as defaultSheets from './sheets.js';
-import { jsonResponse, normalizeEmail, sheetText } from './utils.js';
+import { cleanText, jsonResponse, normalizeEmail, sheetText } from './utils.js';
 
 function padRow(row, width) {
   const out = (row || []).slice(0, width);
@@ -37,6 +37,11 @@ function parseBool(v) {
 function normalizeYesNo(v) {
   return v === true || /^(true|yes|1)$/i.test(String(v ?? '').trim()) ? 'Yes' : 'No';
 }
+
+// Someone added at the door from the board's Attendees tab. Square does not know them, so their row is kept when the rest is replaced.
+const WALK_IN = /^WALK-[\w-]{6,40}$/;
+const plain = (v) => String(v ?? '').replace(/^'/, '');
+const walkInRow = (r) => ({ id: String(r[15]), name: plain(r[3]), qty: 1, type: 'Walk-in', email: plain(r[9]), created: String(r[11] || '') });
 
 function parseChecksMap(rows, eventId) {
   const out = {};
@@ -196,6 +201,7 @@ export class RosterLock {
         const evId = String(r[16] || '').trim();
         if (!evId) return false;
         if (!listedIds.has(evId)) return true;
+        if (!orderPrefix && WALK_IN.test(String(r[15] || ''))) return false;   // written again below, after the registrations
         if (orderPrefix) {
           return !String(r[15] || '').startsWith(orderPrefix);
         }
@@ -209,8 +215,9 @@ export class RosterLock {
       const keptForEvent = orderPrefix
         ? keptRows.filter((r) => String(r[16] || '') === String(ev.id)).length
         : 0;
+      const walkIns = orderPrefix ? [] : dataRows.filter((r) => String(r[16] || '').trim() === String(ev.id) && WALK_IN.test(String(r[15] || ''))).map(walkInRow);
       const sorted = (ev.rows || [])
-        .slice()
+        .concat(walkIns)
         .sort((a, b) => String(a.created || '').localeCompare(String(b.created || '')) || String(a.id).localeCompare(String(b.id)));
       sorted.forEach((r, idx) => {
         const ck = evChecks[r.id] || {};
@@ -280,6 +287,29 @@ export class RosterLock {
     const ckRows = ckRowsRaw.length ? ckRowsRaw.map((r) => padRow(r, CK_HEAD.length)) : [CK_HEAD.slice()];
     if (String(ckRows[0][0] || '').trim() !== CK_HEAD[0]) {
       ckRows.unshift(CK_HEAD.slice());
+    }
+
+    // Walk-ins first: if a later write fails, the phone sends them again and the row is found here.
+    const added = [];
+    for (const c of changes) {
+      const name = cleanText(c?.walkIn?.name, 120);
+      if (!name || !c.event || !WALK_IN.test(String(c.id))) continue;
+      if (roRowsRaw.concat(added).some((r) => String(r[15] || '') === String(c.id) && String(r[16] || '') === String(c.event))) continue;
+      const mine = roRowsRaw.concat(added).filter((r) => String(r[16] || '') === String(c.event));
+      const at = new Date(c.at || Date.now());
+      added.push(padRow([mine.length + 1, c.eventName || plain(mine[0]?.[1]), plain(mine[0]?.[2]), name, '', 1, 'Walk-in', '', '',
+        normalizeEmail(c.walkIn.email).slice(0, 200), '', (Number.isNaN(at.getTime()) ? new Date() : at).toISOString(), '', '', '', String(c.id), String(c.event)], RO_HEAD.length));
+    }
+    if (added.length) {
+      await sheets.appendValues(this.env, ids.checkin, `${SHEET_ROSTER}!A:Q`, added, opts);
+      roRowsRaw.push(...added);
+      for (const ev of new Set(added.map((r) => r[16]))) {
+        const cached = await this.env?.APWA_KV?.get(`roster:${ev}`, 'json');
+        if (!Array.isArray(cached?.rows)) continue;
+        const have = new Set(cached.rows.map((r) => r.id));
+        const all = roRowsRaw.filter((r) => String(r[16] || '') === ev && WALK_IN.test(String(r[15] || '')) && !have.has(String(r[15])));
+        await this.env.APWA_KV.put(`roster:${ev}`, JSON.stringify({ ...cached, rows: cached.rows.concat(all.map(walkInRow)) }));
+      }
     }
 
     let ckDirty = false;
