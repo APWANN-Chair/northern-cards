@@ -187,11 +187,11 @@ function stripHtmlTags(html) {
 }
 
 // ---- Look: the colors of the Northern Branch logo. Tables and inline styles, because Outlook ignores the rest. ----
-const NAVY = '#1B3A6B', TEAL = '#0E8FB0', ORANGE = '#D9481F', MUTED = '#5A6882';
+export const NAVY = '#1B3A6B', TEAL = '#0E8FB0', ORANGE = '#D9481F', MUTED = '#5A6882';
 const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,sans-serif";
 const LOGO_URL = `${SITE}/assets/logo.png`;
 const heading = (text) => `<h2 style="font-family:${DISPLAY};font-style:italic;font-weight:800;font-size:26px;line-height:1.1;color:${NAVY};margin:0 0 14px;padding:0 0 8px;border-bottom:3px solid ${TEAL};">${escapeHtml(text)}</h2>`;
-const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+export const button = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${ORANGE}" style="background:${ORANGE};border-radius:8px;"><a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 const section = (html) => `<div style="margin:0 0 34px;">${html}</div>`;
 
 /** The lines of text in a signature: no pictures or layout, only links. */

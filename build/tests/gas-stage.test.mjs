@@ -214,7 +214,7 @@ test('draft-email op: validates base64 PNG attachments (filename, mimeType, base
   // A speaker's calendar invite, only with its own type
   const ics = { filename: 'Luncheon.ics', mimeType: 'text/calendar', data: pngB64 };
   assert.equal(post(gs, { op: 'draft-email', key: 'api-key-1', to: 'a@b.com', subject: 'Invite', attachments: [ics] }).ok, true);
-  assert.equal(s.log.drafts.pop().o.attachments[0].getContentType(), 'text/calendar');
+  assert.equal(s.log.drafts.pop().o.attachments[0].getContentType(), 'application/ics', 'a type that shows when the draft is opened');
   assert.deepEqual(post(gs, { op: 'draft-email', key: 'api-key-1', subject: 'Invite', attachments: [{ ...ics, mimeType: 'image/png' }] }), { ok: false, error: 'attachment-type' });
 
   const ok = post(gs, {

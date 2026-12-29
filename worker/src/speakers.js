@@ -5,6 +5,7 @@ import {
   sheetIds,
 } from './constants.js';
 import { enforceEmailRateLimit, enforcePublicGuards, resolveSendEmail } from './public-forms.js';
+import { button, MUTED, NAVY, ORANGE, TEAL } from './email-composer.js';
 import { buildEmailEvent } from './email-event.js';
 import { createGmailDrafter } from './gmail.js';
 import { callRosterLock, RosterLock } from './roster-lock.js';
@@ -59,27 +60,54 @@ function rowToSpeaker(r) {
   };
 }
 
-/** The luncheon as a calendar file for a Scheduled speaker; null without a Square event that is still to come. */
+/** The luncheon as a calendar file, and links that add it, for a Scheduled speaker; null without a Square event that is still to come. */
 export function speakerInvite(sp, event, nowMs = Date.now()) {
   const from = Date.parse(event?.start), to = Date.parse(event?.end);
   if (sp.status !== 'Scheduled' || !(to > from) || to < nowMs) return null;
   const reno = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles', dateStyle: 'short', timeStyle: 'short' }).format(ms).split(' ');
   const [date, start] = reno(from), [, end] = reno(to);
-  const { attachment } = buildEmailEvent({
+  const { attachment, links } = buildEmailEvent({
     title: `APWA Speaker: ${sp.title || 'Luncheon presentation'}`, date, start, end, place: event.where || '',
     details: [`${event.name || sp.eventName}`, `Speaker: ${[sp.name, sp.credentials, sp.organization].filter(Boolean).join(', ')}`, sp.avNeeds ? `AV needs: ${sp.avNeeds}` : ''].filter(Boolean).join('\n'),
   }, { uid: `speaker-${sp.speakerId.replace(/[^\w-]/g, '')}`, nowMs });
-  return { filename: attachment.filename, mimeType: 'text/calendar', data: attachment.data };
+  return { file: { filename: attachment.filename, mimeType: 'text/calendar', data: attachment.data }, links };
 }
 
 /** The board's email to a speaker, worded for the proposal's status. No sign-off: the chapter Gmail adds its signature. */
-export function speakerEmail(sp, event, { invite = false } = {}) {
+export function speakerEmail(sp, event) {
+  const { subject, hello, parts } = speakerParts(sp, event);
+  return { subject, text: textOf(hello, parts) };
+}
+
+// A part is a paragraph, or { rows } for the facts, { invite } for the calendar, { needs } for what is still missing.
+const textOf = (hello, parts) => `${hello}\n\n${parts.map((p) => (typeof p === 'string' ? p
+  : p.rows ? p.rows.map(([k, v]) => `${k}: ${v}`).join('\n')
+    : p.invite ? `A calendar invite is attached.\nAdd to Google Calendar: ${p.invite.google}` : p.needs)).filter(Boolean).join('\n\n')}\n\n`;
+
+/** The same message in the newsletter's look, for the Gmail draft. Inline styles and tables, because Outlook ignores the rest. */
+function htmlOf(hello, parts) {
+  const para = (s) => `<p style="margin:0 0 16px;">${escapeHtml(s)}</p>`;
+  const link = (url, label) => `<a href="${escapeHtml(url)}" style="color:${NAVY};">${label}</a>`;
+  const calendar = (l) => `<div style="padding:14px 0 0;">${button(l.google, 'Add to Google Calendar')}</div>
+    <div style="padding:10px 0 0;font-size:13px;color:${MUTED};">Outlook: ${link(l.outlook, 'personal')} or ${link(l.office, 'work or school')}. Other calendars: open the attached invite.</div>`;
+  const card = (p) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 18px;"><tr><td bgcolor="#E8F4F8" style="background:#E8F4F8;border-left:5px solid ${TEAL};padding:16px 18px;">
+    <div style="margin:0 0 8px;font-size:18px;font-weight:700;color:${NAVY};">${escapeHtml(p.title)}</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0">${p.rows.map(([k, v]) => `<tr><td valign="top" style="padding:3px 14px 3px 0;font-size:14px;font-weight:700;color:${TEAL};white-space:nowrap;">${escapeHtml(k)}</td><td valign="top" style="padding:3px 0;font-size:15px;line-height:1.5;color:#14233F;">${escapeHtml(v)}</td></tr>`).join('')}</table>
+    ${p.calendar ? calendar(p.calendar) : ''}</td></tr></table>`;
+  const needs = (s) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 16px;"><tr><td style="border-left:5px solid ${ORANGE};padding:4px 0 4px 14px;font-size:15px;line-height:1.5;color:#14233F;"><strong style="color:${NAVY};">Still needed:</strong> ${escapeHtml(s)}</td></tr></table>`;
+  // The calendar button sits on the card with the date.
+  const calendarLinks = parts.find((p) => p.invite)?.invite;
+  return `<div style="max-width:600px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14233F;">${para(hello)}${
+    parts.map((p) => (typeof p === 'string' ? (p ? para(p) : '') : p.rows ? (p.rows.length ? card({ ...p, calendar: calendarLinks }) : '') : p.needs ? needs(p.needs) : '')).join('')}</div>`;
+}
+
+function speakerParts(sp, event, invite = null) {
   const first = sp.name.split(/\s+/)[0];
   const talk = sp.title ? `"${sp.title}"` : 'your presentation';
   const luncheon = shortLuncheon(sp.eventName || event?.name || '');
   const needs = [sp.headshotKey ? '' : 'a headshot (PNG or JPG)', sp.bio ? '' : 'a short bio'].filter(Boolean).join(' and ');
-  const missing = needs ? `Please reply with ${needs} that we can use to promote your talk.` : '';
-  const av = sp.avNeeds ? `AV needs you listed: ${sp.avNeeds}` : '';
+  const missing = needs ? { needs: `Please reply with ${needs} that we can use to promote your talk.` } : '';
+  const av = sp.avNeeds ? ['AV needs you listed', sp.avNeeds] : null;
   const about = `APWA Northern Nevada luncheon speaker${luncheon ? ` — ${luncheon}` : ''}`;
   let subject = about;
   let parts;
@@ -90,27 +118,23 @@ export function speakerEmail(sp, event, { invite = false } = {}) {
     subject = `Thank you for speaking${luncheon ? ` — ${luncheon}` : ''}`;
     parts = [`Thank you for presenting ${talk} at ${luncheon ? `the ${luncheon}` : 'our luncheon'}. We appreciate you sharing your time and knowledge with our members.`];
   } else if (sp.status === 'Scheduled') {
-    const details = [
-      event?.when ? `When: ${event.when}` : '',
-      event?.where ? `Where: ${event.where}` : '',
-      av,
-    ].filter(Boolean).join('\n');
+    const details = { title: luncheon || 'APWA Northern Nevada luncheon', rows: [event?.when && ['When', event.when], event?.where && ['Where', event.where], av].filter(Boolean) };
     parts = [
       `Thank you for agreeing to present ${talk} at ${luncheon ? `the ${luncheon}` : 'an APWA Northern Nevada luncheon'}.`,
       details,
       event ? 'Please arrive around 11:30 AM, when guests arrive to mingle, so we can also test your slides. Your presentation starts at 12:00 PM. Your lunch is complimentary.' : luncheon ? 'We will send the exact date and details once they are set.' : 'We will follow up to settle the date.',
-      invite ? 'A calendar invite is attached.' : '',
+      invite ? { invite } : '',
       missing,
     ];
   } else {
     subject = 'Your APWA Northern Nevada speaker proposal';
     parts = [
       `Thank you for offering to present ${talk} at an APWA Northern Nevada luncheon. We are reviewing your proposal.`,
-      [sp.preferredMonths ? `Months you prefer: ${sp.preferredMonths}` : '', av].filter(Boolean).join('\n'),
+      { title: sp.title || 'Your proposal', rows: [sp.preferredMonths && ['Months you prefer', sp.preferredMonths], av].filter(Boolean) },
       missing,
     ];
   }
-  return { subject, text: `${first ? `Hi ${first},` : 'Hello,'}\n\n${parts.filter(Boolean).join('\n\n')}\n\n` };
+  return { subject, hello: first ? `Hi ${first},` : 'Hello,', parts };
 }
 
 /** The luncheon description, laid out for its Square listing. The site reads the Topic, Speaker and PDH lines back (build/event-details.mjs). */
@@ -175,7 +199,10 @@ export async function handlePostBoardSpeakerDraft(request, env, deps = {}) {
     const invite = speakerInvite(sp, event, deps.nowMs);
     // An unsent draft is opened again as it is; a new status, luncheon or luncheon time starts a new one.
     const draftKey = ['speaker', speakerId, sp.status, sp.eventId, invite && event.start.replace(/\D/g, '').slice(0, 12)].filter(Boolean).join('_');
-    const draft = await draftEmail({ to, ...speakerEmail(sp, event, { invite: Boolean(invite) }), ...(invite ? { attachments: [invite] } : {}), draftKey, keep: true });
+    const { subject, hello, parts } = speakerParts(sp, event, invite?.links);   // links too, for a mail program that does not show the file
+    const draft = await draftEmail({
+      to, subject, text: textOf(hello, parts), html: htmlOf(hello, parts), ...(invite ? { attachments: [invite.file] } : {}), draftKey, keep: true,
+    });
     return jsonResponse({ ok: true, threadId: String(draft?.threadId || '') }, 200, BOARD_HEADERS);
   } catch (err) {
     return jsonResponse({ ok: false, error: err?.message || 'draft_failed' }, 502, BOARD_HEADERS);
