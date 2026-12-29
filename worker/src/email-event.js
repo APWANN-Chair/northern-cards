@@ -114,9 +114,9 @@ const VTIMEZONE = [
 
 /**
  * Checks the form's entries (an Error's message is shown to the officer) and returns the text for the message and the
- * file to attach. `attendees` is used only with RSVP.
+ * file to attach. `attendees` is used only with RSVP. The same `uid` makes a later file update the event instead of adding a second one.
  */
-export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attendees = [], nowMs = Date.now() } = {}) {
+export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attendees = [], uid = crypto.randomUUID(), nowMs = Date.now() } = {}) {
   const title = oneLine(raw.title, 200) || oneLine(subject, 200);
   const place = oneLine(raw.place, 300);
   const details = String(raw.details ?? '').trim().slice(0, 3000);
@@ -162,7 +162,7 @@ export function buildEmailEvent(raw = {}, { subject = '', organizer = '', attend
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//APWA Northern Nevada Branch//Board//EN', 'CALSCALE:GREGORIAN',
     `METHOD:${rsvp ? 'REQUEST' : 'PUBLISH'}`,
     ...(repeat && !allDay ? VTIMEZONE : []),
-    'BEGIN:VEVENT', `UID:${crypto.randomUUID()}@apwann.org`, `DTSTAMP:${stamp(nowMs)}`,
+    'BEGIN:VEVENT', `UID:${uid}@apwann.org`, `DTSTAMP:${stamp(nowMs)}`,
     ...times, ...(rule ? [`RRULE:${rule}`] : []), ...(exdate ? [exdate] : []),
     `SUMMARY:${icsText(title)}`,
     ...(place ? [`LOCATION:${icsText(place)}`] : []),

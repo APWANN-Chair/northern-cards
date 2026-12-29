@@ -211,6 +211,12 @@ test('draft-email op: validates base64 PNG attachments (filename, mimeType, base
     attachments: [{ filename: 'promo.png', mimeType: 'image/png', data: 'not!valid!b64' }],
   }), { ok: false, error: 'attachment-data' });
 
+  // A speaker's calendar invite, only with its own type
+  const ics = { filename: 'Luncheon.ics', mimeType: 'text/calendar', data: pngB64 };
+  assert.equal(post(gs, { op: 'draft-email', key: 'api-key-1', to: 'a@b.com', subject: 'Invite', attachments: [ics] }).ok, true);
+  assert.equal(s.log.drafts.pop().o.attachments[0].getContentType(), 'text/calendar');
+  assert.deepEqual(post(gs, { op: 'draft-email', key: 'api-key-1', subject: 'Invite', attachments: [{ ...ics, mimeType: 'image/png' }] }), { ok: false, error: 'attachment-type' });
+
   const ok = post(gs, {
     op: 'draft-email', key: 'api-key-1', eventKey: 'jan-promo', subject: 'Promo', body: 'See attached',
     attachments: [{ filename: 'January Promo Card.png', mimeType: 'image/png', data: pngB64 }],

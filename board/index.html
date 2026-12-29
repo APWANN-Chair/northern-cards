@@ -2426,36 +2426,6 @@ function spkNewEvent(monthId){
   const f=(d,o)=>new Intl.DateTimeFormat('en-US',Object.assign({timeZone:'UTC'},o)).format(d);
   return {name:'APWA Northern Nevada '+f(first,{month:'long',year:'numeric'})+' Luncheon',date:f(third,{weekday:'long',month:'long',day:'numeric',year:'numeric'})};
 }
-function spkIcsText(sp,ev){
-  const icsEsc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
-  const fmtUtc=ms=>{
-    const d=new Date(ms);
-    return isNaN(d.getTime())?'':'0'.repeat(0)+d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0')+'T'+String(d.getUTCHours()).padStart(2,'0')+String(d.getUTCMinutes()).padStart(2,'0')+String(d.getUTCSeconds()).padStart(2,'0')+'Z';
-  };
-  const startMs=ev&&ev.start?Date.parse(ev.start):NaN;
-  const endMs=ev&&ev.end?Date.parse(ev.end):(Number.isFinite(startMs)?startMs+90*60000:NaN);
-  if(!Number.isFinite(startMs))return '';   // no invite without a real date
-  const dtStart=fmtUtc(startMs),dtEnd=fmtUtc(endMs);
-  const topic=sp.title||sp.topic||'APWA Luncheon Presentation';
-  const who=[sp.name,sp.credentials,sp.organization].filter(Boolean).join(', ');
-  const loc=(ev&&(ev.where||ev.venue))||'APWA Northern Nevada Luncheon';
-  const uid=String(sp.id||'speaker').replace(/[^a-zA-Z0-9_-]/g,'')+'@apwa-nn-speaker';
-  return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//APWA Northern Nevada//Board Portal//EN',
-    'BEGIN:VEVENT',
-    'UID:'+uid,
-    'DTSTAMP:'+fmtUtc(Date.now()),
-    'DTSTART:'+dtStart,
-    'DTEND:'+dtEnd,
-    'SUMMARY:'+icsEsc('APWA Speaker: '+topic),
-    'LOCATION:'+icsEsc(loc),
-    'DESCRIPTION:'+icsEsc('Speaker: '+who+'\nTopic: '+topic+(sp.avNeeds?'\nAV: '+sp.avNeeds:'')),
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
-}
 const spkMailto=sp=>'mailto:'+encodeURIComponent(sp.email)+(sp.reply?'?subject='+encodeURIComponent(sp.reply.subject||'')+'&body='+encodeURIComponent(sp.reply.text||''):'');
 function spkNormalize(raw,fbEvents){
   const d=(raw&&typeof raw==='object')?raw:{};
@@ -2551,7 +2521,7 @@ function renderSpeakers(spk){
         +'<button type="button" class="act" data-spk-desc-copy="'+si+'">Copy description</button>'
         +(booked&&(spk.squareSend==='test'||(spk.squareSend==='on'&&(inSquare||newEv)))?'<button type="button" class="act" data-spk-square="'+si+'">Send to Square'+(spk.squareSend==='test'?' (test event)':'')+'</button>':'')
         +'</div>'
-        +(booked&&!inSquare&&!newEv?'<p class="small" style="margin:4px 0">Create this luncheon in Square to get its calendar invite and add the speaker to the headcount.</p>':'')
+        +(booked&&!inSquare&&!newEv?'<p class="small" style="margin:4px 0">Create this luncheon in Square to add a calendar invite to the speaker\'s email and the speaker to the headcount.</p>':'')
         +'<div class="small" id="spk-dmsg-'+si+'" role="status" style="min-height:1.1em"></div><div id="spk-sq-'+si+'"></div></details>';
       const evOpts=spLunchOptions({eventId:sp.eventId,luncheon:sp.eventName});   // the same luncheons as the Sponsors tab
       return '<div class="sp" data-s="'+esc(sp.status)+'">'
@@ -2579,7 +2549,6 @@ function renderSpeakers(spk){
         +'</div>'
         +'<div class="b" style="flex-wrap:wrap">'
         +'<button type="button" class="act" data-spk-save="'+si+'" id="spk-save-'+si+'">Save notes</button>'
-        +(booked&&inSquare?'<button type="button" class="act" data-spk-ics="'+si+'" id="spk-ics-'+si+'">Calendar invite</button>':'')
         +'</div>'
         +descHtml
         +'<div class="mt" id="spk-msg-'+si+'">'+(SPK_TYPED[sp.id]?'Not saved yet':sp.received?'Received '+esc(day(sp.received)):'')+'</div>'
@@ -2730,15 +2699,6 @@ function renderSpeakers(spk){
           close();
         };
       }catch(e){descNote(si,'That did not work: '+plain(e),true);btn.disabled=false}
-    });
-    document.querySelectorAll('button[data-spk-ics]').forEach(btn=>btn.onclick=()=>{
-      const si=+btn.dataset.spkIcs,sp=spk.speakers[si];if(!sp)return;
-      const ev=(spk.events||[]).find(e=>e.id===sp.eventId)||null;
-      const ics=spkIcsText(sp,ev);if(!ics)return;
-      const a=document.createElement('a');
-      a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar;charset=utf-8'}));
-      a.download=(sp.name||'speaker').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.ics';
-      a.click();
     });
     drawTiles();
   }

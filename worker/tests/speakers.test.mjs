@@ -14,7 +14,7 @@ import {
 import { getHeadcount } from '../src/headcount.js';
 import { createHandler } from '../src/index.js';
 import { RosterLock } from '../src/roster-lock.js';
-import { descriptionHtml, moveSpeakersToEvents, speakerEmail, squareChanges } from '../src/speakers.js';
+import { descriptionHtml, moveSpeakersToEvents, speakerEmail, speakerInvite, squareChanges } from '../src/speakers.js';
 import { base64Encode, utf8Encode } from '../src/utils.js';
 import { createMemoryKV, createMockSheets, generateRsaKeyPair, signRs256Jwt } from './helpers.mjs';
 
@@ -277,6 +277,22 @@ test('Board speaker routes schedule speaker with Headcount dedup comp sync, writ
   const schedData = await schedRes.json();
   assert.equal(schedData.headcountSynced, true);
   assert.match(schedData.reply.text, /agreeing to present "Smart Signals" at the March Luncheon/);
+  assert.doesNotMatch(schedData.reply.text, /invite/, 'the plain email link cannot carry a file');
+
+  // Once scheduled, the email carries the calendar invite
+  assert.equal(drafts[0].attachments, undefined);
+  await spkPost('draft', { row: 'SPK-101' });
+  const withInvite = drafts.at(-1);
+  assert.match(withInvite.text, /A calendar invite is attached\./);
+  assert.equal(withInvite.draftKey, 'speaker_SPK-101_Scheduled_EVT_MAR_202703181130');
+  assert.deepEqual(withInvite.attachments.map((a) => [a.filename, a.mimeType]), [['APWA Speaker Smart Signals.ics', 'text/calendar']]);
+  const ics = Buffer.from(withInvite.attachments[0].data, 'base64').toString('utf8').replace(/\r\n /g, '');
+  assert.match(ics, /UID:speaker-SPK-101@apwann\.org\r\n[^]*DTSTART:20270318T183000Z\r\nDTEND:20270318T200000Z\r\nSUMMARY:APWA Speaker: Smart Signals\r\nDESCRIPTION:March Luncheon\\nSpeaker: Sam Speaker\\, PE\\, NDOT\\nAV needs: Mic\r\n/);
+  const sch = { speakerId: 'S1', name: 'A', status: 'Scheduled' };
+  assert.match(Buffer.from(speakerInvite(sch, { ...events[0], where: 'Atlantis, Reno' }, nowSec * 1000).data, 'base64').toString(), /LOCATION:Atlantis\\, Reno/);
+  assert.equal(speakerInvite(sch, null), null);
+  assert.equal(speakerInvite(sch, events[0], Date.parse('2027-04-01')), null, 'not for a luncheon that is over');
+  assert.equal(speakerInvite({ ...sch, status: 'Proposed' }, events[0], nowSec * 1000), null);
 
   const hcRows = sheets.sheets.get(`checkin!${SHEET_HEADCOUNT}`);
   assert.equal(hcRows.length, 2);

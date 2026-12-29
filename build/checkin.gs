@@ -659,16 +659,16 @@ function draftEmail_(b) {
       const att = b.attachments[i];
       if (!att || typeof att !== 'object') return { ok: false, error: 'attachment' };
       const filename = String(att.filename || '').trim();
-      if (!filename || filename.length > 120 || filename.indexOf('..') >= 0 || !/^[A-Za-z0-9 ._()-]+\.png$/i.test(filename)) {
+      if (!filename || filename.length > 120 || filename.indexOf('..') >= 0 || !/^[A-Za-z0-9 ._()-]+\.(png|ics)$/i.test(filename)) {
         return { ok: false, error: 'attachment-filename' };
       }
       const mimeType = String(att.mimeType || '').trim().toLowerCase();
-      if (mimeType !== 'image/png') return { ok: false, error: 'attachment-type' };
+      if (mimeType !== (/\.ics$/i.test(filename) ? 'text/calendar' : 'image/png')) return { ok: false, error: 'attachment-type' };
       const rawData = String(att.data != null ? att.data : (att.content != null ? att.content : '')).replace(/\s+/g, '');
       if (!rawData || rawData.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawData) || rawData.length > 14000000) {
         return { ok: false, error: 'attachment-data' };
       }
-      blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), 'image/png', filename));
+      blobs.push(Utilities.newBlob(Utilities.base64Decode(rawData), mimeType, filename));
     }
   }
   // Gmail adds its signature only to messages started in Gmail, so add it here.
