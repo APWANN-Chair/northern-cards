@@ -15,6 +15,8 @@ h1{font-size:1.5rem;margin:14px 0 6px;text-align:center}
 .cal{background:#F6F8FB;border:1px solid #D5DCE8;border-radius:10px;padding:14px 16px;margin-bottom:8px}
 .cal h2{font-size:1.05rem;margin:0 0 4px;color:#1B3A6B}
 .cal p{margin:0 0 10px;font-size:.95rem}
+.droid,.is-droid .cal>.btns{display:none}.is-droid .droid{display:block}
+.cal .hint{margin:10px 0 0;font-size:.88rem;color:#5A6882}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
 .btns a{flex:1 1 200px;text-align:center;font-weight:700;padding:11px 12px;border-radius:8px;background:#1B3A6B;color:#fff;text-decoration:none}
 article{border-top:1px solid #D5DCE8;padding:16px 0 14px}
@@ -34,7 +36,9 @@ footer{border-top:1px solid #D5DCE8;padding-top:14px;font-size:.92rem;text-align
 <p class="lead">Topics, speakers and sponsors of our monthly luncheons</p>
 <section class="cal" id="calendar"><h2>Never miss a luncheon</h2>
 <p>Add the luncheon calendar once. New luncheons then show up in it by themselves.</p>
-<div class="btns"><a href="webcal://apwann.org/calendar.ics" data-t="calendar-subscribe/apple-outlook">Apple or Outlook</a><a href="https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fapwann.org%2Fcalendar.ics" target="_blank" rel="noopener" data-t="calendar-subscribe/google">Google Calendar</a></div>
+<div class="btns"><a href="https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2Fapwann.org%2Fcalendar.ics" target="_blank" rel="noopener" data-t="calendar-subscribe/google">Google Calendar</a><a href="https://outlook.office.com/calendar/0/addfromweb?url=https%3A%2F%2Fapwann.org%2Fcalendar.ics&amp;name=APWA%20Northern%20Nevada%20luncheons" target="_blank" rel="noopener" data-t="calendar-subscribe/outlook-work">Outlook (work)</a><a href="https://outlook.live.com/calendar/0/addfromweb?url=https%3A%2F%2Fapwann.org%2Fcalendar.ics&amp;name=APWA%20Northern%20Nevada%20luncheons" target="_blank" rel="noopener" data-t="calendar-subscribe/outlook-home">Outlook.com</a><a href="webcal://apwann.org/calendar.ics" data-t="calendar-subscribe/apple">Apple Calendar</a></div>
+<div class="droid"><div class="btns"><a href="../calendar.ics" download data-t="calendar-subscribe/android">Add to this phone</a></div>
+<p class="hint">When it has downloaded, tap Open and add the luncheons to your calendar. To get new ones by themselves, open this page once on a computer and choose your calendar there. It then shows on your phone too.</p></div>
 </section>
 <article><p class="d"><time datetime="2026-12-17">Thursday, December 17, 2026</time></p><h2>Wildlife Conservation at Animal Ark</h2><p class="n">December 2026 Stuff the Stocking Luncheon</p><p><b>Speaker:</b> Annie Kyte, Operations Manager</p><p><b>Sponsored by:</b> NCE, Construction Materials Engineers, Inc., Certerra</p></article>
 <article><p class="d"><time datetime="2026-11-19">Thursday, November 19, 2026</time></p><h2>From Crash Data to Safer Streets - How Reno Prioritizes Safety Improvements</h2><p class="n">APWA Northern Nevada November 2026 Luncheon</p><p><b>Speaker:</b> David Hutchinson, PE, PTOE, PTP, RSP2i and Tara Smaltz, PE</p><details><summary>About the talk</summary><p>The City of Reno analyzes crash data to determine where serious and fatal crashes occur, who is most at risk, and which patterns contribute to these incidents. By reviewing crash severity, location, road-user type, and contributing factors, we identify high-risk intersections, corridors, and broader safety concerns across the city.</p><p>This analysis guides limited funding toward improvements with the greatest safety impact, such as safer crossings, pedestrian zones, signal upgrades, and other targeted measures. The presentation will explain how the City prioritizes projects based on crash patterns, incorporates roadway conditions and community needs, and monitors whether improvements address identified risks.</p></details></article>
@@ -44,6 +48,7 @@ footer{border-top:1px solid #D5DCE8;padding-top:14px;font-size:.92rem;text-align
 const GC="apwann-chair";
 const count=(p,ev)=>{if(GC){try{new Image().src='https://'+GC+'.goatcounter.com/count?p='+encodeURIComponent(p)+(ev?'&e=true':'')+'&rnd='+Math.random()}catch(_){}}};
 count('luncheons');
+if(/Android/.test(navigator.userAgent))document.body.classList.add('is-droid');   // its calendar apps cannot subscribe from a link
 document.querySelectorAll('[data-t]').forEach(a=>a.addEventListener('click',()=>count(a.dataset.t,true)));
 // Slides: files in the chapter's Drive named with a luncheon's date (worker/src/slides.js).
 const KIND={pdf:'PDF',ppt:'PowerPoint',pptx:'PowerPoint'};

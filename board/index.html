@@ -2976,17 +2976,15 @@ function calNote(html){
 async function calSubscribe(){
   let j;
   try{j=await calLoad()}catch(e){return calNote('<p class="err">The calendar did not open: '+esc(plain(e))+'</p>')}
-  const app=j.url.replace(/^https:/,'webcal:'),google='https://calendar.google.com/calendar/render?cid='+encodeURIComponent(app),ua=navigator.userAgent;
-  if(/Android/.test(ua)){location.href=google;return}
-  let left=false;const gone=()=>{left=true};addEventListener('blur',gone,{once:true});
-  location.href=app;
-  if(/iPhone|iPad|Macintosh/.test(ua))return;
-  // A computer with no calendar app does nothing at all: offer the other ways.
-  setTimeout(()=>{
-    removeEventListener('blur',gone);if(left)return;
-    calNote('<p>Add the board meetings to your calendar:</p><div class="b"><a class="act" href="'+esc(google)+'" target="_blank" rel="noopener noreferrer">Google Calendar</a><a class="act" href="'+esc(app)+'">Outlook or Apple</a></div>'
-      +'<p class="small">Or paste this address where your calendar asks for one. It is yours alone, so please do not pass it on: <span class="cal-url">'+esc(j.url)+'</span></p>');
-  },2000);
+  const app=j.url.replace(/^https:/,'webcal:'),enc=encodeURIComponent,ua=navigator.userAgent;
+  if(/iPhone|iPad|Macintosh/.test(ua)){location.href=app;return}
+  // Elsewhere a calendar link often only opens an empty browser, so each calendar gets its own page for adding one.
+  const outlook=host=>'https://'+host+'/calendar/0/addfromweb?url='+enc(j.url)+'&name='+enc('APWA NN board meetings');
+  const to=(url,label)=>'<a class="act" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+label+'</a>';
+  calNote(/Android/.test(ua)?'<p>Put the coming board meetings on this phone:</p><div class="b"><a class="act" href="'+esc(j.url)+'?file=1" download>Add to this phone</a></div>'
+      +'<p class="small">When it has downloaded, tap Open and add the meetings to your calendar. A date changed later does not reach the phone this way. For that, choose Subscribe to Calendar once on a computer, with the same Google or Outlook account as your phone.</p>'
+    :'<p>Which calendar do you use?</p><div class="b">'+to('https://calendar.google.com/calendar/r?cid='+enc(app),'Google Calendar')+to(outlook('outlook.office.com'),'Outlook (work)')+to(outlook('outlook.live.com'),'Outlook.com')+'</div>'
+      +'<p class="small">Google asks whether to add the calendar: choose Add. For any other calendar, paste this address where it asks for one. It is yours alone, so please do not pass it on: <span class="cal-url">'+esc(j.url)+'</span></p>');
 }
 if(document.addEventListener)document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('#cal-go')){e.preventDefault();calSubscribe()}});
 function calForm(){
