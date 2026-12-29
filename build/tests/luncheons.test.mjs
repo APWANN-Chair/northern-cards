@@ -53,8 +53,8 @@ test('the calendar: every luncheon, Register only for coming ones, lines of at m
 });
 
 test('the home page links to the page and the calendar, and search engines are told about the public pages', () => {
-  assert.match(read('build/template.html'), /href="luncheons\/#calendar"[\s\S]*href="luncheons\/"/);
-  assert.match(read('build/template.html'), /class="rcard" href="luncheons\/"/, 'a card, not only a text link');
+  assert.equal(read('build/template.html').match(/class="rcard[^"]*" href="luncheons\//g).length, 1, 'one card for the page');
+  assert.match(read('build/template.html'), /class="rcard[^"]*" href="webcal:\/\/apwann\.org\/calendar\.ics"/, 'the calendar card subscribes directly');
   assert.match(read('build/luncheons.html'), /webcal:\/\/apwann\.org\/calendar\.ics/);
   assert.match(read('sitemap.xml'), /apwann\.org\/luncheons\//);
   assert.match(read('robots.txt'), /Sitemap: https:\/\/apwann\.org\/sitemap\.xml/);
