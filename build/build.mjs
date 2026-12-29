@@ -9,7 +9,7 @@ import { parseDetails, parseStory } from './event-details.mjs';
 import { placeText } from './place.mjs';
 import { sponsorMonths } from './months.mjs';
 import { boardSource } from './board-page.mjs';
-import { calendar, icsDate, icsText, pastHtml, updateLog } from './luncheons.mjs';
+import { calendar, icsDate, icsText, pastHtml, updateLog, saveTheDates } from './luncheons.mjs';
 import { tsSitekey, withTurnstile } from './turnstile.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -184,7 +184,7 @@ writeIfChanged('register/index.html', read('build/register.html')
   .replace('/*GC*/""', () => json(gc)));
 
 // ---- luncheons/ : past luncheons, and the calendar people can subscribe to (luncheons.mjs) ----
-writeIfChanged('calendar.ics', calendar(log));
+writeIfChanged('calendar.ics', calendar(log, new Date(), saveTheDates(sponsorMonths(events, cfg), log)));
 writeIfChanged('luncheons/index.html', read('build/luncheons.html')
   .replace('<!--PAST-->', () => pastHtml(log))
   .replace('/*GC*/""', () => json(gc)));
