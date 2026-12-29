@@ -76,9 +76,9 @@ test('a wrong entry is refused and changes nothing', async () => {
   assert.equal(await env.APWA_KV.get('board-meeting'), null);
 });
 
-test('a first Thursday that is a holiday moves a week; without its key the calendar is off', async () => {
+test('a first Thursday stays the meeting day on a holiday; without its key the calendar is off', async () => {
   const { board, state } = await setup();
   state.now = Date.parse('2031-12-20T20:00:00Z');
-  assert.equal((await board('pat@nv.gov')).date, '2032-01-08');
+  assert.equal((await board('pat@nv.gov')).date, '2032-01-01');
   assert.equal((await (await setup({ PDH_TOKEN_SECRET: '' })).board('pat@nv.gov')).status, 503);
 });
