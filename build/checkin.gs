@@ -40,8 +40,6 @@ function sendKeyOk_(k) {
   if (!p || typeof k !== 'string' || !k) return false;
   return constEq_(sha256Hex_(p), sha256Hex_(k));
 }
-// Square and other outside text written to a Sheet: a leading = + - @ would make it a formula (or mangle a +1 phone).
-function sheetText_(x) { return typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function sheet_(name, head, book) {
   const ss = book || SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID));
@@ -118,93 +116,7 @@ function handle_(e) {
     return out_({ ok: true, sponsors: spList_() });
   }
   if (!sendKeyOk_(b.key)) return out_({ ok: false, error: 'key' });
-  if (b.op === 'get') return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() });
-  if (b.op === 'sp-board') return out_({ ok: true, sponsors: spBoard_(), statuses: SP_STATUSES });
-  if (b.op === 'fb-board') return out_({ ok: true, luncheons: fbBoard_() });
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    if (b.op === 'set') { (b.changes || []).forEach(set_); return out_({ ok: true, checks: read_(b.event), now: new Date().toISOString() }); }
-    if (b.op === 'sp-status') return out_(spStatus_(b));
-    if (b.op === 'roster') { roster_(b.events || []); return out_({ ok: true }); }
-  } finally { lock.releaseLock(); }
   return out_({ ok: false, error: 'op' });
-}
-
-function read_(eventId) {
-  const v = sheet_(SHEET_CHECKINS, CK_HEAD).getDataRange().getValues();
-  const out = {};
-  for (let i = 1; i < v.length; i++) if (String(v[i][0]) === String(eventId)) {
-    const at = lsDate_(v[i][6]);
-    out[v[i][2]] = { in: v[i][4] === true, by: v[i][5], at: at ? at.toISOString() : String(v[i][6] || '') };
-  }
-  return out;
-}
-
-function set_(c) {
-  if (!c || !c.event || !c.id) return;
-  const sh = sheet_(SHEET_CHECKINS, CK_HEAD);
-  const v = sh.getDataRange().getValues();
-  const at = new Date(c.at || Date.now());
-  // Unticking clears By and At; Updated keeps the time of the latest tap so the newest one wins.
-  const row = [String(c.event), sheetText_(String(c.eventName || '')), String(c.id), sheetText_(String(c.name || '')), !!c.in, c.in ? sheetText_(String(c.by || '')) : '', c.in ? at : '', at];
-  for (let i = 1; i < v.length; i++) {
-    if (String(v[i][0]) === String(c.event) && String(v[i][2]) === String(c.id)) {
-      const last = lsDate_(v[i][7]) || lsDate_(v[i][6]);
-      const prev = last ? last.getTime() : 0;
-      if (at.getTime() < prev) return;   // an older tap arrived late; the newer one stands
-      sh.getRange(i + 1, 1, 1, row.length).setValues([row]);
-      markRoster_(c.event, c.id, row);
-      return;
-    }
-  }
-  sh.appendRow(row);
-  markRoster_(c.event, c.id, row);
-}
-
-function markRoster_(eventId, id, row) {
-  if (!row) return;
-  const sh = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID)).getSheetByName(SHEET_ROSTER);
-  if (!sh) return;
-  const v = sh.getDataRange().getValues();
-  for (let i = 1; i < v.length; i++) if (String(v[i][15]) === String(id) && String(v[i][16]) === String(eventId)) {
-    sh.getRange(i + 1, 13, 1, 3).setValues([[row[4] ? 'Yes' : '', row[4] ? row[5] : '', row[4] ? row[6] : '']]);
-    return;
-  }
-}
-
-function roster_(events) {
-  const sh = sheet_(SHEET_ROSTER, RO_HEAD);
-  const rows = [];
-  events.forEach(function (ev) {
-    const checks = read_(ev.id);
-    // Reg # = order of registration for that event (1 = first to register), same as the app.
-    (ev.rows || []).slice().sort(function (a, b) { return String(a.created || '').localeCompare(String(b.created || '')) || String(a.id).localeCompare(String(b.id)); })
-    .forEach(function (r, i) {
-      const c = checks[r.id] || {};
-      rows.push([i + 1, ev.name, ev.when, r.name, r.extra, r.qty, r.type, r.dietary, r.buyer, r.email, r.phone, r.created ? new Date(r.created) : '',
-        c.in ? 'Yes' : '', c.in ? c.by : '', c.in && c.at ? new Date(c.at) : '', r.id, ev.id]);
-    });
-  });
-  // Rows of events no longer listed (past luncheons) are kept, so names and emails stay for PDH certificates.
-  // Every text cell is guarded, kept rows too: Sheets hands back a quoted '=... as =... and it would become a formula.
-  const all = rosterKeep_(sh.getDataRange().getValues(), events.map(function (ev) { return ev.id; }), RO_HEAD.length).concat(rows)
-    .map(function (r) { return r.map(sheetText_); });
-  sh.clearContents();
-  sh.getRange(1, 1, 1, RO_HEAD.length).setValues([RO_HEAD]).setFontWeight('bold');
-  if (all.length) sh.getRange(2, 1, all.length, RO_HEAD.length).setValues(all);
-  sh.setFrozenRows(1);
-}
-
-// Existing Attendees rows whose event is not in this update (Event ID is the last column), padded to width.
-// Works whether or not the header row is still there (a deleted header must not drop past events).
-function rosterKeep_(old, ids, width) {
-  if (!old.length) return [];
-  const start = String(old[0][0]).trim() === 'Reg #' ? 1 : 0;
-  const listed = {};
-  ids.forEach(function (id) { listed[String(id)] = true; });
-  return old.slice(start).filter(function (r) { const id = String(r[16] || ''); return id && !listed[id]; })
-    .map(function (r) { const x = r.slice(0, width); while (x.length < width) x.push(''); return x; });
 }
 
 // ---- Listserv sign-up --------------------------------------------------------------------------
@@ -454,64 +366,6 @@ function spList_() {
     (out[ev] = out[ev] || []).push(/^https:\/\//.test(logo) ? { name: co, logoUrl: logo } : co);
   }
   return out;
-}
-
-// ---- Sponsor and feedback lists (ops sp-board, sp-status and fb-board; Worker key only) ----
-// A row is named by when it arrived plus its email and luncheon id, so a row moved by sorting is still found.
-function spRowKey_(r) {
-  const at = r[SP_C.Received], dt = lsDate_(at);
-  return (dt ? dt.getTime() : String(at)) + '|' + String(r[SP_C.Email] || '').trim().toLowerCase() + '|' + String(r[SP_C['Event ID']] || '').trim();
-}
-function spBoard_() {
-  const sh = spBook_().getSheetByName(SHEET_SPONSORS), out = [];
-  if (!sh) return out;
-  const v = sh.getDataRange().getValues();
-  const t = function (x) { return String(x == null ? '' : x).replace(/^'/, ''); };
-  for (let i = 1; i < v.length; i++) {
-    const r = v[i];
-    if (!t(r[SP_C.Company])) continue;
-    const rec = lsDate_(r[SP_C.Received]);
-    out.push({ key: spRowKey_(r), company: t(r[SP_C.Company]), contact: t(r[SP_C.Contact]), email: t(r[SP_C.Email]), phone: t(r[SP_C.Phone]),
-      luncheon: t(r[SP_C.Luncheon]), eventId: t(r[SP_C['Event ID']]), status: t(r[SP_C.Status]), amount: t(r[SP_C.Amount]),
-      logo: t(r[SP_C.Logo]), notes: t(r[SP_C.Notes]),
-      sponsorId: t(r[SP_C['Sponsor ID']]), invoiceId: t(r[SP_C['Invoice ID']]),
-      received: rec ? rec.toISOString() : '' });
-  }
-  return out;
-}
-function spStatus_(b) {
-  if (SP_STATUSES.indexOf(b.status) < 0) return { ok: false, error: 'status' };
-  const sh = spBook_().getSheetByName(SHEET_SPONSORS);
-  if (!sh) return { ok: false, error: 'missing' };
-  const v = sh.getDataRange().getValues();
-  for (let i = 1; i < v.length; i++) if (spRowKey_(v[i]) === String(b.row)) {
-    sh.getRange(i + 1, SP_C.Status + 1).setValue(b.status);
-    return { ok: true };
-  }
-  return { ok: false, error: 'missing' };
-}
-// Per luncheon: how many answered, the average ratings, comments and topics wanted. Names and emails stay in the Sheet.
-function fbBoard_() {
-  const sh = SpreadsheetApp.openById(propSheetId_('CHECKIN_SHEET_ID', SHEET_ID)).getSheetByName(SHEET_FEEDBACK), by = {}, order = [];
-  if (!sh) return [];
-  const v = sh.getDataRange().getValues();
-  for (let i = 1; i < v.length; i++) {
-    const r = v[i], id = String(r[1] || '') || String(r[2] || '');
-    if (!id || !r[3]) continue;
-    const e = by[id] || (by[id] = { id: id, name: String(r[2] || ''), n: 0, overall: 0, speaker: 0, sn: 0, comments: [], topics: [], last: '' });
-    if (!by[id].n && order.indexOf(id) < 0) order.push(id);
-    e.n++; e.overall += Number(r[3]);
-    if (r[4] !== '' && r[4] != null) { e.speaker += Number(r[4]); e.sn++; }
-    const wd = lsDate_(r[0]), when = wd ? wd.toISOString() : '';
-    if (String(r[5] || '').trim()) e.comments.push({ at: when, overall: Number(r[3]), text: String(r[5]).replace(/^'/, '').trim() });
-    if (String(r[6] || '').trim()) e.topics.push(String(r[6]).replace(/^'/, '').trim());
-    if (when > e.last) e.last = when;
-  }
-  return order.map(function (id) {
-    const e = by[id], r1 = function (x) { return Math.round(x * 10) / 10; };
-    return { id: e.id, name: e.name, responses: e.n, overall: r1(e.overall / e.n), speaker: e.sn ? r1(e.speaker / e.sn) : null,
-      comments: e.comments.slice(-50).reverse(), topics: e.topics.slice(-50).reverse(), last: e.last };
-  }).sort(function (a, b) { return b.last.localeCompare(a.last); });
 }
 
 // Square event IDs are letters and digits only (build.mjs strips the rest), so nothing else can reach the Sheet.

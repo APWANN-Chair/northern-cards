@@ -181,17 +181,12 @@ test('certificates.gs: onOpen includes Add presenter PDH row... and certAddPrese
   assert.throws(() => w.gs.certAddPresenterRow({ name: 'Jo', email: 'bad', topic: 'X', date: '2026-12-17' }), /email/i);
 });
 
-test('checkin.gs: SP_HEAD preserves first 12 columns and appends Sponsor ID & Invoice ID; spBoard_ returns logo, sponsorId, invoiceId', () => {
-  const row14 = [
-    new Date('2026-12-01T10:00:00Z'), 'Certerra', 'Pat Ray', 'pat@certerra.com', '775-555-0100',
-    'March 2027 luncheon', 'm202703', 'Paid', 500, 'https://cdn.apwann.org/logos/sp1.png',
-    'Table tent logo ready', new Date('2026-12-02T10:00:00Z'), 'sp_abc123', 'inv_999',
-  ];
+test('checkin.gs: SP_HEAD preserves first 12 columns and appends Sponsor ID & Invoice ID', () => {
   const row12 = [
     new Date('2026-11-01T10:00:00Z'), 'Legacy Co', 'Al', 'al@legacy.com', '',
     'November 2026 luncheon', 'EV1', 'Confirmed', '', '', 'Old 12-col row', '',
   ];
-  const ss = new FakeSpreadsheet({ Sponsors: [SP_HEAD_14, row14, row12] });
+  const ss = new FakeSpreadsheet({ Sponsors: [SP_HEAD_14] });
   const s = makeServices(ss, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: 'worker-key' } });
   const gs = loadGs(['checkin.gs'], s.g);
 
@@ -207,23 +202,6 @@ test('checkin.gs: SP_HEAD preserves first 12 columns and appends Sponsor ID & In
   const legacyGs = loadGs(['checkin.gs'], legacyServices.g);
   legacyGs.spSheet_();
   assert.deepEqual(legacySs.getSheetByName('Sponsors').rows[0], SP_HEAD_14);
-
-  const key = 'worker-key';
-  const res = JSON.parse(gs.doPost({ postData: { contents: JSON.stringify({ op: 'sp-board', key }) } }).s);
-  assert.equal(res.ok, true);
-  assert.equal(res.sponsors.length, 2);
-
-  const [sp1, sp2] = res.sponsors;
-  assert.equal(sp1.company, 'Certerra');
-  assert.equal(sp1.logo, 'https://cdn.apwann.org/logos/sp1.png');
-  assert.equal(sp1.sponsorId, 'sp_abc123');
-  assert.equal(sp1.invoiceId, 'inv_999');
-
-  // Backwards compatible with 12-column rows
-  assert.equal(sp2.company, 'Legacy Co');
-  assert.equal(sp2.logo, '');
-  assert.equal(sp2.sponsorId, '');
-  assert.equal(sp2.invoiceId, '');
 });
 
 test('public page templates (pdh.html, speak.html, sponsor-logo.html) syntax, Turnstile, and build.mjs wiring', () => {
