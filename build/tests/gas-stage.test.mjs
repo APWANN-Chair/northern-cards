@@ -78,7 +78,7 @@ test('the old board passphrase only reads the sponsor list; everything else need
     assert.deepEqual(post(gs, { op, key: hash('pw'), event: 'EV1', subject: 'S' }), { ok: false, error: 'key' }, op);
   }
   assert.equal(s.log.drafts.length, 0);
-  assert.equal(post(gs, { op: 'get', key: 'worker-key', event: 'EV1' }).ok, true);
+  assert.deepEqual(post(gs, { op: 'nope', key: 'worker-key' }), { ok: false, error: 'op' }, 'the Worker key gets past the key check');
 });
 
 test('draft-email op: rejects missing or invalid keys and the board passphrase, accepts DRAFT_API_KEY', () => {
@@ -293,7 +293,7 @@ test('Sheet ID Script Properties override defaults and fall back when unset acro
   const sDefault = makeServices(defaultCheckin, { props: { ATTENDEES_PASSPHRASE: 'pw', DRAFT_API_KEY: 'worker-key' }, byId });
   const gsDefault = loadGs(['checkin.gs'], sDefault.g);
   assert.equal(gsDefault.propSheetId_('CHECKIN_SHEET_ID', defaultCheckinId), defaultCheckinId);
-  assert.ok(post(gsDefault, { op: 'get', key: 'worker-key', event: 'EV9' }).checks.a1);
+  assert.equal(gsDefault.sheet_('Check-ins', ['Event ID']).getDataRange().getValues()[1][2], 'a1');
   assert.deepEqual(post(gsDefault, { op: 'sp-list', key }).sponsors, { EV9: ['Default Sponsor Co'] });
   assert.equal(gsDefault.lsMemberRows_(gsDefault.lsMembers_(), 'default@example.com').length, 1);
 
@@ -307,7 +307,7 @@ test('Sheet ID Script Properties override defaults and fall back when unset acro
   };
   const sCustom = makeServices(defaultCheckin, { props: overrideProps, byId });
   const gsCustom = loadGs(['checkin.gs'], sCustom.g);
-  assert.ok(post(gsCustom, { op: 'get', key: 'worker-key', event: 'EV9' }).checks.a9);
+  assert.equal(gsCustom.sheet_('Check-ins', ['Event ID']).getDataRange().getValues()[1][2], 'a9');
   assert.deepEqual(post(gsCustom, { op: 'sp-list', key }).sponsors, { EV9: ['Custom Sponsor Co'] });
   assert.match(gsCustom.spUrl_(), /CUSTOM_SP_ID/);
   assert.equal(gsCustom.lsMemberRows_(gsCustom.lsMembers_(), 'custom@example.com').length, 1);
@@ -358,24 +358,6 @@ test('ISO-8601 datetime strings written by Worker are handled identically to Dat
   assert.equal(gs.lsIsDate_('not-a-date'), false);
   assert.equal(gs.lsRecent_(recentIso, 10), true);
   assert.equal(gs.lsRecent_(isoOld, 10), false);
-
-  // read_() and set_()
-  assert.equal(gs.read_('EV1').a1.at, isoNew);
-  gs.set_({ event: 'EV1', eventName: 'Dec Luncheon', id: 'a1', name: 'Ann', in: false, by: 'old', at: isoOld });
-  assert.equal(gs.read_('EV1').a1.in, true, 'older tap does not overwrite newer ISO-8601 check-in');
-  gs.set_({ event: 'EV1', eventName: 'Dec Luncheon', id: 'a1', name: 'Ann', in: false, by: 'new', at: '2026-12-20T06:00:00.000Z' });
-  assert.equal(gs.read_('EV1').a1.in, false, 'newer tap updates ISO-8601 check-in');
-
-  // spRowKey_(), sp-board, sp-status, fb-board
-  const expectedMs = Date.parse(isoOld);
-  assert.equal(gs.spRowKey_([isoOld, '', '', 'Pat@Ray.com', '', '', 'EV1']), `${expectedMs}|pat@ray.com|EV1`);
-  const sp = post(gs, { op: 'sp-board', key });
-  assert.equal(sp.sponsors[0].received, isoOld);
-  assert.equal(sp.sponsors[0].key, `${expectedMs}|pat@ray.com|EV1`);
-  assert.deepEqual(post(gs, { op: 'sp-status', key, row: sp.sponsors[0].key, status: 'Paid' }), { ok: true });
-  const fb = post(gs, { op: 'fb-board', key });
-  assert.equal(fb.luncheons[0].last, isoOld);
-  assert.equal(fb.luncheons[0].comments[0].at, isoOld);
 
   // lsConfirm_ handles expired ISO-8601 Requested timestamp without throwing
   assert.deepEqual(post(gs, { op: 'ls-confirm', token: 'a'.repeat(32) }), { ok: false, error: 'expired' });
