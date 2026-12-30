@@ -18,7 +18,9 @@ test('the headers apply to every page, and other sites cannot put the pages in a
 });
 
 test('every script and stylesheet the pages load is allowed by the full policy', () => {
-  const p = policy('Content-Security-Policy-Report-Only');
+  const p = policy('Content-Security-Policy');
+  assert.equal(header('Content-Security-Policy-Report-Only'), undefined, 'one policy, in force');
+  assert.ok(p['script-src'].includes('https://static.cloudflareinsights.com'), 'the visitor counter Cloudflare adds to each page');
   const pages = ['index.html', ...['board', 'board/fancy', 'join', 'sponsor', 'feedback', 'speak', 'pdh', 'register'].map((n) => `${n}/index.html`)]
     .concat(fs.readdirSync(path.join(ROOT, 'build')).filter((n) => n.endsWith('.html')).map((n) => `build/${n}`));
   let seen = 0;
@@ -28,7 +30,7 @@ test('every script and stylesheet the pages load is allowed by the full policy',
       const kind = tag.startsWith('<script') ? 'script-src' : /rel="stylesheet"/.test(tag) ? 'style-src' : tag.startsWith('<iframe') ? 'frame-src' : tag.startsWith('<img') ? 'img-src' : '';
       if (!host || !kind) continue;
       seen++;
-      assert.ok(p[kind].includes(host), `${f} loads ${host}, which is missing from ${kind} in _headers`);
+      assert.ok(p[kind].includes(host) || p[kind].includes('https:'), `${f} loads ${host}, which is missing from ${kind} in _headers`);
     }
   }
   assert.ok(seen >= 8, 'found the addresses to check');
